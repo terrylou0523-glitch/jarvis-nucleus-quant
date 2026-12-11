@@ -2,14 +2,15 @@
   "name": "J.A.R.V.I.S. NUCLEUS Quant OS",
   "short_name": "J.A.R.V.I.S.",
   "description": "全美 7,350 隻實掃 × 全球宏觀與新聞剖析 × 價值×動能雙引擎量化風控系統",
-  "start_url": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#02060d",
   "theme_color": "#02060d",
   "icons": [
     {
-      "src": "/icon.svg",
+      "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any maskable"

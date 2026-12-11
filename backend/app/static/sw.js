@@ -1,5 +1,5 @@
-const CACHE_NAME = 'jarvis-nucleus-v3';
-const SHELL_ASSETS = ['/', '/manifest.json', '/icon.svg'];
+const CACHE_NAME = 'jarvis-nucleus-v3-pages';
+const SHELL_ASSETS = ['./', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -17,7 +17,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/api/')) {
+  if (url.pathname.includes('/api/')) {
     event.respondWith(fetch(event.request));
     return;
   }

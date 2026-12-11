@@ -4,7 +4,14 @@ on:
   schedule:
     # Runs Monday-Friday at 22:00 UTC (after US market close)
     - cron: '0 22 * * 1-5'
+  push:
+    branches: [main]
+    paths: ['backend/**', '.github/workflows/daily-scan-and-deploy.yml']
   workflow_dispatch:
+
+concurrency:
+  group: full-market-publication
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -15,6 +22,16 @@ jobs:
     steps:
       - name: Checkout main
         uses: actions/checkout@v4
+
+      - name: Restore dated market observations
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: previous-pages
+      - name: Preserve historical scans and paper trading inputs
+        run: |
+          mkdir -p dist_pages
+          if [ -d previous-pages/history ]; then cp -a previous-pages/history dist_pages/; fi
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -28,6 +45,7 @@ jobs:
 
       - name: Run 100% Full-US-Market Scan & Build J.A.R.V.I.S. PWA
         env:
+          SCAN_PENDING_PATH: dist_pages/history/pending.json
           QUANT_DB_PATH: ${{ runner.temp }}/verified-market.sqlite
           STOCK_AI_PROVIDER: ${{ vars.STOCK_AI_PROVIDER || 'gemini' }}
           MACRO_AI_PROVIDER: ${{ vars.MACRO_AI_PROVIDER || 'gemini' }}

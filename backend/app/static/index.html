@@ -634,6 +634,7 @@
         const secMap = {};
         const posList = openPos.map((p) => {
           const stk = STOCKS[p.ticker]?.row;
+          const verified = !!stk?.price && !stk.quote_hold && stk.quote_date === META.as_of_date;
           const px = Number(stk?.price || p.current_price || p.avg_cost_basis);
           const beta = Number(stk?.beta || 1.05);
           const shares = Number(p.shares_held);
@@ -655,7 +656,7 @@
           const pnlUsd = mv - cost;
           const pnlPct = ((px / entry) - 1) * 100;
           const rMult = (px - entry) / Math.max(0.01, entry - initStop);
-          return { ...p, sector: sec, currPx: px, stopPx, mv, pnlUsd, pnlPct, rMult, isFree, princRisk, weightPct: (mv / eq) * 100 };
+          return { ...p, verified, sector: sec, currPx: px, stopPx, mv, pnlUsd, pnlPct, rMult, isFree, princRisk, weightPct: (mv / eq) * 100 };
         });
 
         const principalHeatPct = Number(((totalPrincRisk / eq) * 100).toFixed(2));
@@ -663,7 +664,21 @@
         const grossPct = Number(((invested / eq) * 100).toFixed(1));
         const unrealizedUsd = invested - costSum;
         const portBeta = invested > 0 ? Number((wBeta / invested).toFixed(2)) : 0;
-        const dailyStd = invested > 0 ? Math.sqrt(0.42 * absSig * absSig + 0.58 * varSq) : 0;
+        const histories = posList.map(p=>STOCKS[p.ticker]?.returns || {});
+        const dates = Object.keys(histories[0] || {}).filter(d=>histories.every(h=>Number.isFinite(h[d])));
+        function std(xs) {
+          const mean=xs.reduce((a,b)=>a+b,0)/xs.length;
+          return Math.sqrt(xs.reduce((a,b)=>a+(b-mean)**2,0)/(xs.length-1));
+        }
+        let dailyStd = invested*.04;
+        if (dates.length>=20) {
+          const actual=std(dates.map(d=>posList.reduce((sum,p,i)=>sum+p.mv*histories[i][d],0)));
+          const correlated=posList.reduce((sum,p,i)=>sum+p.mv*std(dates.map(d=>histories[i][d])),0);
+          dailyStd=Math.sqrt(.8*actual**2+.2*correlated**2);
+        }
+        const unverified=posList.filter(p=>!p.verified).reduce((sum,p)=>sum+p.mv,0);
+        const sectorShock=.15*Math.max(0,...Object.values(secMap));
+        const gapShock=.20*Math.max(0,...posList.map(p=>p.mv));
         const var95 = Math.round(1.645 * dailyStd);
         const blackSwan = Math.round(Math.max(gap135, invested * 0.05 * Math.max(0.8, portBeta)));
         const sectors = Object.entries(secMap).sort((a, b) => b[1] - a[1]).map(([sector, val]) => {
@@ -686,7 +701,7 @@
         return {
           status, tone, eq, ddPct, ddMult, baseTier, effTier, regime, invested, unrealizedUsd, grossPct,
           principalHeatPct, remHeatPct, freeRolled, portBeta, var95, gap135: Math.round(gap135), blackSwan,
-          sectors, posList, activeAlerts, critAlerts,
+          sectors, posList, activeAlerts, critAlerts, unverified, sectorShock, gapShock, covarianceDays:dates.length,
         };
       }
 
@@ -714,6 +729,9 @@
         if (posCap < shares) { shares = posCap; reasons.push(`單股上限 ${pol.maxPosPct}% 限 ${posCap} 股`); }
 
         const secVal = r.sectors.find((s) => s.sector === sector)?.val || 0;
+        const stressCap=Math.max(0,Math.floor((eq*pol.maxHeatPct/100-secVal*.15)/(entry*.15)));
+        if (stressCap<shares) { shares=stressCap; reasons.push('行業下跌 15% 超出壓力預算'); }
+        if (STOCKS[ticker]?.row.quote_hold) { shares=0; reasons.push('收市價待獨立核實'); }
         const secCap = Math.max(0, Math.floor(Math.max(0, (pol.maxSectorPct / 100) * eq - secVal) / entry));
         if (secCap < shares) { shares = secCap; reasons.push(`${sector} 行業上限限 ${secCap} 股`); }
 
@@ -731,37 +749,22 @@
       }
 
       // Full-Market Funnel & Daily Auto-Scan
-      function executeMarketSweep(triggerType) {
-        const sc = STATE.scheduler;
-        const all = Object.values(STOCKS).map((s) => s.row);
-        const secTotal = META.scanner_status?.sec_universe?.total_listed || 7625;
-        const liquid = all.filter((r) => (r.mcap || 0) >= 200000000 && r.gate !== 'EXCLUDED_LIQUIDITY');
-        const st2 = liquid.filter((r) => r.st2 && (r.rs || 0) >= sc.minRs);
-        const forensic = liquid.filter((r) => r.gate === 'PASS' || r.gate === 'SECTOR_ROUTED');
-        const prime = liquid.filter((r) => r.quad === 'PRIME_RESONANCE');
-        const valBuy = liquid.filter((r) => r.action === 'STRONG_BUY' || r.action === 'ACTIONABLE_BUY');
-        const vcpReady = liquid.filter((r) => r.st2 && r.vcp_p);
-
+      function syncScanSummary() {
+        const audit = META.full_market_audit || {};
+        const latest = META.scanner_status?.latest_run || {};
+        const funnel = META.scan_funnel || latest;
         STATE.funnel = {
-          secTotal, scanned: all.length, liquid: liquid.length,
-          st2: st2.length, forensic: forensic.length,
-          prime: prime.length, valBuy: valBuy.length, vcpReady: vcpReady.length,
+          secTotal: audit.total_exchange_equities || 0, scanned: audit.deep_scored ?? funnel.scanned_universe_count ?? 0,
+          liquid: audit.full_market_funnel?.liquid_pool || 0, st2: funnel.stage2_pass_count || 0,
+          forensic: funnel.forensic_pass_count || 0, prime: funnel.prime_resonance_count || 0,
+          valBuy: funnel.value_buy_count || 0, vcpReady: funnel.vcp_ready_count || 0,
         };
-        const today = localTodayStr();
-        sc.scansToday = (sc.lastScanDate === today ? (sc.scansToday || 0) : 0) + 1;
-        sc.lastScanDate = today;
-        sc.nextScanMs = computeNextMs(sc.freqMode);
-        sc.history = [{ time: new Date().toLocaleTimeString('zh-HK', { hour12: false }), trigger: triggerType, scanned: all.length, prime: prime.length }, ...(sc.history || [])].slice(0, 4);
-        saveScheduler();
+        const schedule = META.scanner_status?.schedule || {};
+        Object.assign(STATE.scheduler,{scansToday:schedule.scans_completed_today || 0,lastScanDate:schedule.last_scan_date,
+          nextScanMs:Date.parse(schedule.next_scan_at || ''),history:(META.scanner_status?.recent_runs || []).map(r=>({
+            time:r.completed_at,trigger:r.trigger_type,scanned:r.sec_exchange_total,prime:r.prime_resonance_count}))});
       }
-
-      function checkDailyAuto(force) {
-        const sc = STATE.scheduler;
-        const due = sc.enabled && (sc.lastScanDate !== localTodayStr() || Date.now() >= Number(sc.nextScanMs || 0));
-        if (force && due) { STATE.sweepWave = 1.0; executeMarketSweep('本機篩選'); return true; }
-        return false;
-      }
-      if (!checkDailyAuto(true)) executeMarketSweep('開機同步');
+      syncScanSummary();
 
       function openStockDossier(ticker, subTab) {
         if (!STOCKS[ticker]) return;
@@ -964,11 +967,11 @@
         const audit = META.full_market_audit || {};
         const macro = META.macro_overview || {};
         const brief = META.macro_brief || {};
-        const evalCount = Number(audit.tickers_actually_evaluated || f.secTotal || 7350);
+        const evalCount = Number(audit.tickers_actually_evaluated ?? 0);
         const totalExch = Number(audit.total_exchange_equities || evalCount);
-        const covPct = Number(audit.coverage_pct || 100).toFixed(0);
-        const pages = Number(audit.pages_fetched || 30);
-        const durSec = Number(audit.duration_sec || 6.57).toFixed(2);
+        const covPct = Number(audit.coverage_pct ?? 0).toFixed(2);
+        const pages = Number(audit.pages_fetched ?? 0);
+        const durSec = Number(audit.duration_sec ?? 0).toFixed(2);
         const p1 = audit.full_market_funnel || {};
         const breadth = macro.full_market_breadth || audit.breadth || {};
         const discAll = (audit.discovered_candidates || []).filter((d) => STOCKS[d.ticker]);
@@ -1024,7 +1027,7 @@
             <section class="hud-card p-3 space-y-2.5">
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <div class="flex items-center gap-1.5">
-                  ${badge('✓ 100% 全美實掃', 'success')}
+                  ${badge('全市場逐股初篩', 'primary')}
                   <span class="text-xs font-mono font-bold text-[#e6f4ff] tabular-nums">${evalCount.toLocaleString()}/${totalExch.toLocaleString()}</span>
                 </div>
                 <span class="text-xs font-mono text-[#84a9c9] tabular-nums">${pages}頁 · ${durSec}s</span>
@@ -1049,6 +1052,8 @@
                 </div>
               </div>
 
+              <p class="text-xs text-[#c5ddf2]">名單 ${totalExch.toLocaleString()} · 有報價 ${evalCount.toLocaleString()} · 合資格 ${audit.status_counts?.QUALIFIED ?? '—'} · 已評分 ${audit.deep_scored ?? '—'} · 深度資料未齊 ${audit.deep_failed ?? '—'}</p>
+              ${audit.archive_url ? `<a class="text-xs text-[#00e5ff]" href="${esc(audit.archive_url)}" download>下載今次逐股紀錄與評分依據</a>` : ''}
               <button id="btn-toggle-audit" type="button" class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg bg-[#051122] border border-[#00e5ff]/25 text-xs font-mono text-[#00e5ff]">
                 <span>🔍 全美掃描審計憑證 &amp; 動態發現異動股 (${discAll.length})</span>
                 <span>${STATE.auditOpen ? '▴ 收起' : '▾ 查證'}</span>
@@ -1123,6 +1128,7 @@
                 更新已發佈行情快照
               </button>
 
+              <a class="block text-center text-xs text-[#00e5ff]" href="https://github.com/terrylou0523-glitch/jarvis-nucleus-quant/actions/workflows/daily-scan-and-deploy.yml" target="_blank" rel="noopener">啟動新一輪全市場掃描（GitHub Actions）</a>
               <button id="btn-toggle-sched" type="button" class="w-full flex items-center justify-between px-2 py-1 text-xs font-mono text-[#84a9c9]">
                 <span>📅 每日自動掃描排程 &amp; 漏斗明細</span>
                 <span class="text-[#00e5ff]"><span id="auto-countdown">--:--:--</span> ${STATE.coreSchedOpen ? '▴' : '▾'}</span>
@@ -1427,10 +1433,6 @@
             STATE.tab = 'scan';
             render();
           }));
-          document.getElementById('btn-market-sweep')?.addEventListener('click', () => {
-            if (location.hostname.endsWith('github.io')) location.reload();
-            else executeMarketSweep('更新本機篩選');
-          });
           document.getElementById('btn-toggle-sched')?.addEventListener('click', () => {
             STATE.coreSchedOpen = !STATE.coreSchedOpen;
             renderCore();
@@ -1493,6 +1495,10 @@
         return list;
       }
 
+      function formatMetric(value, digits) {
+        return Number.isFinite(value) ? value.toFixed(digits) : '—';
+      }
+
       function renderScan() {
         const rows = getScreenerRows();
         const sectors = ['ALL', ...Array.from(new Set(Object.values(STOCKS).map((s) => s.row.sector)))];
@@ -1531,6 +1537,7 @@
               <button id="btn-open-custom" type="button" class="px-2.5 py-1.5 rounded-lg text-xs btn-gold font-bold shrink-0">+ 試算</button>
             </div>
 
+            <div id="scan-lookup" aria-live="polite" class="text-xs text-[#c5ddf2]"></div>
             ${STATE.filtersOpen ? `
               <div class="grid grid-cols-2 gap-2 pt-2 border-t border-[#00e5ff]/20 text-xs">
                 <select id="scr-sector" class="px-2 py-1.5 rounded-lg">
@@ -1554,8 +1561,8 @@
                 let metricsHtml = '';
                 if (STATE.engineMode === 'value') {
                   metricsHtml = `
-                    <div><span class="text-[#84a9c9]">P/IV </span><strong class="${r.p_iv <= 0.85 ? 'text-[#00f5a0]' : 'text-[#e6f4ff]'}">${r.p_iv.toFixed(2)}x</strong></div>
-                    <div><span class="text-[#84a9c9]">IV </span><strong>$${r.iv_base.toFixed(0)}</strong></div>
+                    <div><span class="text-[#84a9c9]">P/IV </span><strong class="${r.p_iv <= 0.85 ? 'text-[#00f5a0]' : 'text-[#e6f4ff]'}">${formatMetric(r.p_iv, 2)}x</strong></div>
+                    <div><span class="text-[#84a9c9]">IV </span><strong>$${formatMetric(r.iv_base, 0)}</strong></div>
                     <div><span class="text-[#84a9c9]">F分 </span><strong>${r.f_score}/9</strong></div>
                   `;
                 } else if (STATE.engineMode === 'mm') {
@@ -1567,7 +1574,7 @@
                 } else {
                   metricsHtml = `
                     <div><span class="text-[#84a9c9]">共振 </span><strong class="text-[#00f5a0]">${r.res_score}</strong></div>
-                    <div><span class="text-[#84a9c9]">P/IV </span><strong>${r.p_iv.toFixed(2)}x</strong></div>
+                    <div><span class="text-[#84a9c9]">P/IV </span><strong>${formatMetric(r.p_iv, 2)}x</strong></div>
                     <div><span class="text-[#84a9c9]">VCP </span><strong>${r.vcp_s}</strong></div>
                   `;
                 }
@@ -1583,7 +1590,7 @@
                         <div class="text-xs text-[#84a9c9] truncate mt-0.5">${esc(r.name)}</div>
                       </div>
                       <div class="text-right font-mono tabular-nums shrink-0">
-                        <div class="text-sm font-bold text-[#e6f4ff]">$${r.price.toFixed(2)}</div><div class="text-xs">${esc(r.quote_source || "舊快照")} · ${esc(r.quote_date || META.as_of_date)}</div>
+                        <div class="text-sm font-bold text-[#e6f4ff]">$${formatMetric(r.price, 2)}</div><div class="text-xs">${esc(r.quote_source || "舊快照")} · ${esc(r.quote_date || META.as_of_date)}</div>
                         <div class="text-xs text-[#84a9c9]">${esc((res.hh || '').split('（')[0])}</div>
                       </div>
                     </div>
@@ -1602,6 +1609,21 @@
         document.querySelectorAll('.preset-btn').forEach((b) => b.addEventListener('click', () => { STATE.preset = b.dataset.preset; renderScan(); }));
         document.getElementById('btn-toggle-filters')?.addEventListener('click', () => { STATE.filtersOpen = !STATE.filtersOpen; renderScan(); });
         document.getElementById('btn-open-custom')?.addEventListener('click', () => document.getElementById('custom-modal').classList.remove('hidden'));
+        const symbol = STATE.search.trim().toUpperCase();
+        if (symbol && META.full_market_audit?.archive_url) {
+          window.marketIndex ||= fetch('./scan-index.json').then(r => { if(!r.ok) throw Error(); return r.json(); }).catch(()=>{window.marketIndex=null;return null;});
+          window.marketIndex.then(index => {
+            if (symbol !== STATE.search.trim().toUpperCase()) return;
+            const box = document.getElementById('scan-lookup');
+            if (!box) return;
+            const labels = {QUALIFIED:'符合初篩', MISSING_QUOTE:'缺報價', MISSING_LIQUIDITY_DATA:'缺市值或成交量',
+              BELOW_LIQUIDITY:'低於市值或流動性門檻',INCOMPLETE_FACTORS:'缺部分初篩數據',NO_SIGNAL:'未達價值或動能門檻',
+              SCORED:'已完成評分',PROVIDER_FAILED:'數據供應商未能提供資料',RATE_LIMITED_RETRY:'供應商限流，待重試',MISSING_FINANCIALS:'缺財報',
+              NO_CURRENT_SCORE:'缺同一交易日評分',STALE_QUOTE:'行情日期過舊'};
+            const hit = index?.[symbol];
+            box.textContent = !index ? '逐股紀錄暫時未能載入' : hit ? symbol+' · '+[hit[0],hit[1]].filter(Boolean).map(k=>labels[k]||k).join(' · ') : '本輪名冊沒有完全相符的代號';
+          });
+        }
         document.getElementById('scr-search')?.addEventListener('input', (e) => { STATE.search = e.target.value; renderScan(); document.getElementById('scr-search').focus(); });
         document.getElementById('scr-sector')?.addEventListener('change', (e) => { STATE.sector = e.target.value; renderScan(); });
         document.getElementById('scr-mcap')?.addEventListener('change', (e) => { STATE.minMcap = Number(e.target.value); renderScan(); });
@@ -1673,7 +1695,8 @@
               <p class="text-xs leading-relaxed text-[#e6f4ff]">${esc(res.biz || '暫無商業摘要。')}</p>
             </section>
 
-            ${res.memo ? `<details class="hud-card p-3.5"><summary>個股研究簡報 · ${esc(res.memo_source)}</summary><p class="whitespace-pre-line text-xs">${esc(res.memo)}</p></details>` : ''}
+            ${(res.filings || []).map(doc=>`<details class="hud-card p-3.5"><summary>${esc(doc.form)} · ${esc(doc.date)} · 申報證據</summary><p>${esc(doc.excerpt || '相關引文待核實')}</p><a class="text-[#00e5ff]" href="${esc(doc.url)}" target="_blank" rel="noopener">閱讀 SEC 原文</a></details>`).join('')}
+            ${res.memo ? `<details class="hud-card p-3.5"><summary>個股研究簡報 · ${esc(res.memo_source)} · ${esc(res.memo_status || '')} · ${esc(res.memo_at || '')}</summary><p class="whitespace-pre-line text-xs">${esc(res.memo)}</p></details>` : ''}
             <!-- Economic Moat Analysis -->
             <section class="hud-card-gold p-3.5 space-y-2.5">
               <div class="flex items-center justify-between gap-2">
@@ -1711,9 +1734,9 @@
                 <div class="p-2.5 rounded-xl text-xs badge-cyan">行業專用分流：${esc(r.routed_name)} = ${r.routed_val}（${esc((r.flags || []).join(' · '))}）</div>
               ` : `
                 <div class="grid grid-cols-3 gap-1.5 text-xs font-mono tabular-nums">
-                  <div class="hud-sub p-2"><div class="text-[#84a9c9]">M-Score</div><strong class="${r.m_score > -1.78 ? 'text-[#ff6b84]' : 'text-[#00f5a0]'}">${r.m_score != null ? r.m_score.toFixed(2) : '—'}</strong></div>
-                  <div class="hud-sub p-2"><div class="text-[#84a9c9]">Altman Z</div><strong class="${r.z_score != null && r.z_score < 1.81 ? 'text-[#ff6b84]' : 'text-[#00f5a0]'}">${r.z_score != null ? r.z_score.toFixed(2) : '—'}</strong></div>
-                  <div class="hud-sub p-2"><div class="text-[#84a9c9]">Sloan</div><strong class="${r.sloan != null && r.sloan > 0.12 ? 'text-[#ff6b84]' : 'text-[#00f5a0]'}">${r.sloan != null ? r.sloan.toFixed(3) : '—'}</strong></div>
+                  <div class="hud-sub p-2"><div class="text-[#84a9c9]">M-Score</div><strong class="${r.m_score > -1.78 ? 'text-[#ff6b84]' : 'text-[#00f5a0]'}">${r.m_score != null ? formatMetric(r.m_score, 2) : '—'}</strong></div>
+                  <div class="hud-sub p-2"><div class="text-[#84a9c9]">Altman Z</div><strong class="${r.z_score != null && r.z_score < 1.81 ? 'text-[#ff6b84]' : 'text-[#00f5a0]'}">${r.z_score != null ? formatMetric(r.z_score, 2) : '—'}</strong></div>
+                  <div class="hud-sub p-2"><div class="text-[#84a9c9]">Sloan</div><strong class="${r.sloan != null && r.sloan > 0.12 ? 'text-[#ff6b84]' : 'text-[#00f5a0]'}">${r.sloan != null ? formatMetric(r.sloan, 3) : '—'}</strong></div>
                 </div>
               `}
               ${STATE.showBeneish && Object.keys(s.beneish || {}).length ? `<div class="grid grid-cols-4 gap-1 text-xs font-mono">${Object.entries(s.beneish).map(([k, v]) => `<div class="hud-sub p-1.5 flex justify-between"><span>${esc(k)}</span><strong>${Number(v).toFixed(2)}</strong></div>`).join('')}</div>` : ''}
@@ -1795,7 +1818,8 @@
               </div>
               <div class="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums">
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">內在價值 IV_Base</div><strong class="text-sm text-[#00e5ff]">$${ivBase.toFixed(2)}</strong><div class="text-[#84a9c9]">買入限 $${buyCeil.toFixed(2)}</div></div>
-                <div class="hud-sub p-2"><div class="text-[#84a9c9]">市場隱含增長 g</div><strong class="text-sm text-[#ffb020]">${revDcf !== null ? (revDcf * 100).toFixed(1) + '%' : 'N/A'}</strong><div class="text-[#84a9c9]">模型首五年 ${(g1 * 100).toFixed(1)}% · 歷史 ${(di.cagr * 100).toFixed(1)}%</div></div>
+                ${!r.routed_name && oePs>0 ? `<div class="hud-sub p-2"><div>保守／中性／樂觀估值</div><strong>${[-1,0,1].map(k=>'$'+Math.max(0,ivBase+.45*(twoStageDcf(oePs,g1+k*.03,hurdle-k*.01,STATE.termG)-twoStageDcf(oePs,g1,hurdle,STATE.termG))).toFixed(2)).join(' / ')}</strong><div>首段增長 ±3 個百分點，折現率反向調整 1 個百分點。</div></div>` : ''}
+                <div class="hud-sub p-2"><div class="text-[#84a9c9]">市場隱含現金流增長 g</div><strong class="text-sm text-[#ffb020]">${revDcf !== null ? (revDcf * 100).toFixed(1) + '%' : 'N/A'}</strong><div class="text-[#84a9c9]">模型首五年 ${(g1 * 100).toFixed(1)}% · 歷史 ${(di.cagr * 100).toFixed(1)}%</div></div>
               </div>
               <div class="space-y-1.5 text-xs font-mono">
                 <label class="block"><div class="flex justify-between"><span>折現率 Hurdle</span><strong>${(hurdle * 100).toFixed(1)}%</strong></div><input id="sl-hurdle" type="range" min="0.08" max="0.16" step="0.005" value="${hurdle}" class="w-full"/></label>
@@ -1826,7 +1850,7 @@
                 </select>
               </div>
               <div class="text-right font-mono tabular-nums">
-                <strong class="text-base text-[#ffffff]">$${r.price.toFixed(2)}</strong><div class="text-xs">${esc(r.quote_source || "舊快照／來源未核實")} · 收市 ${esc(r.quote_date || META.as_of_date)}</div>
+                <strong class="text-base text-[#ffffff]">$${formatMetric(r.price, 2)}</strong><div class="text-xs">${esc(r.quote_source || "舊快照／來源未核實")} · 收市 ${esc(r.quote_date || META.as_of_date)}</div>
               </div>
             </div>
             <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -2251,7 +2275,7 @@
                         <span class="font-mono font-bold text-sm text-[#ffb020]">${esc(p.ticker)}</span>
                         ${p.isFree ? badge('已保本 Free-Roll', 'success') : badge(`權重 ${p.weightPct.toFixed(1)}%`, 'primary')}
                       </div>
-                      <div class="text-[#84a9c9] font-mono mt-0.5">${p.shares_held} 股 · 成本 $${Number(p.avg_cost_basis).toFixed(2)} → 快照價 $${p.currPx.toFixed(2)}</div>
+                      <div class="text-[#84a9c9] font-mono mt-0.5">${p.shares_held} 股 · 成本 $${Number(p.avg_cost_basis).toFixed(2)} → ${p.verified ? '已核實收市價' : '待核實估值'} $${p.currPx.toFixed(2)}</div>
                     </div>
                     <div class="text-right font-mono tabular-nums">
                       <div class="font-bold text-sm ${p.pnlUsd >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${p.pnlPct >= 0 ? '+' : ''}${p.pnlPct.toFixed(1)}%</div>
@@ -2312,7 +2336,9 @@
               <div class="grid grid-cols-2 gap-1.5 tabular-nums">
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">1D 95% VaR</div><strong class="text-[#ffb020]">-$${rk.var95.toLocaleString()}</strong></div>
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">隔夜跳空 (-1.35R)</div><strong class="text-[#ff6b84]">-$${rk.gap135.toLocaleString()}</strong></div>
-                <div class="hud-sub p-2"><div class="text-[#84a9c9]">黑天鵝 (-5% SPY)</div><strong class="text-[#ff6b84]">-$${rk.blackSwan.toLocaleString()}</strong></div>
+                <div class="hud-sub p-2">最大行業跌 15%：-$${Math.round(rk.sectorShock).toLocaleString()}<br>最大單股跳空跌 20%：-$${Math.round(rk.gapShock).toLocaleString()}</div>
+                <div class="hud-sub p-2">待核實持倉估值：$${Math.round(rk.unverified).toLocaleString()}<br>波幅：${rk.covarianceDays>=20 ? rk.covarianceDays+' 日同步回報' : '樣本不足，採 4% 同跌假設'}</div>
+                <div class="hud-sub p-2"><div class="text-[#84a9c9]">大市下跌 5% 壓力</div><strong class="text-[#ff6b84]">-$${rk.blackSwan.toLocaleString()}</strong></div>
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">Beta / 有效單筆</div><strong>${rk.portBeta} / ${(rk.effTier * 100).toFixed(2)}%</strong></div>
               </div>
               <label class="block"><div class="flex justify-between"><span>總本金熱度上限</span><strong>${pol.maxHeatPct.toFixed(1)}%</strong></div><input id="sl-max-heat" type="range" min="2" max="15" step="0.5" value="${pol.maxHeatPct}" class="w-full"/></label>
@@ -2475,84 +2501,7 @@
       }
 
       function runSystemDailyRebalanceClient() {
-        const sp = STATE.sysPortfolios[STATE.sysStrategy];
-        if (!sp) return;
-        const today = META.as_of_date;
-        const actions = [];
-
-        // Check live open system positions against current real prices
-        sp.open_positions = (sp.open_positions || []).filter((op) => {
-          const stk = STOCKS[op.ticker]?.row;
-          if (!stk) return true;
-          const px = stk.price;
-          op.current_price = px;
-          op.market_value = Number((px * op.shares_held).toFixed(2));
-          op.unrealized_pnl_usd = Number(((px - op.entry_price) * op.shares_held).toFixed(2));
-          op.unrealized_pnl_pct = Number((((px / op.entry_price) - 1) * 100).toFixed(2));
-          const rNow = (px - op.entry_price) / Math.max(0.01, op.entry_price - op.initial_stop);
-          op.current_r_multiple = Number(rNow.toFixed(2));
-
-          if (px <= op.current_stop) {
-            sp.cash_balance = Number((sp.cash_balance + op.market_value).toFixed(2));
-            sp.realized_pnl_usd = Number((sp.realized_pnl_usd + op.unrealized_pnl_usd).toFixed(2));
-            sp.trade_ledger.unshift({
-              trade_date: today, ticker: op.ticker, action: 'SELL_EXIT', shares: op.shares_held,
-              fill_price: px, notional_usd: op.market_value, pnl_usd: op.unrealized_pnl_usd,
-              realized_r: op.current_r_multiple, strategy_mode: STATE.sysStrategy, reason: 'LIVE_STOP_EXIT',
-            });
-            actions.push(`止損賣出 ${op.ticker} @ $${px}`);
-            return false;
-          }
-          if (!op.free_roll_active && rNow >= 1.5) {
-            op.free_roll_active = true;
-            op.current_stop = Number(Math.max(op.current_stop, op.entry_price * 1.002).toFixed(2));
-            sp.trade_ledger.unshift({
-              trade_date: today, ticker: op.ticker, action: 'BREAKEVEN_LOCK', shares: op.shares_held,
-              fill_price: op.current_stop, notional_usd: op.market_value, pnl_usd: 0,
-              realized_r: op.current_r_multiple, strategy_mode: STATE.sysStrategy, reason: `移至保本 $${op.current_stop}`,
-            });
-            actions.push(`${op.ticker} 升級保本`);
-          }
-          return true;
-        });
-
-        // If room < 6 positions and cash > $5,000, buy top qualifying unheld stock at real price
-        const heldSet = new Set(sp.open_positions.map((x) => x.ticker));
-        if (sp.open_positions.length < 6 && sp.cash_balance > 5000) {
-          const all = Object.values(STOCKS).map((s) => s.row).filter((r) => !heldSet.has(r.ticker) && (r.gate === 'PASS' || r.gate === 'SECTOR_ROUTED'));
-          const cands = STATE.sysStrategy === 'VALUE'
-            ? all.filter((r) => r.action === 'STRONG_BUY' || r.action === 'ACTIONABLE_BUY').sort((a, b) => b.total_score - a.total_score)
-            : (STATE.sysStrategy === 'MM_VCP'
-              ? all.filter((r) => r.st2).sort((a, b) => (b.vcp_s + (b.rs || 0)) - (a.vcp_s + (a.rs || 0)))
-              : all.filter((r) => r.quad === 'PRIME_RESONANCE' || r.quad === 'VALUE_BUY_ZONE').sort((a, b) => b.res_score - a.res_score));
-          if (cands.length) {
-            const pick = cands[0];
-            const plan = computeTradePlan({ equity: sp.equity_mtm, riskTier: 0.01, pivot: pick.price, lastLow: pick.low || pick.price * 0.93, atr14: pick.atr14 || pick.price * 0.02 });
-            const shares = Math.min(plan.shares, Math.floor((sp.cash_balance * 0.85) / pick.price));
-            if (shares > 0) {
-              const notl = Number((shares * pick.price).toFixed(2));
-              sp.cash_balance = Number((sp.cash_balance - notl).toFixed(2));
-              sp.open_positions.unshift({
-                ticker: pick.ticker, company_name: pick.name, gics_sector: pick.sector, strategy_mode: STATE.sysStrategy,
-                entry_date: today, entry_price: pick.price, shares_initial: shares, shares_held: shares,
-                initial_stop: plan.stopLoss, current_stop: plan.stopLoss, free_roll_active: false, partial_sold_2r: false,
-                current_price: pick.price, market_value: notl, unrealized_pnl_usd: 0, unrealized_pnl_pct: 0,
-                current_r_multiple: 0, weight_pct: Number(((notl / sp.equity_mtm) * 100).toFixed(1)), entry_reason: `LIVE_${STATE.sysStrategy}_AUTO`,
-              });
-              sp.trade_ledger.unshift({
-                trade_date: today, ticker: pick.ticker, action: 'BUY', shares, fill_price: pick.price,
-                notional_usd: notl, pnl_usd: null, realized_r: null, strategy_mode: STATE.sysStrategy, reason: `AUTO_BUY_${STATE.sysStrategy}`,
-              });
-              actions.push(`實盤買入 ${pick.ticker} ${shares}股 @ $${pick.price}`);
-            }
-          }
-        }
-
-        const inv = sp.open_positions.reduce((s, p) => s + p.market_value, 0);
-        sp.invested_value = Number(inv.toFixed(2));
-        sp.equity_mtm = Number((sp.cash_balance + inv).toFixed(2));
-        sp.total_return_pct = Number((((sp.equity_mtm - sp.initial_capital) / sp.initial_capital) * 100).toFixed(2));
-        STATE.banner = actions.length ? `系統調倉完成：${actions.join(' · ')}` : `今日現實價格巡檢完成：系統 ${sp.open_positions.length} 檔持倉全數守穩停損線，維持持有。`;
+        STATE.banner = '組合按已發佈的市場觀察更新。下一次掃描會記錄新成交。';
         renderAuto();
       }
 
@@ -2644,15 +2593,16 @@
           `;
         } else {
           const bt = STATE.backtest;
-          const keys = ['RESONANCE', 'MM_PROGRESSIVE', 'MM_FIXED_1PCT', 'VALUE_COMPOSITE'];
+          const keys = Object.keys(bt.strategies);
           subHtml = `
             <section class="hud-card p-3 space-y-2.5 text-xs font-mono">
-              <div class="font-bold text-[#00e5ff]">Walk-Forward 無倖存者偏差對比（含退市股 ${esc((bt.strategies.MM_PROGRESSIVE?.delisted || []).join(', '))}）</div>
+              <a class="text-[#00e5ff]" href="./research/prior-momentum-ledger.csv" download>下載舊版動能逐筆對帳（2026-09-10 至 12-10）</a>
+              <div class="font-bold text-[#00e5ff]">策略對照 · ${sp.version ? `前瞻紙上組合 · ${sp.sessions} 個觀察日 · 每邊 10 基點滑價` : '歷史示範'}</div>
               <div class="overflow-x-auto hud-sub">
                 <table class="w-full text-left border-collapse tabular-nums">
-                  <thead class="text-[#84a9c9] border-b border-[#00e5ff]/20"><tr><th class="p-1.5">策略</th><th class="p-1.5">報酬</th><th class="p-1.5">MaxDD</th><th class="p-1.5">勝率</th></tr></thead>
+                  <thead class="text-[#84a9c9] border-b border-[#00e5ff]/20"><tr><th class="p-1.5">策略</th><th class="p-1.5">報酬</th><th class="p-1.5">MaxDD</th><th class="p-1.5">勝率</th><th class="p-1.5">雙倍滑價回報</th></tr></thead>
                   <tbody class="divide-y divide-[#00e5ff]/12">
-                    ${keys.map((k) => { const s = bt.strategies[k]; return `<tr><td class="p-1.5">${esc(k)}</td><td class="p-1.5 ${s.total_return_pct >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${s.total_return_pct >= 0 ? '+' : ''}${s.total_return_pct}%</td><td class="p-1.5 text-[#ffb020]">${s.max_drawdown_pct}%</td><td class="p-1.5">${s.win_rate_pct}%</td></tr>`; }).join('')}
+                    ${keys.map((k) => { const s = bt.strategies[k]; return `<tr><td class="p-1.5">${esc(k)}</td><td class="p-1.5 ${s.total_return_pct >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${s.total_return_pct >= 0 ? '+' : ''}${s.total_return_pct}%</td><td class="p-1.5 text-[#ffb020]">${s.max_drawdown_pct}%</td><td class="p-1.5">${s.win_rate_pct == null ? '未有平倉' : s.win_rate_pct+'%'}</td><td>${s.double_cost_return_pct ?? '—'}%</td></tr>`; }).join('')}
                   </tbody>
                 </table>
               </div>
@@ -2702,7 +2652,7 @@
           <section class="hud-card p-3.5 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <div class="text-xs font-mono font-bold text-[#00e5ff]">🤖 系統自主模擬倉（現實價格回測）</div>
+                <div class="text-xs font-mono font-bold text-[#00e5ff]">🤖 前瞻紙上組合</div>
                 <div class="text-xs font-mono text-[#84a9c9]">區間 ${esc(sp.start_date)} → ${esc(sp.as_of_date)}</div>
               </div>
               <div class="text-right font-mono tabular-nums">
@@ -2711,12 +2661,13 @@
               </div>
             </div>
 
+            ${sp.version ? `<p class="text-xs text-[#84a9c9]">前瞻觀察 ${sp.sessions} 日 · 已平倉 ${sp.closed_count} 筆 · SPY 價格回報 ${sp.spy_price_return_pct ?? '—'}% · 最差 5% 日平均 ${sp.worst_5pct_mean_pct ?? '待累積'} · 待核實持倉 ${(sp.stale_marks || []).length} 隻</p>` : ''}
             ${buildSingleCurveSvg(sp.curve_pts, col)}
 
             <div class="grid grid-cols-4 gap-1 text-center text-xs font-mono tabular-nums">
               <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">現金</div><strong>$${Math.round(sp.cash_balance / 1000)}k</strong></div>
               <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">MaxDD</div><strong class="text-[#ffb020]">${sp.max_drawdown_pct}%</strong></div>
-              <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">勝率</div><strong>${sp.win_rate_pct}%</strong></div>
+              <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">勝率</div><strong>${sp.win_rate_pct == null ? '未有平倉' : sp.win_rate_pct+'%'}</strong></div>
               <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">持倉數</div><strong class="text-[#00e5ff]">${(sp.open_positions || []).length}</strong></div>
             </div>
 
@@ -2755,7 +2706,7 @@
       }
 
       setInterval(() => {
-        if (checkDailyAuto(true) && STATE.tab === 'core') renderCore();
+
         updateCountdown();
       }, 1000);
 
@@ -2910,13 +2861,14 @@
         const t = e.target && e.target.closest ? e.target.closest("button") : null;
         if (!t) return;
         if (t.id === "btn-market-sweep") {
+          if (location.hostname.endsWith("github.io")) { location.reload(); return; }
           try {
             const r = await fetch("/api/scanner/run", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ scope: "US_FULL_MARKET", batch_limit: 20, live_network: true }),
             });
-            if (r.ok) { await syncLiveCloudData(); }
+            if (r.ok) { await syncLiveCloudData(); location.reload(); } else { t.textContent="掃描未完成，請檢查伺服器狀態"; }
           } catch {}
         } else if (t.id === "btn-gen-macro-brief") {
           try {

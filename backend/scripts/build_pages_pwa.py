@@ -18,6 +18,10 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 import yfinance as yf  # noqa: E402
 
+import hashlib
+import os
+from app.public_sources import exchange_close, filing_evidence
+from app.scan_archive import publish_observations
 from app.value_core import dcf_cash_flow
 from app.ai_analyst import generate_macro_ai_brief, generate_stock_ai_memo  # noqa: E402
 from app.backtester import WalkForwardBacktester, compute_expectancy_matrices, run_markov_monte_carlo  # noqa: E402
@@ -109,37 +113,39 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         scanner_status = get_scanner_status(conn, live_regime=live_network)
         risk_dash = compute_risk_dashboard(conn, live_regime=live_network)
         sys_ports = {}
-        for mode in ("RESONANCE", "VALUE", "MM_VCP"):
-            sp = run_system_portfolio_simulation(
-                conn, strategy_mode=mode, initial_capital=100000.0, lookback_days=65, persist=(mode == "RESONANCE")
-            )
-            eq_curve = sp.pop("equity_curve", []) or []
-            sp["curve_pts"] = [[pt["date"][5:], pt["equity"]] for pt in eq_curve]
-            sys_ports[mode] = sp
-
-        bt_runner = WalkForwardBacktester(conn)
         bt = {}
-        for strat_key, prog in (
-            ("RESONANCE", True),
-            ("MM_PROGRESSIVE", True),
-            ("MM_FIXED_1PCT", False),
-            ("VALUE_COMPOSITE", False),
-        ):
-            raw_bt = bt_runner.run(
-                mode=strat_key,
-                use_progressive_risk=prog,
-                slippage_bps=10.0,
-                lookback_days=65,
-            )
-            bt[strat_key] = {
-                "total_return_pct": raw_bt.get("total_return_pct", 0.0),
-                "max_drawdown_pct": raw_bt.get("max_drawdown_pct", 0.0),
-                "win_rate_pct": raw_bt.get("win_rate_pct", 0.0),
-                "avg_loss_r": raw_bt.get("avg_loss_r", 0.0),
-                "expectancy_r": raw_bt.get("expectancy_r", 0.0),
-                "delisted": raw_bt.get("delisted_tickers_included", []),
-                "curve": [[pt["date"][5:], pt["equity"]] for pt in (raw_bt.get("equity_curve") or [])],
-            }
+        if not live_network:
+            for mode in ("RESONANCE", "VALUE", "MM_VCP"):
+                sp = run_system_portfolio_simulation(
+                    conn, strategy_mode=mode, initial_capital=100000.0, lookback_days=65, persist=(mode == "RESONANCE")
+                )
+                eq_curve = sp.pop("equity_curve", []) or []
+                sp["curve_pts"] = [[pt["date"][5:], pt["equity"]] for pt in eq_curve]
+                sys_ports[mode] = sp
+
+            bt_runner = WalkForwardBacktester(conn)
+            bt = {}
+            for strat_key, prog in (
+                ("RESONANCE", True),
+                ("MM_PROGRESSIVE", True),
+                ("MM_FIXED_1PCT", False),
+                ("VALUE_COMPOSITE", False),
+            ):
+                raw_bt = bt_runner.run(
+                    mode=strat_key,
+                    use_progressive_risk=prog,
+                    slippage_bps=10.0,
+                    lookback_days=65,
+                )
+                bt[strat_key] = {
+                    "total_return_pct": raw_bt.get("total_return_pct", 0.0),
+                    "max_drawdown_pct": raw_bt.get("max_drawdown_pct", 0.0),
+                    "win_rate_pct": raw_bt.get("win_rate_pct", 0.0),
+                    "avg_loss_r": raw_bt.get("avg_loss_r", 0.0),
+                    "expectancy_r": raw_bt.get("expectancy_r", 0.0),
+                    "delisted": raw_bt.get("delisted_tickers_included", []),
+                    "curve": [[pt["date"][5:], pt["equity"]] for pt in (raw_bt.get("equity_curve") or [])],
+                }
 
     overview = get_overview()
     as_of = overview["as_of_date"]
@@ -212,6 +218,8 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
 
     all_rows = get_screener(mode="resonance", preset="COMPOSITE_ALPHA", sector="ALL", as_of_date=as_of, only_forensic_pass=False, only_actionable=False, min_market_cap=0, min_dollar_vol=0)["rows"]
     stocks_payload = {}
+    statements = {}
+    marks = {}
     for row in all_rows:
         tk = row["ticker"]
         if live_network and quote_dates.get(tk) != row["quote_date"]:
@@ -223,9 +231,23 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         moat = res_full.get("moat") or {}
         pb = res_full.get("playbook") or {}
         hist = dd.get("price_history") or []
+        tail_bars = hist[-61:]
+        if not hist:
+            continue
+        last = hist[-1]
+        previous = hist[-2]["close_price"] if len(hist)>1 else None
+        hold = not previous or abs(last["close_price"]/previous-1) > .25
+        independent = None
+        if live_network and (hold or tk in {"KLAC","AAPL","NVDA"}):
+            independent = exchange_close(tk,last["trade_date"])
+            hold = independent is None or abs(independent-last["close_price"])/max(independent,.01) > .01
+        marks[tk] = dict(open=last["open_price"], low=last["low_price"], close=last["close_price"], hold=hold)
+        dated_returns = {b["trade_date"]:round(b["adj_close"]/a["adj_close"]-1,7)
+                         for a,b in zip(tail_bars,tail_bars[1:]) if a.get("adj_close") and b.get("adj_close")}
         tail_bars = hist[-60:]
 
         pit_fin = dd.get("pit_financials") or []
+        statements[tk] = pit_fin
         stmt = pit_fin[0] if pit_fin else {}
         shares_dil = max(float(row["market_cap"] / row["price"]) if row["market_cap"] and row["price"] else float(stmt.get("shares_diluted") or 1.0), 1.0)
         oe_ps = dcf_cash_flow(stmt, [r for r in pit_fin if r["period_type"] == "FY"], row["is_cyclical"], shares_dil)
@@ -254,6 +276,9 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             "row": {
                 "ticker": tk,
                 "name": row["company_name"],
+                "quote_hold": hold,
+                "exchange_close": independent,
+                "mom_12_2": round(hist[-22]["adj_close"]/hist[-252]["adj_close"]-1,5) if len(hist)>=252 and hist[-252]["adj_close"] else None,
                 "sector": row["gics_sector"],
                 "price": row["price"],
                 "quote_date": row["quote_date"],
@@ -300,6 +325,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 "period_end": stmt.get("period_end_date"),
                 "period_type": stmt.get("period_type"),
             },
+            "returns": dated_returns,
             "fBits": f_bits,
             "st2Bits": st2_bits,
             "beneish": beneish_comps,
@@ -334,18 +360,30 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
 
         # Bound scheduled memo generation to the three focus companies.
         if live_network and tk in {"AAPL", "NVDA", "KLAC"}:
-            memo = generate_stock_ai_memo(dd["security"], v, m, dd["resonance"], res_full)
-            stocks_payload[tk]["res"]["memo"] = memo["memo_markdown"]
-            stocks_payload[tk]["res"]["memo_source"] = memo["ai_source"]
+            evidence = filing_evidence(tk,as_of)
+            res_full["filing_evidence"] = evidence
+            sig = hashlib.sha256(json.dumps([os.getenv("STOCK_AI_PROVIDER","gemini"),os.getenv("GEMINI_MODEL"),v,m,res_full],sort_keys=True,default=str).encode()).hexdigest()
+            cache_file = out_dir/"history"/"research"/(tk+".json")
+            cached = json.loads(cache_file.read_text()) if cache_file.exists() else {}
+            if cached.get("signature")==sig and cached["memo"].get("status")=="LIVE_RESPONSE":
+                memo = cached["memo"]
+            else:
+                memo = generate_stock_ai_memo(dd["security"], v, m, dd["resonance"], res_full)
+                cache_file.parent.mkdir(parents=True,exist_ok=True)
+                cache_file.write_text(json.dumps(dict(signature=sig,memo=memo),ensure_ascii=False))
+            stocks_payload[tk]["res"].update(memo=memo["memo_markdown"],memo_source=memo["ai_source"],
+                    memo_at=memo.get("generated_at"),memo_status=memo.get("status"),filings=evidence)
 
-    if live_network:
-        missing = {"AAPL", "NVDA", "KLAC"} - stocks_payload.keys()
-        if missing:
-            raise RuntimeError(f"Missing verified focus stocks: {sorted(missing)}")
     if not stocks_payload:
         raise RuntimeError("No eligible stocks to publish")
 
+    if live_network:
+        sys_ports, bt = publish_observations(out_dir,scan_res,stocks_payload,statements,marks,macro_overview)
+        scan_res["full_market_audit"].pop("decisions",None)
+        for run in scanner_status.get("recent_runs",[]):
+            run.get("regime_snapshot",{}).pop("full_market_audit",None)
     meta_payload = {
+        "scan_funnel": scan_res["funnel"],
         "as_of_date": as_of,
         "overview": overview,
         "presets": presets,
@@ -370,6 +408,8 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
 
     static_dir = BACKEND_DIR / "app" / "static"
     out_dir.mkdir(parents=True, exist_ok=True)
+    if static_dir.resolve() != out_dir.resolve():
+        shutil.copytree(static_dir/"research",out_dir/"research",dirs_exist_ok=True)
     for asset in ("manifest.json", "icon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "sw.js"):
         shutil.copy2(static_dir / asset, out_dir / asset)
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")

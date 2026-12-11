@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 import urllib.error
@@ -126,7 +127,8 @@ def generate_stock_ai_memo(
         prompt = (
             f"你是一位資深美股對沖基金研究總監（J.A.R.V.I.S. 量化助手）。請用簡潔、專業、條理分明的繁體中文（港台金融術語），"
             f"為美股 {ticker} ({name}, 行業: {security.get('gics_sector')}) 撰寫一份精煉的投資備忘錄（約 280 字），涵蓋：\n"
-            f"資料不足請標示待核實。業務摘要：{dossier['business_overview']}。研究假設：{dossier['moat']['sources']}。1. 核心商業模式與經濟護城河評價（評級：{dossier['moat']['label']}，ROIC 驗證：{dossier['moat']['quant_verification']}）\n"
+            f"以待核實標示未有申報原文支持的主張，切勿虛構引文。列出護城河失效的反證、對應估值假設與下次申報要核查的指標。業務摘要：{dossier['business_overview']}。研究假設：{dossier['moat']['sources']}。1. 核心商業模式與經濟護城河評價（評級：{dossier['moat']['label']}，ROIC 驗證：{dossier['moat']['quant_verification']}）\n"
+            f"申報資料（引文只可來自 excerpt，否則寫待核實）：{dossier.get('filing_evidence', [])}。\n"
             f"2. 雙引擎量化診斷（象限：{resonance.get('quadrant')}，法證：{valuation.get('gate_status')}，"
             f"P/IV：{valuation.get('price_to_iv_ratio')}x，IV_Base：${valuation.get('iv_base')}，"
             f"RS：{(mm_signal or {}).get('rs_rank')}，VCP：{(mm_signal or {}).get('vcp_score_100')}）\n"
@@ -140,6 +142,8 @@ def generate_stock_ai_memo(
             return {
                 "ticker": ticker,
                 "ai_source": f"{provider.upper()}_LIVE:{used_model}",
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "status": "LIVE_RESPONSE",
                 "gemini_available": provider == "gemini",
                 "memo_markdown": text,
             }
@@ -162,6 +166,8 @@ def generate_stock_ai_memo(
         "ticker": ticker,
         "ai_source": "BUILT_IN_QUANT_RESEARCH",
         "gemini_available": False,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "status": "NO_PROVIDER_RESPONSE" if api_key else "NO_API_KEY",
         "memo_markdown": memo,
     }
 
@@ -185,7 +191,7 @@ def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
             f"你是 J.A.R.V.I.S. 全球宏觀策略總監。請用精煉繁體中文（約 260 字）總結以下最新實盤數據對美股大市及倉位風控的實戰影響：\n"
             f"- 宏觀順風分數：{macro_data.get('macro_tailwind_score')}/100（{macro_data.get('macro_verdict')}）\n"
             f"- 殖利率曲線：10Y={yc.get('us_10y_pct')}% / 3M={yc.get('us_3m_pct')}%（利差 {yc.get('spread_bps')} bps，{yc.get('status')}）\n"
-            f"- 全美 7,351 股市場寬度：站上200SMA {br.get('pct_above_200sma')}%、漲/跌 {br.get('advancing')}/{br.get('declining')}\n"
+            f"- 本次掃描市場寬度：站上200SMA {br.get('pct_above_200sma')}%、漲/跌 {br.get('advancing')}/{br.get('declining')}\n"
             f"- 領漲板塊：{', '.join(top_secs)}；落後板塊：{', '.join(bot_secs)}\n"
             f"- 最新頭條：{' | '.join(top_news)}\n"
             f"請分三點輸出：1) 大市與流動性診斷 2) 全球新聞核心衝擊 3) 具體倉位與風控執行建議。"
@@ -195,6 +201,8 @@ def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
             text, used_model = res
             return {
                 "ai_source": f"{provider.upper()}_LIVE:{used_model}",
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "status": "LIVE_RESPONSE",
                 "gemini_available": provider == "gemini",
                 "brief_markdown": text,
             }
@@ -211,6 +219,8 @@ def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
     return {
         "ai_source": "BUILT_IN_MACRO_ENGINE",
         "gemini_available": False,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "status": "NO_PROVIDER_RESPONSE" if api_key else "NO_API_KEY",
         "brief_markdown": brief,
     }
 

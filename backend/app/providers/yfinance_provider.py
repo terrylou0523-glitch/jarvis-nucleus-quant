@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import re
 from datetime import datetime
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -52,6 +53,17 @@ def _trailing_statements(ticker):
             trailing[field] /= 4
     flows = cashflow[dates].sum(axis=1, min_count=4)
     return trailing.to_frame(dates[0]), balance, flows.to_frame(dates[0])
+
+
+@lru_cache(maxsize=4)
+def _benchmark_returns(session_date):
+    try:
+        bars = yf.Ticker("SPY").history(period="2y",auto_adjust=True)
+        prices = bars["Close"].copy()
+        prices.index = prices.index.normalize().tz_localize(None)
+        return prices.pct_change()
+    except Exception:
+        return pd.Series(dtype=float)
 
 
 class YFinanceProvider(MarketDataProvider):
@@ -182,7 +194,7 @@ class YFinanceProvider(MarketDataProvider):
                     retained_earnings = _pick(bal, col, ["Retained Earnings"], 0.0)
                     eq = _pick(bal, col, ["Stockholders Equity", "Common Stock Equity"], max(0.0, ta - tl))
                     tbv = _pick(bal, col, ["Tangible Book Value", "Net Tangible Assets"], eq)
-                    sh = _pick(inc, col, ["Diluted Average Shares", "Basic Average Shares"], _pick(bal, col, ["Ordinary Shares Number", "Share Issued"], shares_info))
+                    sh = _pick(inc, col, ["Diluted Average Shares", "Basic Average Shares"], _pick(bal, col, ["Ordinary Shares Number", "Share Issued"], 0.0))
 
                     if not (rev > 0 and sh > 0 and col in cf.columns and col in bal.columns
                             and pd.notna(cf.get(col).get("Operating Cash Flow"))):
@@ -234,13 +246,23 @@ class YFinanceProvider(MarketDataProvider):
             adj_col = "Adj Close" if "Adj Close" in hist.columns else "Close"
             adj_closes = hist[adj_col].astype(float).tolist()
             vols = hist["Volume"].fillna(0).astype(int).tolist()
-            eff_shares = fin_rows[0]["shares_diluted"] if fin_rows else (mcap_info / max(closes[-1], 0.01) if mcap_info > 0 else shares_info)
+            statements = sorted((r for r in fin_rows if r["filing_date"]),key=lambda r:r["period_end_date"],reverse=True)
+            returns = hist[adj_col].astype(float).pct_change()
+            returns.index = returns.index.normalize().tz_localize(None)
+            benchmark = _benchmark_returns(now_et.date()).reindex(returns.index)
+            beta_history = returns.rolling(252,min_periods=60).cov(benchmark)/benchmark.rolling(252,min_periods=60).var()
+            splits = hist.get("Stock Splits",pd.Series(0.,index=hist.index))
+            split_days = [d.date().isoformat() for d in splits[splits>0].index]
 
             bars: list[dict[str, Any]] = []
             for idx, (dt_idx, row) in enumerate(hist.iterrows()):
                 c = float(row["Close"])
                 ac = float(row[adj_col]) if pd.notna(row[adj_col]) else c
-                mcap = (c * shares_info if (idx == len(hist) - 1 and shares_info > 0) else c * eff_shares)
+                day = dt_idx.date().isoformat()
+                available = next((r for r in statements if r["available_date"] <= day),None)
+                historical_shares = available["shares_diluted"] if available and not any(d>available["period_end_date"] for d in split_days) else None
+                shares = shares_info if idx == len(hist)-1 and shares_info>0 else historical_shares
+                mcap = c*shares if shares else None
                 start_v = max(0, idx - 29)
                 avg_dv = float(np.mean([closes[k] * vols[k] for k in range(start_v, idx + 1)]))
                 sma200 = float(np.mean(adj_closes[max(0, idx - 199) : idx + 1]))
@@ -254,13 +276,13 @@ class YFinanceProvider(MarketDataProvider):
                     "close_price": round(c, 4),
                     "adj_close": round(ac, 4),
                     "volume": int(row["Volume"]) if pd.notna(row["Volume"]) else 0,
-                    "market_cap": round(mcap, 2),
+                    "market_cap": round(mcap, 2) if mcap is not None else None,
                     "avg_daily_vol_30d_usd": round(avg_dv, 2),
                     "sma_200": round(sma200, 4),
                     "momentum_6m": round(mom6, 4),
                     "momentum_6m_pct_rank": 50.0,
-                    "beta_2y": beta,
-                    "days_to_earnings": days_to_earn if idx >= len(hist) - 5 else None,
+                    "beta_2y": float(beta_history.iloc[idx]) if np.isfinite(beta_history.iloc[idx]) else (beta if idx==len(hist)-1 else None),
+                    "days_to_earnings": days_to_earn if idx == len(hist) - 1 else None,
                 })
 
             return ProviderFetchResult(

@@ -12,24 +12,24 @@ from app.market_scanner import evaluate_market_regime
 from app.mm_core import ProgressiveRiskManager
 
 
-def _estimate_daily_sigma(conn: sqlite3.Connection, ticker: str, beta: float) -> float:
-    rows = conn.execute(
-        """
-        SELECT close_price
-        FROM daily_market_data
-        WHERE ticker = ?
-        ORDER BY trade_date DESC
-        LIMIT 31
-        """,
-        (ticker,),
-    ).fetchall()
-    if len(rows) >= 10:
-        closes = np.array([float(r["close_price"]) for r in reversed(rows)], dtype=float)
-        rets = np.diff(closes) / np.maximum(closes[:-1], 0.01)
-        sig = float(np.std(rets, ddof=1))
-        if math.isfinite(sig) and sig > 0.002:
-            return min(0.08, sig)
-    return min(0.06, max(0.008, 0.014 * max(0.5, float(beta or 1.0))))
+def _portfolio_sigma(conn, positions):
+    if not positions:
+        return 0., 0
+    series = []
+    for pos in positions:
+        bars = conn.execute("SELECT trade_date, adj_close FROM daily_market_data WHERE ticker=? ORDER BY trade_date DESC LIMIT 61",
+                            (pos["ticker"],)).fetchall()[::-1]
+        series.append({b["trade_date"]: b["adj_close"]/a["adj_close"]-1 for a,b in zip(bars,bars[1:])
+                       if a["adj_close"] and b["adj_close"]})
+    dates = sorted(set.intersection(*(set(r) for r in series)))
+    fallback = sum(p["market_value"]*.04 for p in positions)
+    if len(dates)<20:
+        return fallback, len(dates)
+    moves = np.array([[r[d] for d in dates] for r in series])
+    weights = np.array([p["market_value"] for p in positions])
+    realized = float(np.std(weights @ moves, ddof=1))
+    correlated = float(weights @ np.std(moves,axis=1,ddof=1))
+    return math.sqrt(.8*realized**2+.2*correlated**2), len(dates)
 
 
 def compute_risk_dashboard(conn: sqlite3.Connection, live_regime: bool = False) -> dict[str, Any]:
@@ -78,7 +78,7 @@ def compute_risk_dashboard(conn: sqlite3.Connection, live_regime: bool = False) 
     total_gap_loss_135r_usd = 0.0
     free_rolled_count = 0
     weighted_beta_num = 0.0
-    weighted_var_sq_sum = 0.0
+    market_date = conn.execute("SELECT MAX(trade_date) FROM daily_market_data").fetchone()[0]
     sector_totals: dict[str, float] = {}
 
     for pr in open_pos_rows:
@@ -87,7 +87,7 @@ def compute_risk_dashboard(conn: sqlite3.Connection, live_regime: bool = False) 
         shares = float(d["shares_held"])
         entry = float(d["avg_cost_basis"])
         bar = conn.execute(
-            "SELECT close_price, beta_2y FROM daily_market_data WHERE ticker = ? ORDER BY trade_date DESC LIMIT 1",
+            "SELECT close_price, beta_2y, trade_date FROM daily_market_data WHERE ticker = ? ORDER BY trade_date DESC LIMIT 1",
             (t,),
         ).fetchone()
         curr_px = float(bar["close_price"]) if bar else entry
@@ -116,10 +116,7 @@ def compute_risk_dashboard(conn: sqlite3.Connection, live_regime: bool = False) 
         sec = d["gics_sector"]
         sector_totals[sec] = sector_totals.get(sec, 0.0) + mkt_val
 
-        daily_sig = _estimate_daily_sigma(conn, t, beta)
         weighted_beta_num += mkt_val * beta
-        # Assume conservative 0.45 cross-equity correlation + idiosyncratic variance blend
-        weighted_var_sq_sum += (mkt_val * daily_sig) ** 2
 
         positions_risk.append({
             "position_id": d["position_id"],
@@ -128,6 +125,8 @@ def compute_risk_dashboard(conn: sqlite3.Connection, live_regime: bool = False) 
             "shares_held": shares,
             "entry_price": round(entry, 2),
             "current_price": round(curr_px, 2),
+            "quote_date": bar["trade_date"] if bar else None,
+            "unverified_mark": not bar or bar["trade_date"] != market_date,
             "stop_loss": round(stop_px, 2),
             "market_value": round(mkt_val, 2),
             "weight_pct": round((mkt_val / account_equity) * 100.0, 2),
@@ -143,13 +142,7 @@ def compute_risk_dashboard(conn: sqlite3.Connection, live_regime: bool = False) 
     gross_exposure_pct = round((invested_value / account_equity) * 100.0, 2)
     portfolio_beta = round(weighted_beta_num / denom_inv, 2) if invested_value > 0 else 0.0
 
-    # Portfolio daily dollar sigma incorporating conservative correlation factor (rho ~ 0.42)
-    if invested_value > 0:
-        avg_weighted_sig = sum(p["market_value"] * _estimate_daily_sigma(conn, p["ticker"], p["beta"]) for p in positions_risk)
-        port_daily_dollar_std = math.sqrt(0.42 * (avg_weighted_sig ** 2) + 0.58 * weighted_var_sq_sum)
-    else:
-        port_daily_dollar_std = 0.0
-
+    port_daily_dollar_std, covariance_days = _portfolio_sigma(conn, positions_risk)
     var_95_usd = round(1.645 * port_daily_dollar_std, 2)
     var_99_usd = round(2.326 * port_daily_dollar_std, 2)
     black_swan_shock_usd = round(max(total_gap_loss_135r_usd, invested_value * 0.05 * max(0.8, portfolio_beta)), 2)
@@ -214,6 +207,9 @@ def compute_risk_dashboard(conn: sqlite3.Connection, live_regime: bool = False) 
 
     return {
         "shield_status": shield_status,
+        "stress_tests": {"covariance_days":covariance_days,"sector_drop_15pct_usd":round(.15*max(sector_totals.values(),default=0),2),
+                         "largest_name_gap_20pct_usd":round(.2*max((p["market_value"] for p in positions_risk),default=0),2),
+                         "unverified_mark_usd":round(sum(p["market_value"] for p in positions_risk if p["unverified_mark"]),2)},
         "account_equity": round(account_equity, 2),
         "peak_equity": round(peak_equity, 2),
         "invested_value": round(invested_value, 2),
@@ -335,6 +331,11 @@ def gatekeep_order(
     curr_sec_val = next((s["value_usd"] for s in dash["sector_exposure"] if s["sector"] == sector), 0.0)
     max_sec_usd = (float(pol["max_sector_exposure_pct"]) / 100.0) * eq
     sec_room_usd = max(0.0, max_sec_usd - curr_sec_val)
+    stress_room = max(0, dash["account_equity"]*float(pol["max_portfolio_heat_pct"])/100 - curr_sec_val*.15)
+    stress_cap = math.floor(stress_room/(entry*.15))
+    if stress_cap < shares:
+        shares = stress_cap
+        clamp_reasons.append(f"SECTOR_STRESS: 行業下跌 15% 的壓力預算限 {shares} 股")
     sec_cap_shares = max(0, math.floor(sec_room_usd / entry))
     if sec_cap_shares < shares:
         shares = sec_cap_shares

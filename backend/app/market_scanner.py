@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+from pathlib import Path
 import sqlite3
 import time
 import urllib.request
@@ -13,112 +15,11 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from app.listing_directory import listed_equities
 from app.providers.yfinance_provider import YFinanceProvider
 from app.resonance_engine import classify_resonance, run_scoring_pipeline
 
-# Liquid institutional US Equity universe spanning all 11 GICS sectors
-CURATED_US_MARKET_LEADERS: list[tuple[str, str, str]] = [
-    # Information Technology
-    ("AAPL", "Apple Inc.", "Information Technology"),
-    ("MSFT", "Microsoft Corp.", "Information Technology"),
-    ("NVDA", "NVIDIA Corp.", "Information Technology"),
-    ("AVGO", "Broadcom Inc.", "Information Technology"),
-    ("ORCL", "Oracle Corp.", "Information Technology"),
-    ("CRM", "Salesforce Inc.", "Information Technology"),
-    ("AMD", "Advanced Micro Devices", "Information Technology"),
-    ("ADBE", "Adobe Inc.", "Information Technology"),
-    ("CSCO", "Cisco Systems Inc.", "Information Technology"),
-    ("QCOM", "Qualcomm Inc.", "Information Technology"),
-    ("TXN", "Texas Instruments Inc.", "Information Technology"),
-    ("AMAT", "Applied Materials Inc.", "Information Technology"),
-    ("LRCX", "Lam Research Corp.", "Information Technology"),
-    ("PANW", "Palo Alto Networks", "Information Technology"),
-    ("NOW", "ServiceNow Inc.", "Information Technology"),
-    ("INTU", "Intuit Inc.", "Information Technology"),
-    ("MU", "Micron Technology Inc.", "Information Technology"),
-    ("ANET", "Arista Networks Inc.", "Information Technology"),
-    # Communication Services
-    ("GOOGL", "Alphabet Inc.", "Communication Services"),
-    ("META", "Meta Platforms Inc.", "Communication Services"),
-    ("NFLX", "Netflix Inc.", "Communication Services"),
-    ("DIS", "Walt Disney Co.", "Communication Services"),
-    ("TMUS", "T-Mobile US Inc.", "Communication Services"),
-    ("VZ", "Verizon Communications", "Communication Services"),
-    # Consumer Discretionary
-    ("AMZN", "Amazon.com Inc.", "Consumer Discretionary"),
-    ("TSLA", "Tesla Inc.", "Consumer Discretionary"),
-    ("HD", "Home Depot Inc.", "Consumer Discretionary"),
-    ("MCD", "McDonald's Corp.", "Consumer Discretionary"),
-    ("LOW", "Lowe's Companies Inc.", "Consumer Discretionary"),
-    ("BKNG", "Booking Holdings Inc.", "Consumer Discretionary"),
-    ("TJX", "TJX Companies Inc.", "Consumer Discretionary"),
-    ("NKE", "Nike Inc.", "Consumer Discretionary"),
-    ("SBUX", "Starbucks Corp.", "Consumer Discretionary"),
-    ("CMG", "Chipotle Mexican Grill", "Consumer Discretionary"),
-    # Consumer Staples
-    ("COST", "Costco Wholesale Corp.", "Consumer Staples"),
-    ("WMT", "Walmart Inc.", "Consumer Staples"),
-    ("PG", "Procter & Gamble Co.", "Consumer Staples"),
-    ("KO", "Coca-Cola Co.", "Consumer Staples"),
-    ("PEP", "PepsiCo Inc.", "Consumer Staples"),
-    ("PM", "Philip Morris Intl.", "Consumer Staples"),
-    ("CL", "Colgate-Palmolive Co.", "Consumer Staples"),
-    # Financials
-    ("JPM", "JPMorgan Chase & Co.", "Financials"),
-    ("V", "Visa Inc.", "Financials"),
-    ("MA", "Mastercard Inc.", "Financials"),
-    ("BAC", "Bank of America Corp.", "Financials"),
-    ("WFC", "Wells Fargo & Co.", "Financials"),
-    ("GS", "Goldman Sachs Group", "Financials"),
-    ("MS", "Morgan Stanley", "Financials"),
-    ("BLK", "BlackRock Inc.", "Financials"),
-    ("AXP", "American Express Co.", "Financials"),
-    ("SPGI", "S&P Global Inc.", "Financials"),
-    # Health Care
-    ("LLY", "Eli Lilly & Co.", "Health Care"),
-    ("UNH", "UnitedHealth Group", "Health Care"),
-    ("JNJ", "Johnson & Johnson", "Health Care"),
-    ("ABBV", "AbbVie Inc.", "Health Care"),
-    ("MRK", "Merck & Co. Inc.", "Health Care"),
-    ("TMO", "Thermo Fisher Scientific", "Health Care"),
-    ("ABT", "Abbott Laboratories", "Health Care"),
-    ("DHR", "Danaher Corp.", "Health Care"),
-    ("ISRG", "Intuitive Surgical Inc.", "Health Care"),
-    ("AMGN", "Amgen Inc.", "Health Care"),
-    ("SYK", "Stryker Corp.", "Health Care"),
-    # Industrials
-    ("CAT", "Caterpillar Inc.", "Industrials"),
-    ("GE", "GE Aerospace", "Industrials"),
-    ("HON", "Honeywell International", "Industrials"),
-    ("UNP", "Union Pacific Corp.", "Industrials"),
-    ("ETN", "Eaton Corp. plc", "Industrials"),
-    ("RTX", "RTX Corp.", "Industrials"),
-    ("DE", "Deere & Co.", "Industrials"),
-    ("LMT", "Lockheed Martin Corp.", "Industrials"),
-    ("PH", "Parker-Hannifin Corp.", "Industrials"),
-    ("URI", "United Rentals Inc.", "Industrials"),
-    # Energy
-    ("XOM", "Exxon Mobil Corp.", "Energy"),
-    ("CVX", "Chevron Corp.", "Energy"),
-    ("COP", "ConocoPhillips", "Energy"),
-    ("SLB", "SLB (Schlumberger)", "Energy"),
-    ("EOG", "EOG Resources Inc.", "Energy"),
-    # Materials
-    ("LIN", "Linde plc", "Materials"),
-    ("SHW", "Sherwin-Williams Co.", "Materials"),
-    ("FCX", "Freeport-McMoRan Inc.", "Materials"),
-    ("APD", "Air Products & Chemicals", "Materials"),
-    # Real Estate
-    ("PLD", "Prologis Inc.", "Real Estate"),
-    ("AMT", "American Tower Corp.", "Real Estate"),
-    ("EQIX", "Equinix Inc.", "Real Estate"),
-    ("SPG", "Simon Property Group", "Real Estate"),
-    # Utilities
-    ("NEE", "NextEra Energy Inc.", "Utilities"),
-    ("SO", "Southern Co.", "Utilities"),
-    ("DUK", "Duke Energy Corp.", "Utilities"),
-    ("CEG", "Constellation Energy", "Utilities"),
-]
+
 
 _SEC_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
 _REGIME_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
@@ -417,7 +318,8 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
         yf.EquityQuery("is-in", ["exchange", "NMS", "NYQ", "NGM", "NCM", "ASE"]),
     ])
 
-    all_quotes: list[dict[str, Any]] = []
+    roster = listed_equities()
+    quotes = {}
     offset = 0
     pages = 0
     total_reported = 0
@@ -426,14 +328,35 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
         if pages == 0:
             total_reported = int(res.get("total") or 0)
         batch = res.get("quotes") or []
-        if not batch:
-            break
-        all_quotes.extend(batch)
+        if not batch or not total_reported:
+            raise RuntimeError(f"Incomplete market pagination at offset {offset} of {total_reported}")
+        before = len(quotes)
+        for item in batch:
+            if item.get("symbol"):
+                quotes[item["symbol"].upper()] = item
+        if before == len(quotes) and offset + len(batch) < total_reported:
+            raise RuntimeError("Screener pagination stalled")
         pages += 1
         offset += len(batch)
-        if offset >= total_reported or pages >= 36:
+        if offset >= total_reported:
             break
 
+    # Reconcile paging races, missing listings and share classes against a fresh directory.
+    missing = sorted(roster.keys() - quotes.keys())
+    if missing:
+        from yfinance.data import YfData
+        client = YfData()
+        for start in range(0, len(missing), 80):
+            symbols = missing[start:start + 80]
+            try:
+                response = client.get_raw_json("https://query1.finance.yahoo.com/v7/finance/quote",
+                                               params={"symbols": ",".join(symbols)}, timeout=20)
+                for item in response["quoteResponse"]["result"]:
+                    if item.get("symbol") in symbols:
+                        quotes[item["symbol"]] = item
+            except Exception as exc:
+                logging.warning("Directory quote lookup failed: %s", type(exc).__name__)
+    all_quotes = list(quotes.values())
     elapsed = round(time.time() - t0, 2)
     valid = [x for x in all_quotes if (x.get("regularMarketPrice") or 0) > 0 and x.get("symbol")]
     adv = sum(1 for x in valid if (x.get("regularMarketChangePercent") or 0) > 0)
@@ -468,29 +391,12 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
         and (x.get("epsTrailingTwelveMonths") or 0) > 0
     ]
 
-    # Sort dynamically discovered market-wide leaders cleanly (institutional liquidity >= $1B first for deep Pass-2)
-    def _clean_sym(x: dict[str, Any]) -> bool:
-        s = str(x.get("symbol") or "")
-        return s.isalpha() and 1 <= len(s) <= 5
-
-    dual_top = sorted(
-        [x for x in dual_pre if _clean_sym(x) and (x.get("marketCap") or 0) >= 1_000_000_000],
-        key=lambda z: (z.get("fiftyTwoWeekChangePercent") or 0.0) / max(4.0, z.get("trailingPE") or 15.0),
-        reverse=True,
-    )
-    st2_top = sorted(
-        [x for x in stage2_pre if _clean_sym(x) and (x.get("marketCap") or 0) >= 1_000_000_000],
-        key=lambda z: z.get("fiftyTwoWeekChangePercent") or 0.0,
-        reverse=True,
-    )
-    val_top = sorted(
-        [x for x in value_pre if _clean_sym(x) and (x.get("marketCap") or 0) >= 2_000_000_000],
-        key=lambda z: z.get("trailingPE") or 99.0,
-    )
-
+    dual_top = sorted(dual_pre, key=lambda x: x.get("marketCap") or 0, reverse=True)
+    st2_top = sorted(stage2_pre, key=lambda x: x.get("fiftyTwoWeekChangePercent") or 0, reverse=True)
+    val_top = sorted(value_pre, key=lambda x: x.get("trailingPE") or 99)
     discovered_candidates: list[dict[str, Any]] = []
     seen_disc: set[str] = set()
-    for bucket, tag in ((dual_top[:14], "DUAL_DISCOVERY"), (st2_top[:10], "STAGE2_DISCOVERY"), (val_top[:8], "VALUE_DISCOVERY")):
+    for bucket, tag in ((dual_top, "DUAL_DISCOVERY"), (st2_top, "STAGE2_DISCOVERY"), (val_top, "VALUE_DISCOVERY")):
         for item in bucket:
             sym = str(item["symbol"]).upper()
             if sym in seen_disc:
@@ -507,14 +413,41 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
                 "tag": tag,
             })
 
-    cov_pct = round((len(all_quotes) / max(1, total_reported)) * 100.0, 2)
+    liquid_symbols = {x["symbol"] for x in liquid}
+    decisions = {}
+    for ticker in sorted(roster.keys() | quotes.keys()):
+        q = quotes.get(ticker, {})
+        if ticker in seen_disc:
+            status = "QUALIFIED"
+        elif not q.get("regularMarketPrice") or q.get("regularMarketPrice") <= 0:
+            status = "MISSING_QUOTE"
+        elif q.get("marketCap") is None or q.get("averageDailyVolume3Month") is None:
+            status = "MISSING_LIQUIDITY_DATA"
+        elif ticker not in liquid_symbols:
+            status = "BELOW_LIQUIDITY"
+        elif any(q.get(k) is None for k in ("fiftyDayAverage", "twoHundredDayAverage", "fiftyTwoWeekLow",
+                                            "fiftyTwoWeekHigh", "trailingPE", "epsTrailingTwelveMonths")):
+            status = "INCOMPLETE_FACTORS"
+        else:
+            status = "NO_SIGNAL"
+        decisions[ticker] = {"status": status, "in_directory": ticker in roster,
+                             "price": q.get("regularMarketPrice"), "quote_time": q.get("regularMarketTime"),
+                             "market_cap": q.get("marketCap"), "volume_3m": q.get("averageDailyVolume3Month"),
+                             "sma50": q.get("fiftyDayAverage"), "sma200": q.get("twoHundredDayAverage"),
+                             "low52": q.get("fiftyTwoWeekLow"), "high52": q.get("fiftyTwoWeekHigh"),
+                             "pe": q.get("trailingPE"), "eps": q.get("epsTrailingTwelveMonths"),
+                             "open": q.get("regularMarketOpen"), "low": q.get("regularMarketDayLow"),
+                             "currency": q.get("currency"), "prev_close": q.get("regularMarketPreviousClose")}
     return {
-        "mode": "GENUINE_100PCT_FULL_US_MARKET",
+        "mode": "FULL_MARKET_DIRECTORY_RECONCILED",
+        "decisions": decisions,
         "pages_fetched": pages,
         "duration_sec": elapsed,
-        "total_exchange_equities": total_reported,
-        "tickers_actually_evaluated": len(all_quotes),
-        "coverage_pct": cov_pct,
+        "directory_count": len(roster),
+        "provider_reported": total_reported,
+        "total_exchange_equities": len(decisions),
+        "tickers_actually_evaluated": len(valid),
+        "coverage_pct": round(100 * len(valid) / max(1, len(decisions)), 2),
         "exchanges_covered": ["NMS", "NYQ", "NGM", "NCM", "ASE"],
         "breadth": {
             "advancing": adv,
@@ -526,7 +459,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
             "new_lows_52w": nl52,
         },
         "full_market_funnel": {
-            "total_evaluated": len(all_quotes),
+            "total_evaluated": len(valid),
             "liquid_pool": len(liquid),
             "stage2_pre_pass": len(stage2_pre),
             "value_pre_pass": len(value_pre),
@@ -554,15 +487,30 @@ def _ingest_live_market_batch(
     """Pass 2: Download 2y OHLCV + PIT financials for dynamic full-market discoveries + core leaders."""
     core = ["KLAC", "AAPL", "NVDA"]
     discovered = [row["ticker"] for row in extra_discovered or []]
-    leaders = [row[0] for row in CURATED_US_MARKET_LEADERS]
-    tickers = list(dict.fromkeys(core + discovered + leaders))[:max(3, batch_limit)]
+    pending_path = os.environ.get("SCAN_PENDING_PATH")
+    if pending_path and Path(pending_path).is_file():
+        pending = set(json.loads(Path(pending_path).read_text()))
+        discovered.sort(key=lambda ticker: ticker not in pending)
+    tickers = list(dict.fromkeys(core + discovered))
     provider = YFinanceProvider()
     dates = {}
     count = 0
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for res in pool.map(provider.fetch_ticker, tickers):
+    failures = {}
+    def fetch(ticker):
+        res = provider.fetch_ticker(ticker)
+        if not res.success and "rate limit" not in str(res.message).lower():
+            time.sleep(1)
+            res = provider.fetch_ticker(ticker)
+        return res
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for idx, res in enumerate(pool.map(fetch, tickers), 1):
+            if idx % max(1, batch_limit) == 0:
+                logging.info("Deep scan %d/%d", idx, len(tickers))
             if not res.success or not res.financials_pit or not res.daily_bars:
-                logging.warning("Skipping %s: %s", res.ticker, res.message)
+                if "rate limit" in str(res.message).lower():
+                    failures[res.ticker] = "RATE_LIMITED_RETRY"
+                else:
+                    failures[res.ticker] = "MISSING_FINANCIALS" if res.success else "PROVIDER_FAILED"
                 continue
             _upsert_provider_result(conn, res)
             dates[res.ticker] = res.daily_bars[-1]["trade_date"]
@@ -574,6 +522,7 @@ def _ingest_live_market_batch(
         "pit_fetched_live": len(dates),
         "pit_baseline_proxy": 0,
         "quote_dates": dates,
+        "failures": failures,
         "dynamic_discoveries_ingested": len(set(discovered) & dates.keys()),
     }
 
@@ -617,10 +566,25 @@ def run_full_market_scan(
         ingest_stats = _ingest_live_market_batch(
             conn,
             batch_limit=batch_limit,
-            extra_discovered=full_audit.get("discovered_candidates", [])[:22],
+            extra_discovered=full_audit.get("discovered_candidates", []),
         )
 
-    pipe_res = run_scoring_pipeline(conn)
+        for ticker, record in full_audit["decisions"].items():
+            if ticker in ingest_stats["quote_dates"]:
+                record["deep_status"] = "INGESTED"
+                record["close_date"] = ingest_stats["quote_dates"][ticker]
+            elif ticker in ingest_stats["failures"]:
+                record["deep_status"] = ingest_stats["failures"][ticker]
+        full_audit["deep_attempted"] = ingest_stats["batch_tickers_attempted"]
+        full_audit["deep_failed"] = len(ingest_stats["failures"])
+    if live_network:
+        dates = ingest_stats["quote_dates"]
+        if not dates:
+            raise RuntimeError("No fresh financials and closes. Previous published observation retained.")
+        session = max(dates.values())
+        pipe_res = run_scoring_pipeline(conn,as_of_date=session,universe={t for t,d in dates.items() if d==session})
+    else:
+        pipe_res = run_scoring_pipeline(conn)
     as_of_date = pipe_res.get("as_of_date") or today_date
 
     v_rows = conn.execute(
@@ -648,6 +612,14 @@ def run_full_market_scan(
 
     for r in v_rows:
         rd = dict(r)
+        if live_network:
+            ticker = rd["ticker"]
+            if ingest_stats["quote_dates"].get(ticker) != as_of_date:
+                continue
+            record = full_audit["decisions"].get(ticker)
+            if record is not None:
+                record["deep_status"] = "SCORED"
+                record["action"] = rd["action_signal"]
         if rd["gate_status"] != "EXCLUDED_LIQUIDITY":
             liquid_cnt += 1
         if rd["gate_status"] in ("PASS", "SECTOR_ROUTED"):
@@ -677,6 +649,11 @@ def run_full_market_scan(
                 "stop_loss": rd.get("stop_loss"),
             })
 
+    if live_network:
+        for record in full_audit["decisions"].values():
+            if record.get("deep_status") == "INGESTED":
+                record["deep_status"] = "NO_CURRENT_SCORE"
+        full_audit["deep_scored"] = sum(r.get("deep_status") == "SCORED" for r in full_audit["decisions"].values())
     top_candidates.sort(
         key=lambda x: (1 if x["quadrant"] == "PRIME_RESONANCE" else 0, x.get("resonance_score") or 0.0),
         reverse=True,

@@ -77,11 +77,12 @@ def _run_daily_scan_sync(live: bool) -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    bootstrap_database()
+    if _live_daily_scan_enabled():
+        init_db()
+    else:
+        bootstrap_database()
     task = None
     if not os.environ.get("PYTEST_CURRENT_TEST"):
-        with get_connection() as conn:
-            ensure_daily_scan_executed(conn, live_network=False)
         task = asyncio.create_task(_daily_scan_loop())
     try:
         yield
@@ -430,6 +431,7 @@ def get_stock_deep_dive(ticker: str, as_of_date: str | None = None) -> dict[str,
                 "high_price": round(float(row["high_price"]), 2),
                 "low_price": round(float(row["low_price"]), 2),
                 "close_price": round(float(row["close_price"]), 2),
+                "adj_close": float(row["adj_close"]),
                 "volume": int(row["volume"]),
                 "sma50": round(float(row["sma50"]), 2) if pd.notna(row["sma50"]) else None,
                 "sma150": round(float(row["sma150"]), 2) if pd.notna(row["sma150"]) else None,

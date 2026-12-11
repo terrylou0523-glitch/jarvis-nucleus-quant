@@ -73,6 +73,7 @@ def run_scoring_pipeline(
     as_of_date: str | None = None,
     min_market_cap: float = 200_000_000.0,
     min_avg_vol_usd: float = 1_000_000.0,
+    universe: set[str] | None = None,
 ) -> dict[str, Any]:
     """
     Execute complete Point-in-Time Dual-Engine scoring pipeline for a given `as_of_date`
@@ -92,7 +93,7 @@ def run_scoring_pipeline(
     active_tickers = [
         t
         for t, s in securities.items()
-        if s["is_active"] == 1 or (s["delisted_date"] and s["delisted_date"] >= as_of_date)
+        if (universe is None or t in universe) and (s["is_active"] == 1 or (s["delisted_date"] and s["delisted_date"] >= as_of_date))
     ]
 
     # Load daily OHLCV up to as_of_date

@@ -479,15 +479,11 @@ def run_system_portfolio_simulation(
     for op in open_positions_out:
         op["weight_pct"] = round((op["market_value"] / max(final_eq, 1.0)) * 100.0, 2)
 
-    # Stats combining closed trades + MTM open performance
-    wins = [p for r, p in closed_r_list if r > 0]
-    losses = [abs(p) for r, p in closed_r_list if r <= 0]
-    win_rate_pct = round((len(wins) / len(closed_r_list)) * 100.0, 1) if closed_r_list else (
-        round((sum(1 for op in open_positions_out if op["unrealized_pnl_usd"] > 0) / max(1, len(open_positions_out))) * 100.0, 1)
-    )
-    gross_win = sum(wins) + sum(max(0.0, op["unrealized_pnl_usd"]) for op in open_positions_out)
-    gross_loss = sum(losses) + sum(abs(min(0.0, op["unrealized_pnl_usd"])) for op in open_positions_out)
-    profit_factor = round(gross_win / gross_loss, 2) if gross_loss > 0 else (9.99 if gross_win > 0 else 1.0)
+    # Both realized statistics use completed round trips.
+    wins = [p for _,p in closed_r_list if p>0]
+    losses = [-p for _,p in closed_r_list if p<0]
+    win_rate_pct = round(100*len(wins)/len(closed_r_list),1) if closed_r_list else 0.
+    profit_factor = round(sum(wins)/sum(losses),2) if losses else 0.
     total_return_pct = round(((final_eq - initial_capital) / initial_capital) * 100.0, 2)
 
     if persist:
@@ -554,6 +550,8 @@ def run_system_portfolio_simulation(
         "max_drawdown_pct": round(max_dd_pct, 2),
         "win_rate_pct": win_rate_pct,
         "profit_factor": profit_factor,
+        "closed_count": len(closed_r_list),
+        "profit_factor_defined": bool(losses),
         "current_risk_tier_pct": round(rm.risk_tier * 100.0, 2),
         "open_positions": open_positions_out,
         "trade_ledger": list(reversed(trade_ledger)),  # newest first

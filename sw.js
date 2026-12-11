@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jarvis-nucleus-v3-pages-6';
+const CACHE_NAME = 'jarvis-nucleus-v3-pages-7';
 const SHELL_ASSETS = ['./', './manifest.json', './icon.svg', './apple-touch-icon.png', './icon-192.png'];
 
 self.addEventListener('install', (event) => {

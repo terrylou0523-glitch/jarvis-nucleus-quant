@@ -19,10 +19,12 @@ sys.path.insert(0, str(BACKEND_DIR))
 import yfinance as yf  # noqa: E402
 
 from datetime import date
+import statistics
 import hashlib
 import os
 from app.public_sources import exchange_close, filing_evidence, saved_source, reconcile_filings, persist_source
 from app.scan_archive import publish_observations
+from app.market_policy import peer_group, FOCUS
 from app.value_core import dcf_cash_flow
 from app.ai_analyst import generate_macro_ai_brief, generate_stock_ai_memo  # noqa: E402
 from app.backtester import WalkForwardBacktester, compute_expectancy_matrices, run_markov_monte_carlo  # noqa: E402
@@ -204,6 +206,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             "new_entries_allowed": allow,
             "label_zh": lbl,
         }
+        scan_res["regime"]=live_reg
         scanner_status["regime"] = live_reg
         risk_dash["regime"] = live_reg
 
@@ -223,7 +226,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
     marks = {}
     for row in all_rows:
         tk = row["ticker"]
-        if live_network and quote_dates.get(tk) != row["quote_date"]:
+        if live_network and (quote_dates.get(tk) != row["quote_date"] or row["quote_date"]!=as_of):
             continue
         dd = get_stock_deep_dive(tk, as_of_date=as_of)
         v = dd["valuation"]
@@ -242,12 +245,13 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         prior = saved_source(out_dir,tk,as_of) if live_network and tk in {"AAPL","NVDA","KLAC"} else {}
         comparison_source = None
         if live_network and (hold or tk in {"KLAC","AAPL","NVDA"}):
-            independent = exchange_close(tk,last["trade_date"])
-            comparison_source = "NASDAQ_HISTORICAL" if independent is not None else None
+            independent = scan_res["ingestion"].get("official",{}).get(tk) or exchange_close(tk,last["trade_date"])
+            comparison_source = "NASDAQ_CLOSE" if independent is not None else None
             if independent is None and prior.get("day")==last["trade_date"] and prior.get("nasdaq_close"):
                 independent=prior["nasdaq_close"]
                 comparison_source="NASDAQ_ARCHIVED_SAME_DATE"
             hold = independent is None or abs(independent-last["close_price"])/max(independent,.01) > .01
+        hold = hold or tk in scan_res["ingestion"].get("quote_holds",{})
         marks[tk] = dict(open=last["open_price"], low=last["low_price"], close=last["close_price"], hold=hold)
         dated_returns = {b["trade_date"]:round(b["adj_close"]/a["adj_close"]-1,7)
                          for a,b in zip(tail_bars,tail_bars[1:]) if a.get("adj_close") and b.get("adj_close")}
@@ -279,18 +283,44 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             for w in (m.get("swing_waves") or [])
         ]
 
+        audit=scan_res["full_market_audit"]
+        security=dd["security"]
+        reference=audit.get("reference",{}).get("samples",{}).get(tk,{})
+        annual=[x for x in pit_fin if x["period_type"]=="FY"]
+        growth=None
+        cashflow_growing=False
+        if len(annual)>=2 and (annual[1].get("net_income") or 0)>0:
+            growth=annual[0]["net_income"]/annual[1]["net_income"]-1
+            cashflow_growing=annual[0]["cfo"]>annual[1]["cfo"]>0
+        fields=scan_res["ingestion"].get("research_fields",{}).get(tk,{})
+        event=fields.get("event")
+        drift=None
+        if event:
+            post=[b for b in hist if b["trade_date"]>event[0]]
+            if 2<=len(post)<=20 and post[0]["adj_close"]:drift=post[-1]["adj_close"]/post[0]["adj_close"]-1
+        confidence="樣本有限" if not reference.get("median") or reference.get("historical",0)<3 else "具同行及歷史樣本"
+        pending=row["gate_status"]=="DATA_PENDING"
+        if pending:confidence="財報待核實"
         stocks_payload[tk] = {
             "row": {
                 "ticker": tk,
                 "name": row["company_name"],
                 "quote_hold": hold,
+                "financial_hold":pending,"peer_group":peer_group(security),"reference":reference,
+                "confidence":confidence,"earnings_growth":growth,"cashflow_growing":cashflow_growing,
+                "eps_period":fields.get("eps_period") or (annual[0]["period_end_date"] if annual else None),
+                "eps_forward":fields.get("eps_forward"),"surprise":event[1] if event else None,"post_return":drift,
+                "trailing_pe":audit.get("decisions",{}).get(tk,{}).get("pe"),
+                "mom3":last["adj_close"]/hist[-64]["adj_close"]-1 if len(hist)>=64 and hist[-64]["adj_close"] else None,
+                "volatility":statistics.stdev(dated_returns.values()) if len(dated_returns)>=20 else None,
+                "dollar_volume":row.get("avg_daily_vol_30d_usd"),"spread_bps":fields.get("spread_bps"),
                 "exchange_close": independent,
                 "exchange_close_source": comparison_source,
                 "mom_12_2": round(hist[-22]["adj_close"]/hist[-252]["adj_close"]-1,5) if len(hist)>=252 and hist[-252]["adj_close"] else None,
                 "sector": row["gics_sector"],
                 "price": row["price"],
                 "quote_date": row["quote_date"],
-                "quote_source": "Yahoo Finance" if live_network else "示範資料",
+                "quote_source": scan_res["ingestion"].get("sources",{}).get(tk,"Yahoo Finance") if live_network else "示範資料",
                 "mcap": row["market_cap"],
                 "beta": row.get("beta_2y") if row.get("beta_2y") is not None else 1.0,
                 "gate": row["gate_status"],
@@ -366,19 +396,24 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             },
         }
 
-        # Bound scheduled memo generation to the three focus companies.
-        if live_network and tk in {"AAPL", "NVDA", "KLAC"}:
+        # The five research roles share one grounded request per changed dossier.
+
+        if live_network and tk in FOCUS:
             latest_docs = filing_evidence(tk,as_of)
             evidence = reconcile_filings(latest_docs, prior.get("filings",[]),as_of)
             persist_source(out_dir,tk,as_of,independent,evidence)
             doc_period = max((r.get("period") or "" for r in evidence),default="")
             financial_period = stmt.get("period_end_date")
             lag = bool(doc_period and financial_period and (date.fromisoformat(doc_period)-date.fromisoformat(financial_period)).days>7)
-            stocks_payload[tk]["row"].update(financial_hold=lag,latest_filing_period=doc_period)
+            stocks_payload[tk]["row"].update(financial_hold=pending or lag,latest_filing_period=doc_period)
             stocks_payload[tk]["res"]["filing_source"] = "SEC_LIVE" if latest_docs else "SEC_ARCHIVED"
             res_full["financial_comparison"] = {"model_period":financial_period,"filing_period":doc_period,"model_update_pending":lag}
             res_full["filing_evidence"] = evidence
-            sig = hashlib.sha256(json.dumps(["cited-v1",os.getenv("STOCK_AI_PROVIDER","gemini"),os.getenv("GEMINI_MODEL"),v,m,res_full],sort_keys=True,default=str).encode()).hexdigest()
+            if lag:
+                stocks_payload[tk]["row"].update(gate="DATA_PENDING",action="HOLD_MONITOR",quad="DATA_PENDING")
+            res_full["numerical_evidence"]={k:stmt.get(k) for k in ("revenue","net_income","cfo","capex","stock_based_comp","period_end_date","filing_date")}
+            res_full["valuation_context"]={"ranking_incomplete":not audit.get("ranking_ready"),"reference":reference,"data_hold":pending or lag or hold,"price":row["price"],"price_date":as_of}
+            sig = hashlib.sha256(json.dumps(["roles-v2",os.getenv("STOCK_AI_PROVIDER","gemini"),os.getenv("GEMINI_MODEL"),v,m,res_full],sort_keys=True,default=str).encode()).hexdigest()
             cache_file = out_dir/"history"/"research"/(tk+".json")
             cached = json.loads(cache_file.read_text()) if cache_file.exists() else {}
             if cached.get("signature")==sig and cached["memo"].get("status")=="LIVE_RESPONSE":
@@ -394,6 +429,18 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         raise RuntimeError("No eligible stocks to publish")
 
     if live_network:
+        audit=scan_res["full_market_audit"]
+        audit["entry_ready"]=bool(audit.get("ranking_ready") and scan_res["regime"].get("new_entries_allowed")
+                                  and scan_res["regime"].get("source")=="YAHOO_FINANCE_LIVE")
+        for stock in stocks_payload.values():
+            r=stock["row"]
+            if not audit["entry_ready"] or r["quote_hold"] or r["financial_hold"]:
+                if r["quad"] in {"PRIME_RESONANCE","VALUE_BUY_ZONE","MOMENTUM_VCP_READY"}:
+                    r["research_quad"]=r["quad"]
+                    r["quad"]="RESEARCH_ONLY"
+                r["research_action"]=r["action"]
+                if r["action"] in ("STRONG_BUY","ACTIONABLE_BUY"):
+                    r["action"]="HOLD_MONITOR"
         sys_ports, bt = publish_observations(out_dir,scan_res,stocks_payload,statements,marks,macro_overview)
         scan_res["full_market_audit"].pop("decisions",None)
         for run in scanner_status.get("recent_runs",[]):

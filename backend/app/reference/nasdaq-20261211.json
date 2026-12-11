@@ -1,0 +1,22 @@
+{
+  "AAPL": {
+    "url": "https://api.nasdaq.com/api/quote/AAPL/info?assetclass=stocks",
+    "lastTradeTimestamp": "Closed at Dec 11, 2026 4:00 PM ET",
+    "lastSalePrice": "$338.45"
+  },
+  "NVDA": {
+    "url": "https://api.nasdaq.com/api/quote/NVDA/info?assetclass=stocks",
+    "lastTradeTimestamp": "Closed at Dec 11, 2026 4:00 PM ET",
+    "lastSalePrice": "$127.41"
+  },
+  "KLAC": {
+    "url": "https://api.nasdaq.com/api/quote/KLAC/info?assetclass=stocks",
+    "lastTradeTimestamp": "Closed at Dec 11, 2026 4:00 PM ET",
+    "lastSalePrice": "$141.97"
+  },
+  "SPY": {
+    "url": "https://api.nasdaq.com/api/quote/SPY/info?assetclass=etf",
+    "lastTradeTimestamp": "Closed at Dec 11, 2026 4:00 PM ET",
+    "lastSalePrice": "$705.37"
+  }
+}

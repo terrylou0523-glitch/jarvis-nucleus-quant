@@ -338,6 +338,8 @@ def get_screener(
             (target_dt, target_dt),
         ).fetchall()
 
+        from app.market_policy import allowed_symbols
+        allowed=allowed_symbols(conn,target_dt)
         enriched: list[dict[str, Any]] = []
         for raw in rows:
             r = dict(raw)
@@ -362,11 +364,12 @@ def get_screener(
             if only_forensic_pass and r["gate_status"] not in ("PASS", "SECTOR_ROUTED"):
                 continue
             if only_actionable:
+                if r["gate_status"] not in ("PASS","SECTOR_ROUTED") or (allowed is not None and r["ticker"] not in allowed):continue
                 if mode == "value" and r["action_signal"] not in ("STRONG_BUY", "ACTIONABLE_BUY"):
                     continue
                 if mode == "mm" and not (r["trend_template_pass"] and r["vcp_pass"]):
                     continue
-                if mode == "resonance" and r["quadrant"] not in ("PRIME_RESONANCE", "VALUE_BUY_ZONE", "MOMENTUM_VCP_READY"):
+                if mode == "resonance" and r["quadrant"] != "PRIME_RESONANCE":
                     continue
             enriched.append(r)
 

@@ -6,6 +6,8 @@ from collections import Counter
 from datetime import datetime
 from app.public_sources import exchange_close, saved_source, persist_source
 from app.strategy_review import paired_review
+from app.research_signals import enrich_signals
+import statistics, math
 
 from app.forward_research import ET, MODES, ranked_candidates, replay
 
@@ -23,7 +25,11 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     records = audit["decisions"]
     for symbol, record in records.items():
         if symbol in stocks:
-            record["deep_status"] = "SCORED"
+            record["deep_status"] = (
+                "DATA_PENDING"
+                if stocks[symbol]["row"].get("financial_hold")
+                else "SCORED"
+            )
             record["action"] = stocks[symbol]["row"]["action"]
         elif record.get("deep_status") in {"INGESTED", "SCORED"}:
             record["deep_status"] = "NO_CURRENT_SCORE"
@@ -33,6 +39,24 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     audit["status_counts"] = dict(Counter(r["status"] for r in records.values()))
     audit["deep_counts"] = dict(
         Counter(r["deep_status"] for r in records.values() if r.get("deep_status"))
+    )
+    day = scan["as_of_date"]
+    daily = out / "history" / "observations"
+    history = []
+    for path in sorted(daily.glob("*.json.gz")):
+        with gzip.open(path, "rt") as stream:
+            observed = json.load(stream)
+            if observed["date"] > day:
+                continue
+            if not observed.get("spy_close"):
+                reference = saved_source(out, "SPY", observed["date"])
+                if reference.get("day") == observed["date"]:
+                    observed["spy_close"] = reference.get("nasdaq_close")
+            history.append(observed)
+    rows = [v["row"] for v in stocks.values()]
+    enrich_signals(rows, history, day)
+    audit["daily_observation"] = next(
+        (h["captured_at"] for h in history if h["date"] == day), None
     )
     started = scan["started_at"]
     filename = "history/scans/" + started.replace(":", "") + ".json.gz"
@@ -53,6 +77,9 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         if r["status"] == "QUALIFIED" and r.get("deep_status") != "SCORED"
     )
     (out / "history" / "pending.json").write_text(json.dumps(pending))
+    (out / "history" / "wait-runs.json").write_text(
+        json.dumps({t: records[t].get("wait_runs", 1) for t in pending})
+    )
     # Small per-ticker index is loaded only when someone searches outside the deep pool.
     lookup = {
         t: [r["status"], r.get("deep_status"), r.get("close_date"), r.get("quote_time")]
@@ -76,10 +103,20 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
                 hold=not r.get("prev_close")
                 or abs(r["price"] / r["prev_close"] - 1) > 0.25,
             )
-    rows = [v["row"] for v in stocks.values()]
     targets = {
         mode: [
-            {k: r.get(k) for k in ("ticker", "sector", "stop")}
+            {
+                k: r.get(k)
+                for k in (
+                    "ticker",
+                    "sector",
+                    "stop",
+                    "volatility",
+                    "dte",
+                    "spread_bps",
+                    "dollar_volume",
+                )
+            }
             for r in ranked_candidates(rows, mode)
         ]
         for mode in MODES
@@ -90,36 +127,83 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         spy_close = previous.get("nasdaq_close") if previous.get("day") == day else None
     if spy_close is not None:
         persist_source(out, "SPY", day, spy_close, [])
+    ready = audit.get("ranking_ready", False)
+    audit["candidate_counts"] = {key: len(value) for key, value in targets.items()}
+    regime = scan.get("regime", {})
     obs = dict(
+        ready=ready,
+        archive=filename,
+        version=2,
+        gross_limit=regime.get("max_gross_exposure_pct", 0) / 100,
+        risk_multiplier=regime.get("risk_multiplier", 0),
+        estimates={
+            r["ticker"]: [r.get("eps_forward"), r.get("eps_period")]
+            for r in rows
+            if r.get("eps_forward")
+        },
+        returns={s: item["returns"] for s, item in stocks.items()},
         date=day,
         captured_at=scan["completed_at"],
         bars=bars,
         targets=targets,
-        scored=sorted(stocks),
+        scored=sorted(
+            r["ticker"]
+            for r in rows
+            if not r.get("financial_hold") and not r.get("quote_hold")
+        ),
         spy_close=spy_close,
         deep_scored=audit["deep_scored"],
         deep_attempted=audit["deep_attempted"],
-        allow_entries=bool(scan.get("regime", {}).get("new_entries_allowed", False))
+        allow_entries=ready
+        and bool(scan.get("regime", {}).get("new_entries_allowed", False))
         and scan.get("regime", {}).get("source") == "YAHOO_FINANCE_LIVE",
     )
-    daily = out / "history" / "observations"
-    if not (daily / (day + ".json.gz")).exists():
+    same_day = history and history[-1]["date"] == day
+    upgrade = (
+        same_day and history[-1].get("ready") is False and ready and started[:10] == day
+    )
+    if audit.get("session_confirmed") and (not audit["daily_observation"] or upgrade):
+        if upgrade:
+            history.pop()
         write_gzip(daily / (day + ".json.gz"), obs)
-    history = []
-    for path in sorted(daily.glob("*.json.gz")):
-        with gzip.open(path, "rt") as stream:
-            observed = json.load(stream)
-            if not observed.get("spy_close"):
-                reference = saved_source(out, "SPY", observed["date"])
-                if reference.get("day") == observed["date"]:
-                    observed["spy_close"] = reference.get("nasdaq_close")
-            history.append(observed)
+        history.append(obs)
+        audit["daily_observation"] = obs["captured_at"]
+    if not history:
+        # Render a provisional cash balance without adding an intraday observation to history.
+        history = [dict(obs, targets={}, allow_entries=False, ready=False)]
     ports = {mode: replay(history, mode) for mode in MODES}
     for mode, port in ports.items():
         cost_test = replay(history, mode, cost_bps=20)
         port["double_cost_return_pct"] = cost_test["total_return_pct"]
         levels = [pt[1] for pt in port["curve_pts"]]
         returns = sorted(b / a - 1 for a, b in zip(levels, levels[1:]) if a)
+        downside = (
+            math.sqrt(sum(min(r, 0) ** 2 for r in returns) / len(returns))
+            if returns
+            else 0
+        )
+        vol = statistics.stdev(returns) if len(returns) > 1 else 0
+        port["sharpe"] = (
+            round(statistics.mean(returns) * math.sqrt(252) / vol, 2)
+            if vol and len(returns) >= 20
+            else None
+        )
+        port["sortino"] = (
+            round(statistics.mean(returns) * math.sqrt(252) / downside, 2)
+            if downside and len(returns) >= 20
+            else None
+        )
+        port["turnover_pct"] = round(
+            100
+            * sum(r["notional_usd"] for r in port["trade_ledger"])
+            / statistics.mean(levels),
+            2,
+        )
+        port["annualized_pct"] = (
+            round(100 * ((levels[-1] / levels[0]) ** (252 / len(returns)) - 1), 2)
+            if len(returns) >= 252
+            else None
+        )
         port["worst_5pct_mean_pct"] = (
             round(
                 100
@@ -164,6 +248,10 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
                 "win_rate_pct",
                 "double_cost_return_pct",
                 "closed_count",
+                "sharpe",
+                "sortino",
+                "annualized_pct",
+                "turnover_pct",
             )
         }
         bt[aliases.get(mode, mode)].update(curve=port["curve_pts"], delisted=[])

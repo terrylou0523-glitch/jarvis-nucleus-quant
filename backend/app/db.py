@@ -137,7 +137,7 @@ CREATE INDEX IF NOT EXISTS idx_daily_market_date
 CREATE TABLE IF NOT EXISTS valuation_and_scores (
     ticker                  TEXT NOT NULL REFERENCES securities(ticker) ON DELETE CASCADE,
     as_of_date              TEXT NOT NULL,
-    gate_status             TEXT NOT NULL CHECK (gate_status IN ('PASS', 'REJECTED_TRAP', 'EXCLUDED_LIQUIDITY', 'SECTOR_ROUTED')),
+    gate_status             TEXT NOT NULL CHECK (gate_status IN ('DATA_PENDING', 'PASS', 'REJECTED_TRAP', 'EXCLUDED_LIQUIDITY', 'SECTOR_ROUTED')),
     gate_flags_json         TEXT,
 
     beneish_m_score         REAL,
@@ -277,6 +277,12 @@ CREATE TABLE IF NOT EXISTS scan_schedule_config (
     last_scan_date          TEXT,
     last_scan_at            TEXT,
     next_scan_at            TEXT
+);
+
+CREATE TABLE IF NOT EXISTS session_entry_policy (
+    trade_date TEXT PRIMARY KEY,
+    allow_entries INTEGER NOT NULL,
+    approved_json TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS market_scan_runs (

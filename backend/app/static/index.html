@@ -554,6 +554,8 @@
       }
 
       function quadLabel(q) {
+        if (q === 'DATA_PENDING') return badge('資料待核實', 'warning');
+        if (q === 'RESEARCH_ONLY') return badge('只供研究', 'muted');
         if (q === 'PRIME_RESONANCE') return badge('雙引擎共振', 'success');
         if (q === 'VALUE_BUY_ZONE') return badge('價值買入區', 'warning');
         if (q === 'MOMENTUM_VCP_READY') return badge('動能 VCP', 'primary');
@@ -705,6 +707,31 @@
         };
       }
 
+      function eligible(row) {
+        return ['PASS','SECTOR_ROUTED'].includes(row?.gate) && !row.quote_hold && !row.financial_hold && META.full_market_audit?.ranking_ready !== false && META.full_market_audit?.entry_ready !== false;
+      }
+
+      function linkedReturns(x={},y={}) {
+        const keys=Object.keys(x).filter(k=>Number.isFinite(y[k])).sort().slice(-60);
+        if (keys.length<20) return false;
+        const mean=v=>keys.reduce((sum,k)=>sum+v[k],0)/keys.length;
+        const a=mean(x),b=mean(y);
+        let xy=0,xx=0,yy=0;
+        for (const k of keys) { xy+=(x[k]-a)*(y[k]-b); xx+=(x[k]-a)**2; yy+=(y[k]-b)**2; }
+        return xy/Math.sqrt(xx*yy)>=.75;
+      }
+
+      function coveragePanel(a) {
+        if (!a?.groups) return '';
+        const labels={DUAL_DISCOVERY:'雙重',STAGE2_DISCOVERY:'動能',VALUE_DISCOVERY:'價值'};
+        return `<div class="hud-sub p-2 text-xs space-y-1">
+          <div class="text-[#c5ddf2]">深度評分進度 · ${esc(a.quote_reference_session)} · 最長等候次數</div>
+          <div class="grid grid-cols-3 gap-1">${Object.entries(a.groups).map(([k,v])=>`<div>${labels[k]} ${v.scored}/${v.count}<br>${v.fraction==null?'—':(100*v.fraction).toFixed(1)+'%'} · ${v.max_wait} 次</div>`).join('')}</div>
+          ${!a.ranking_ready?'<p class="text-[#ffb020]">暫停新買點。待確認收市及各組至少完成 90% 評分。現有結果只供研究。</p>':''}
+          ${a.daily_observation?`<p>紙上觀察時間 ${esc(a.daily_observation)}</p>`:''}
+        </div>`;
+      }
+
       function gatekeepForUser(ticker, sector, entryPrice, stopLoss, requestedShares) {
         const r = computeUserRisk();
         const eq = r.eq, pol = STATE.riskPolicy;
@@ -731,7 +758,7 @@
         const secVal = r.sectors.find((s) => s.sector === sector)?.val || 0;
         const stressCap=Math.max(0,Math.floor((eq*pol.maxHeatPct/100-secVal*.15)/(entry*.15)));
         if (stressCap<shares) { shares=stressCap; reasons.push('行業下跌 15% 超出壓力預算'); }
-        if (STOCKS[ticker]?.row.financial_hold) { shares=0; reasons.push('最新已披露財報尚未進入估值'); }
+        if (STOCKS[ticker]?.row.financial_hold) { shares=0; reasons.push('財報資料待核實'); }
         if (STOCKS[ticker]?.row.quote_hold) { shares=0; reasons.push('收市價待獨立核實'); }
         const secCap = Math.max(0, Math.floor(Math.max(0, (pol.maxSectorPct / 100) * eq - secVal) / entry));
         if (secCap < shares) { shares = secCap; reasons.push(`${sector} 行業上限限 ${secCap} 股`); }
@@ -739,6 +766,15 @@
         const grossCap = Math.max(0, Math.floor(Math.max(0, (r.regime.maxGross / 100) * eq - r.invested) / entry));
         if (grossCap < shares) { shares = grossCap; reasons.push(`市況總曝險上限限 ${grossCap} 股`); }
 
+        const item=STOCKS[ticker], stock=item?.row;
+        if (!['PASS','SECTOR_ROUTED'].includes(stock?.gate)) { shares=0; reasons.push('未通過財務或流動性審查'); }
+        if (META.full_market_audit?.ranking_ready===false) { shares=0; reasons.push('深度排名未齊，暫停新倉'); }
+        if (META.full_market_audit?.entry_ready===false && META.full_market_audit?.ranking_ready) { shares=0; reasons.push('市況未確認或限制新倉'); }
+        const linked=r.posList.reduce((sum,p)=>sum+(linkedReturns(item?.returns,STOCKS[p.ticker]?.returns)?p.mv:0),0);
+        const scale=Math.min(1,.02/Math.max(.001,stock?.volatility || .04)) *
+          (stock?.dte!=null && stock.dte>=0 && stock.dte<=5 ? .5:1) * (linked/eq>=.25 ? .5:1);
+        const adjusted=Math.floor(Math.min(shares*scale,(stock?.dollar_volume||0)*.01/entry));
+        if (adjusted<shares) {shares=adjusted;reasons.push(`波幅、業績期、相關持倉及成交額限制至 ${shares} 股`);}
         const addedHeat = Number((((shares * riskPs) / eq) * 100).toFixed(2));
         return {
           raw, approvedShares: Math.max(0, shares), approved: shares > 0,
@@ -1054,6 +1090,7 @@
               </div>
 
               <p class="text-xs text-[#c5ddf2]">名單 ${totalExch.toLocaleString()} · 有報價 ${evalCount.toLocaleString()} · 合資格 ${audit.status_counts?.QUALIFIED ?? '—'} · 已評分 ${audit.deep_scored ?? '—'} · 深度資料未齊 ${audit.deep_failed ?? '—'}</p>
+              ${coveragePanel(audit)}
               ${audit.archive_url ? `<a class="text-xs text-[#00e5ff]" href="${esc(audit.archive_url)}" download>下載今次逐股紀錄與評分依據</a>` : ''}
               <button id="btn-toggle-audit" type="button" class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg bg-[#051122] border border-[#00e5ff]/25 text-xs font-mono text-[#00e5ff]">
                 <span>🔍 全美掃描審計憑證 &amp; 動態發現異動股 (${discAll.length})</span>
@@ -1067,7 +1104,7 @@
                     <div class="text-[#c5ddf2]">Pass 1：上市名冊及行情分頁核對 (${esc((audit.exchanges_covered || ['NMS','NYQ','NGM','NCM','ASE']).join('/'))}) 共 <strong class="text-[#00f5a0]">${evalCount.toLocaleString()}</strong> 隻 (${covPct}% · ${pages} 頁 · ${durSec}s)</div>
                     <div class="text-[#84a9c9]">行情分頁起訖代號：${esc((audit.first_5_symbols || []).slice(0,3).join(', '))} … ${esc((audit.last_5_symbols || []).slice(-3).join(', '))}</div>
                     <div class="text-[#c5ddf2]">Pass 1 篩出：Stage 2 動能 <strong class="text-[#00e5ff]">${p1.stage2_pre_pass ?? 0}</strong> 隻 · 價值低估 <strong class="text-[#ffb020]">${p1.value_pre_pass ?? 0}</strong> 隻 · 雙引擎交集 <strong class="text-[#00f5a0]">${p1.dual_pre_pass ?? 0}</strong> 隻</div>
-                    <div class="text-[#c5ddf2]">Pass 2：自動抓入動態新發現股 + 核心龍頭，完成 2 年 K 線 + PIT 財報排雷 + VCP 深度評分（現有 <strong class="text-[#e6f4ff]">${f.scanned}</strong> 隻）</div>
+                    <div class="text-[#c5ddf2]">Pass 2：自動抓入動態新發現股 + 核心龍頭，讀取最多 5 年 K 線 + PIT 財報排雷 + VCP 深度評分（現有 <strong class="text-[#e6f4ff]">${f.scanned}</strong> 隻）</div>
                     <div class="text-[#84a9c9]">全美市場寬度：上漲 <strong class="text-[#00f5a0]">${Number(breadth.advancing || 0).toLocaleString()}</strong> vs 下跌 <strong class="text-[#ff3b5c]">${Number(breadth.declining || 0).toLocaleString()}</strong> · 站上 200SMA <strong class="text-[#ffb020]">${Number(breadth.pct_above_200sma || 0).toFixed(1)}%</strong></div>
                   </div>
 
@@ -1450,7 +1487,6 @@
           const ord = META.presets[STATE.preset];
           const byT = {}; list.forEach((r) => { byT[r.ticker] = r; });
           const out = ord.map((t) => byT[t]).filter(Boolean);
-          list.forEach((r) => { if (!ord.includes(r.ticker)) out.push(r); });
           list = out;
         }
         list = list.filter((r) => {
@@ -1459,6 +1495,7 @@
           if ((r.mcap || 0) < STATE.minMcap) return false;
           if (STATE.onlyPass && r.gate !== 'PASS' && r.gate !== 'SECTOR_ROUTED') return false;
           if (STATE.onlyActionable) {
+            if (!eligible(r) || !getEffectiveRegime().allowed) return false;
             if (STATE.engineMode === 'value' && r.action !== 'STRONG_BUY' && r.action !== 'ACTIONABLE_BUY') return false;
             if (STATE.engineMode === 'mm' && !(r.st2 && r.vcp_p)) return false;
             if (STATE.engineMode === 'resonance' && r.quad !== 'PRIME_RESONANCE') return false;
@@ -1533,6 +1570,8 @@
               </div>
             ` : ''}
 
+            ${coveragePanel(META.full_market_audit)}
+            ${rows.length?'':'<p class="text-sm">未有符合條件嘅股票。可切換到雙引擎共振，清除篩選再搜尋。</p>'}
             <div class="text-xs font-mono text-[#84a9c9]">共 ${rows.length} 檔美股 · 點選進入商業剖析、護城河與完整策略</div>
 
             <div class="space-y-2">
@@ -1675,8 +1714,9 @@
               <p class="text-xs leading-relaxed text-[#e6f4ff]">${esc(res.biz || '暫無商業摘要。')}</p>
             </section>
 
-            ${r.financial_hold ? `<p class="hud-sub p-2 text-[#ffb020]">估值沿用 ${esc(di.period_end)} 財務數字。已披露更新一期 ${esc(r.latest_filing_period)}，暫停新增倉位。</p>` : ''}
-            ${r.exchange_close_source ? `<p class="text-xs text-[#84a9c9]">Nasdaq 歷史收市價核對 · ${esc(r.quote_date)} · $${formatMetric(r.exchange_close,2)}</p>` : (r.quote_hold ? '<p class="text-xs text-[#ffb020]">收市價待獨立核實</p>' : '')}
+            ${r.financial_hold ? `<p class="hud-sub p-2 text-[#ffb020]">財報或披露日期待核實，暫停新增倉位。模型期末 ${esc(di.period_end || "—")} · 申報期末 ${esc(r.latest_filing_period || "—")}</p>` : ''}
+            ${r.reference ? `<div class="hud-sub p-2 text-xs">估值依據 · ${esc(r.confidence)}<br>${esc(r.peer_group)} · 同業 ${r.reference.peers ?? 0} 間 · ${r.reference.median ? formatMetric(r.reference.median,2)+' 倍':'樣本不足，採用模型預設值'}<br>歷史 EV/EBIT · ${r.reference.historical ?? 0} 個年度 ${r.reference.historical_multiple ? formatMetric(r.reference.historical_multiple,2)+' 倍':''}</div>` : ''}
+            ${r.exchange_close_source ? `<p class="text-xs text-[#84a9c9]">Nasdaq 收市價核對 · ${esc(r.quote_date)} · $${formatMetric(r.exchange_close,2)}</p>` : (r.quote_hold ? '<p class="text-xs text-[#ffb020]">收市價待獨立核實</p>' : '')}
             ${(res.filings || []).map(doc=>`<details class="hud-card p-3.5"><summary>${esc(doc.form)} · ${esc(doc.date)} · ${res.filing_source === 'SEC_ARCHIVED' ? '已保存申報原文' : '申報原文'}</summary><p>${esc(doc.excerpt || '相關引文待核實')}</p><a class="text-[#00e5ff]" href="${esc(doc.url)}" target="_blank" rel="noopener">閱讀 SEC 原文</a></details>`).join('')}
             ${res.memo ? `<details class="hud-card p-3.5"><summary>個股研究簡報 · ${esc(res.memo_source)} · ${esc(res.memo_status || '')} · ${esc(res.memo_at || '')}</summary><p class="whitespace-pre-line text-xs">${esc(res.memo)}</p></details>` : ''}
             <!-- Economic Moat Analysis -->
@@ -2314,6 +2354,7 @@
 
             <!-- L2-L3 VaR Stress & Concentration -->
             <section class="hud-card p-3 space-y-2.5 text-xs font-mono">
+              <div class="hud-sub p-2">科技股跌 20% · -$${Math.round(.2*rk.posList.filter(p=>['Information Technology','Technology'].includes(p.sector)).reduce((v,p)=>v+p.mv,0)).toLocaleString()}<br>半導體跌 30% · -$${Math.round(.3*rk.posList.filter(p=>STOCKS[p.ticker]?.row.peer_group==='Semiconductors').reduce((v,p)=>v+p.mv,0)).toLocaleString()}</div>
               <div class="font-bold text-[#00e5ff]">L2-L3 // 壓力測試 &amp; 集中度控管</div>
               <div class="grid grid-cols-2 gap-1.5 tabular-nums">
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">1D 95% VaR</div><strong class="text-[#ffb020]">-$${rk.var95.toLocaleString()}</strong></div>
@@ -2580,12 +2621,12 @@
             <section class="hud-card p-3 space-y-2.5 text-xs font-mono">
               <a class="text-[#00e5ff]" href="./research/prior-momentum-ledger.csv" download>下載舊版動能逐筆對帳（2026-09-10 至 12-10）</a>
               ${sp.version ? `<a class="block text-[#00e5ff]" href="./history/strategy-review.json">前瞻研究門檻及基準比較</a>` : ''}
-              <div class="font-bold text-[#00e5ff]">策略對照 · ${sp.version ? `前瞻紙上組合 · ${sp.sessions} 個觀察日 · 每邊 10 基點滑價` : '歷史示範'}</div>
+              <div class="font-bold text-[#00e5ff]">策略對照 · ${sp.version ? `前瞻紙上組合 · ${sp.sessions} 個觀察日 · 每邊 10 基點另加價差及市場衝擊` : '歷史示範'}</div>
               <div class="overflow-x-auto hud-sub">
                 <table class="w-full text-left border-collapse tabular-nums">
-                  <thead class="text-[#84a9c9] border-b border-[#00e5ff]/20"><tr><th class="p-1.5">策略</th><th class="p-1.5">報酬</th><th class="p-1.5">MaxDD</th><th class="p-1.5">勝率</th><th class="p-1.5">雙倍滑價回報</th></tr></thead>
+                  <thead style="white-space:nowrap" class="text-[#84a9c9] border-b border-[#00e5ff]/20"><tr><th class="p-1.5">策略</th><th class="p-1.5">報酬</th><th class="p-1.5">MaxDD</th><th class="p-1.5">勝率</th><th class="p-1.5">雙倍成本回報</th><th>Sharpe</th><th>Sortino</th><th>換手率</th><th>年化回報</th></tr></thead>
                   <tbody class="divide-y divide-[#00e5ff]/12">
-                    ${keys.map((k) => { const s = bt.strategies[k]; return `<tr><td class="p-1.5">${esc(k)}</td><td class="p-1.5 ${s.total_return_pct >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${s.total_return_pct >= 0 ? '+' : ''}${s.total_return_pct}%</td><td class="p-1.5 text-[#ffb020]">${s.max_drawdown_pct}%</td><td class="p-1.5">${s.win_rate_pct == null ? '未有平倉' : s.win_rate_pct+'%'}</td><td>${s.double_cost_return_pct ?? '—'}%</td></tr>`; }).join('')}
+                    ${keys.map((k) => { const s = bt.strategies[k]; return `<tr><td class="p-1.5">${esc(({QUALITY_GROWTH:"優質增長",GARP:"合理價增長",EPS_REVISION:"盈利預測上調",EARNINGS_DRIFT:"業績後漂移",SECTOR_ROTATION:"行業輪動"})[k] || k)}</td><td class="p-1.5 ${s.total_return_pct >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${s.total_return_pct >= 0 ? '+' : ''}${s.total_return_pct}%</td><td class="p-1.5 text-[#ffb020]">${s.max_drawdown_pct}%</td><td class="p-1.5">${s.win_rate_pct == null ? '未有平倉' : s.win_rate_pct+'%'}</td><td>${s.double_cost_return_pct ?? '—'}%</td><td>${s.sharpe ?? '—'}</td><td>${s.sortino ?? '—'}</td><td>${s.turnover_pct ?? '—'}%</td><td>${s.annualized_pct==null?'未滿一年':s.annualized_pct+'%'}</td></tr>`; }).join('')}
                   </tbody>
                 </table>
               </div>

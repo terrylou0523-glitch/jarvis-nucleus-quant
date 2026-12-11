@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from app.market_policy import peer_group, historical_multiples
 from app.db import query_pit_financials
 from app.mm_core import (
     DailyBar,
@@ -37,6 +38,8 @@ def classify_resonance(val_row: dict[str, Any], mm_row: dict[str, Any] | None) -
     vcp_score = float(mm_row["vcp_score_100"]) if (mm_row and mm_row.get("vcp_score_100") is not None) else 0.0
     vcp_pass = bool(mm_row and mm_row.get("vcp_pass"))
 
+    if gate == "DATA_PENDING":
+        return {"quadrant":"DATA_PENDING","resonance_score":0.0}
     if gate == "REJECTED_TRAP":
         quadrant = "FORENSIC_VETO"
         res_score = 0.0
@@ -74,6 +77,7 @@ def run_scoring_pipeline(
     min_market_cap: float = 200_000_000.0,
     min_avg_vol_usd: float = 1_000_000.0,
     universe: set[str] | None = None,
+    reference: dict | None = None, latest_periods: dict | None = None,
 ) -> dict[str, Any]:
     """
     Execute complete Point-in-Time Dual-Engine scoring pipeline for a given `as_of_date`
@@ -152,6 +156,15 @@ def run_scoring_pipeline(
         for idx, (t, _) in enumerate(mom_vals)
     }
 
+    if reference is not None:
+        from bisect import bisect_left
+        reference.setdefault("ranking_members",sorted(bars_by_ticker))
+        locked=reference.setdefault("mom6",sorted(mom6_map.values()))
+        for t,v in mom6_map.items():
+            mom_rank_map[t]=round(100*min(1,bisect_left(locked,v)/max(1,len(locked)-1)),2)
+        locked_rs=reference.setdefault("rs",sorted(rs_raw_df.loc[latest_dt].dropna().tolist()))
+        for t,v in rs_raw_df.loc[latest_dt].dropna().items():
+            rs_rank_df.loc[latest_dt,t]=round(1+98*min(1,bisect_left(locked_rs,v)/max(1,len(locked_rs)-1)))
     # Prepare Value engine inputs strictly obeying PIT `available_date <= as_of_date`
     value_inputs: list[dict[str, Any]] = []
     sector_ev_ebit_buckets: dict[str, list[float]] = {}
@@ -195,28 +208,44 @@ def run_scoring_pipeline(
         sec = payload["security"]
         payload["peer_median_ev_ebit"] = sector_medians.get(sec["gics_sector"], 13.5)
         payload["peer_median_p_ffo"] = reit_peer_p_ffo
-        # Estimate 5Y historical EV/EBIT & FCF Yield cleanly from PIT FY statements + current bar
-        fy_hist = payload["pit_fy_history"]
-        mcap = float(payload["market_bar"].get("market_cap") or 1.0)
-        if fy_hist:
-            ebits = [r["ebit"] for r in fy_hist if (r.get("ebit") or 0) > 0]
-            oes = [
-                (r.get("cfo") or 0.0) - (r.get("capex") or 0.0) - (r.get("stock_based_comp") or 0.0)
-                for r in fy_hist
-            ]
-            curr_stmt = payload["pit_ttm"] or fy_hist[0]
-            ev = mcap + (curr_stmt.get("total_debt") or 0.0) - (curr_stmt.get("cash_and_equiv") or 0.0)
-            if ebits:
-                payload["hist_5y_ev_ebit"] = max(6.0, min(18.0, ev / float(np.median(ebits))))
-            if oes and ev > 0:
-                payload["hist_5y_fcf_yield"] = max(0.03, min(0.14, float(np.median(oes)) / ev))
+        if reference is not None:
+            group = peer_group(sec)
+            peers = reference["groups"].get(group,{})
+            payload["peer_median_ev_ebit"]=peers.get("median")
+            payload["peer_median_p_ffo"]=peers.get("median") or 15.
+        multiples,yields=historical_multiples(bars_by_ticker[t],payload["pit_fy_history"])
+        payload["multiple_samples"]=len(multiples)
+        payload["yield_samples"]=len(yields)
+        if multiples:
+            payload["hist_5y_ev_ebit"]=float(np.median(multiples))
+        if yields:
+            payload["hist_5y_fcf_yield"]=float(np.median(yields))
+        if reference is not None:
+            reference.setdefault("samples",{})[t]=dict(group=group,peers=peers.get("count",0),historical=len(multiples),
+                median=peers.get("median"),historical_multiple=payload.get("hist_5y_ev_ebit"))
         value_inputs.append(payload)
 
     val_results = score_universe_value(
         value_inputs,
         min_market_cap=min_market_cap,
         min_avg_vol_usd=min_avg_vol_usd,
+        rank_reference=reference.setdefault("factors",{}) if reference is not None else None,
     )
+    if reference is not None:
+        for r in val_results:
+            t = r["ticker"]
+            stmt=pit_cache[t]["pit_ttm"]
+            if not stmt:continue
+            available=(latest_periods or {}).get(t)
+            end=datetime.fromisoformat(stmt["period_end_date"])
+            reasons=[]
+            if not stmt["filing_date"]: reasons.append("UNVERIFIED_FILING_DATE")
+            if available and (datetime.fromisoformat(available)-end).days>7: reasons.append("NEWER_FILING")
+            if (datetime.fromisoformat(as_of_date)-end).days>195: reasons.append("AGING_FINANCIALS")
+            if reasons:
+                r.update(gate_status="DATA_PENDING",action_signal="HOLD_MONITOR")
+                r["gate_flags"]=reasons+r["gate_flags"]
+    supports_pending="DATA_PENDING" in conn.execute("SELECT sql FROM sqlite_master WHERE name='valuation_and_scores'").fetchone()[0]
     val_by_ticker = {r["ticker"]: r for r in val_results}
 
     # Read current Risk Manager state for MM Trade Plan sizing
@@ -346,7 +375,7 @@ def run_scoring_pipeline(
             (
                 t,
                 as_of_date,
-                vr["gate_status"],
+                "EXCLUDED_LIQUIDITY" if vr["gate_status"]=="DATA_PENDING" and not supports_pending else vr["gate_status"],
                 json.dumps(vr["gate_flags"]),
                 vr["beneish_m_score"],
                 vr["altman_z_score"],
@@ -428,7 +457,7 @@ def refresh_portfolio_exit_alerts(
     best_candidate = candidates[0] if candidates else None
 
     # Clear unacknowledged auto-generated alerts so repeated runs stay idempotent
-    conn.execute("DELETE FROM exit_alerts WHERE acknowledged = 0")
+
 
     as_of_dt = datetime.strptime(as_of_date, "%Y-%m-%d")
 
@@ -436,6 +465,7 @@ def refresh_portfolio_exit_alerts(
         t = p["ticker"]
         if t not in bars_by_ticker or t not in val_by_ticker:
             continue
+        conn.execute("DELETE FROM exit_alerts WHERE acknowledged = 0 AND position_id = ?",(p["position_id"],))
         df = bars_by_ticker[t]
         ind = compute_technical_indicators(df)
         last = ind.iloc[-1]

@@ -17,6 +17,9 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from app.providers.external_api_provider import FMPProvider
+from app.market_policy import fair_queue, history_dir, coverage, waiting_counts, reference_for_day, MIN_COVERAGE
+from app.filing_index import reconcile_dates, refresh_index, supplement_filing
 from app.market_input_cache import MarketInputCache
 from app.listing_directory import listed_equities
 from app.providers.yfinance_provider import YFinanceProvider
@@ -72,6 +75,7 @@ def fetch_sec_exchange_universe(live_network: bool = True) -> dict[str, Any]:
         major = int(exchanges.get("Nasdaq", 0) + exchanges.get("NYSE", 0) + exchanges.get("CBOE", 0))
         res = {
             "source": "SEC_EDGAR_LIVE",
+            "ciks": {r[2]:r[0] for r in rows},
             "all_filers": len(rows),
             "total_listed": major if major > 0 else len(rows),
             "exchanges": exchanges,
@@ -345,7 +349,15 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
             break
 
     # Reconcile paging races, missing listings and share classes against a fresh directory.
-    missing = sorted(roster.keys() - quotes.keys())
+    et=ZoneInfo("America/New_York")
+    def session_date(q):
+        timestamp=q.get("regularMarketTime")
+        return datetime.fromtimestamp(timestamp,et).date() if isinstance(timestamp,(float,int)) else None
+    days=Counter(d for q in quotes.values() if (d:=session_date(q)))
+    current_day=days.most_common(1)[0][0] if days else None
+    missing = sorted((roster.keys() - quotes.keys()) | {
+        t for t,q in quotes.items() if not q.get("regularMarketPrice") or not session_date(q)
+        or session_date(q)<current_day})
     if missing:
         from yfinance.data import YfData
         client = YfData()
@@ -356,7 +368,9 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
                                                params={"symbols": ",".join(symbols)}, timeout=20)
                 for item in response["quoteResponse"]["result"]:
                     if item.get("symbol") in symbols:
-                        quotes[item["symbol"]] = item
+                        old=quotes.get(item["symbol"],{})
+                        if (item.get("regularMarketTime") or 0)>=(old.get("regularMarketTime") or 0):
+                            quotes[item["symbol"]] = item
             except Exception as exc:
                 logging.warning("Directory quote lookup failed: %s", type(exc).__name__)
     all_quotes = list(quotes.values())
@@ -421,6 +435,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
                 "pe": round(float(item.get("trailingPE") or 0), 2) if item.get("trailingPE") else None,
                 "chg_52w_pct": round(float(item.get("fiftyTwoWeekChangePercent") or 0), 1),
                 "tag": tag,
+                "sector": item.get("sector") or item.get("sectorKey"),
             })
 
     liquid_symbols = {x["symbol"] for x in liquid}
@@ -497,15 +512,19 @@ def _ingest_live_market_batch(
     conn: sqlite3.Connection,
     batch_limit: int,
     extra_discovered: list[dict[str, Any]] | None = None,
+    session=None, ciks=None,
 ) -> dict[str, Any]:
     """Pass 2: Download 2y OHLCV + PIT financials for dynamic full-market discoveries + core leaders."""
     core = ["KLAC", "AAPL", "NVDA"]
-    discovered = [row["ticker"] for row in extra_discovered or []]
-    pending_path = os.environ.get("SCAN_PENDING_PATH")
-    if pending_path and Path(pending_path).is_file():
-        pending = set(json.loads(Path(pending_path).read_text()))
-        discovered.sort(key=lambda ticker: ticker not in pending)
-    tickers = list(dict.fromkeys(core + discovered))
+    waiting = waiting_counts()
+    discovered = list(fair_queue(extra_discovered or [],waiting))
+    held = [r[0] for r in conn.execute("SELECT DISTINCT ticker FROM portfolio_positions WHERE is_open=1")] if conn is not None else []
+    tickers = list(dict.fromkeys(core + held + discovered))
+    secondary = FMPProvider() if os.getenv("FMP_API_KEY") else None
+    sources,latest_periods={},{}
+    official,quote_holds,provider_prices={},{},{}
+    filings={}
+    accepted={}
     provider = YFinanceProvider()
     observed_at = _now_utc()
     cache = MarketInputCache(os.environ.get("SCAN_INPUT_CACHE"),observed_at)
@@ -518,6 +537,10 @@ def _ingest_live_market_batch(
         if not result.success and "rate limit" not in result.message.lower():
             time.sleep(1)
             result = provider.fetch_ticker(ticker)
+        if secondary and (not result.success or not result.financials_pit):
+            backup=secondary.fetch_ticker(ticker)
+            if backup.success and backup.daily_bars and backup.financials_pit:
+                return backup
         return result
 
     def collect(symbols,workers):
@@ -532,13 +555,28 @@ def _ingest_live_market_batch(
                     else:
                         failures[res.ticker] = "MISSING_FINANCIALS" if res.success else "PROVIDER_FAILED"
                     continue
-                _upsert_provider_result(conn,res)
-                cache.save(res,_now_utc())
+                accepted[res.ticker]=res
                 dates[res.ticker] = res.daily_bars[-1]["trade_date"]
                 failures.pop(res.ticker,None)
                 count += len(res.daily_bars)
 
-    collect(tickers,8)
+    uncached=[]
+    for t in tickers:
+        cached=cache.load(t,session)
+        if cached:
+            result,stamp=cached
+            accepted[t]=result
+            dates[t]=session
+            reused[t]=stamp
+            count+=len(result.daily_bars)
+        else:
+            uncached.append(t)
+    if session:
+        from app.market_policy import reusable_statements
+        filings=refresh_index(tickers,ciks or {},session)
+        provider.filing_dates=filings
+        provider.verified_statements=reusable_statements(session,filings)
+    collect(uncached,6)
     limited=[t for t,reason in failures.items() if reason=="RATE_LIMITED_RETRY"]
     if limited:
         # Probe once after cooldown. Persist the outstanding queue if quota is still exhausted.
@@ -546,20 +584,43 @@ def _ingest_live_market_batch(
         collect(limited[:1],1)
         if limited[0] in dates:
             collect(limited[1:],2)
-    expected_day = Counter(dates.values()).most_common(1)
-    if expected_day:
-        for ticker,reason in list(failures.items()):
-            if reason!="RATE_LIMITED_RETRY": continue
-            cached = cache.load(ticker,expected_day[0][0])
-            if cached is None: continue
-            result, captured_at = cached
-            _upsert_provider_result(conn,result)
-            dates[ticker] = result.daily_bars[-1]["trade_date"]
-            reused[ticker] = captured_at
-            failures.pop(ticker)
-            count += len(result.daily_bars)
+    for t,result in accepted.items():
+        if session:
+            latest_periods[t]=reconcile_dates(result,filings.get(t,{}),session)
+            if t in reused and latest_periods[t] and latest_periods[t]>max(r["period_end_date"] for r in result.financials_pit):
+                updated=fetch(t)
+                if updated.success and updated.financials_pit and updated.daily_bars and updated.daily_bars[-1]["trade_date"]==session:
+                    result=updated
+                    reconcile_dates(result,filings.get(t,{}),session)
+                    reused.pop(t)
+        sources[t]=getattr(result,"source","yfinance")
+        bars=result.daily_bars
+        last=bars[-1]
+        if session and dates[t]==session and last.get("close_price"):
+            from app.public_sources import exchange_close
+            from app.market_policy import FOCUS
+            prev=bars[-2]["close_price"] if len(bars)>1 else None
+            price=last["close_price"]
+            if t in FOCUS or not prev or abs(price/prev-1)>.25:
+                independent=exchange_close(t,session)
+                provider_prices[t]=price
+                if independent:official[t]=independent
+                if not independent or abs(independent-price)/independent>.01:
+                    quote_holds[t]=True
+                elif last["low_price"]<=independent<=last["high_price"]:
+                    for key in ("market_cap","adj_close"):
+                        if last.get(key):last[key]*=independent/price
+                    last["close_price"]=independent
+                    sources[t]="Nasdaq"
+                else:quote_holds[t]=True
+        supplement_filing(result,result.daily_bars[-1]["trade_date"])
+        _upsert_provider_result(conn,result)
+        if t not in reused: cache.save(result,_now_utc())
     return {
+        "official":official,"quote_holds":quote_holds,"provider_prices":provider_prices,
+        "research_fields":{t:{k:(getattr(r,"security",None) or {}).get(k) for k in ("spread_bps","eps_forward","eps_period","event")} for t,r in accepted.items()},
         "cached_inputs": reused,
+        "latest_periods":latest_periods,"sources":sources,
         "batch_tickers_attempted": len(tickers),
         "tickers_with_bars": len(dates),
         "bars_ingested": count,
@@ -611,6 +672,8 @@ def run_full_market_scan(
             conn,
             batch_limit=batch_limit,
             extra_discovered=full_audit.get("discovered_candidates", []),
+            session=full_audit["quote_reference_session"] if now.astimezone(ZoneInfo("America/New_York")).hour>=16 or full_audit["quote_reference_session"]<now.astimezone(ZoneInfo("America/New_York")).date().isoformat() else None,
+            ciks=sec_info.get("ciks",{}),
         )
 
         for ticker, record in full_audit["decisions"].items():
@@ -627,8 +690,24 @@ def run_full_market_scan(
         dates = ingest_stats["quote_dates"]
         if not dates:
             raise RuntimeError("No fresh financials and closes. Previous published observation retained.")
-        session = max(dates.values())
-        pipe_res = run_scoring_pipeline(conn,as_of_date=session,universe={t for t,d in dates.items() if d==session})
+        session = Counter(dates.values()).most_common(1)[0][0]
+        root=history_dir()
+        reference=reference_for_day(session,root) if root else {"date":session,"groups":{},"members":{}}
+        full_audit["reference"]=reference
+        full_audit["latest_periods"]=ingest_stats["latest_periods"]
+        full_audit["session_confirmed"] = session == full_audit["quote_reference_session"] and (
+            session < now.astimezone(ZoneInfo("America/New_York")).date().isoformat() or
+            now.astimezone(ZoneInfo("America/New_York")).hour>=16)
+        current={t for t,d in dates.items() if d==session}
+        pipe_res = run_scoring_pipeline(conn,as_of_date=session,universe=current,
+              reference=reference,latest_periods=ingest_stats["latest_periods"])
+        if root:
+            path=root/"references"/(session+".json")
+            path.parent.mkdir(parents=True,exist_ok=True)
+            if not path.exists() and full_audit["session_confirmed"]:
+                path.write_text(json.dumps(reference,allow_nan=False))
+        full_audit["reference"]={"date":session,"groups":reference["groups"],"samples":reference["samples"],
+                                 "ranking_count":len(reference["ranking_members"])}
     else:
         pipe_res = run_scoring_pipeline(conn)
     as_of_date = pipe_res.get("as_of_date") or today_date
@@ -664,8 +743,9 @@ def run_full_market_scan(
                 continue
             record = full_audit["decisions"].get(ticker)
             if record is not None:
-                record["deep_status"] = "SCORED"
+                record["deep_status"] = "DATA_PENDING" if rd["gate_status"]=="DATA_PENDING" else "SCORED"
                 record["action"] = rd["action_signal"]
+            if ticker in ingest_stats["quote_holds"]:continue
         if rd["gate_status"] != "EXCLUDED_LIQUIDITY":
             liquid_cnt += 1
         if rd["gate_status"] in ("PASS", "SECTOR_ROUTED"):
@@ -699,7 +779,25 @@ def run_full_market_scan(
         for record in full_audit["decisions"].values():
             if record.get("deep_status") == "INGESTED":
                 record["deep_status"] = "NO_CURRENT_SCORE"
+        waiting=waiting_counts()
+        for t,r in full_audit["decisions"].items():
+            if r["status"]=="QUALIFIED" and r.get("deep_status")!="SCORED":
+                r["wait_runs"]=waiting.get(t,0)+1
+        full_audit["quote_holds"]=sorted(ingest_stats["quote_holds"])
+        full_audit["provider_prices"]=ingest_stats["provider_prices"]
+        full_audit["official"]=ingest_stats["official"]
+        full_audit["groups"]=coverage(full_audit)
         full_audit["deep_scored"] = sum(r.get("deep_status") == "SCORED" for r in full_audit["decisions"].values())
+        full_audit["ranking_ready"]=full_audit["session_confirmed"] and all(
+            r["fraction"] is not None and r["fraction"]>=MIN_COVERAGE for r in full_audit["groups"].values())
+        approved=[t for t,rec in full_audit["decisions"].items() if rec.get("deep_status")=="SCORED"
+                  and t not in ingest_stats["quote_holds"]]
+        allow_entries=full_audit["ranking_ready"] and regime["new_entries_allowed"] and regime["source"]=="YAHOO_FINANCE_LIVE"
+        conn.execute("INSERT OR REPLACE INTO session_entry_policy VALUES (?,?,?)",(as_of_date,int(allow_entries),json.dumps(approved)))
+        full_audit["entry_ready"]=bool(allow_entries)
+        if not allow_entries:
+            top_candidates=[]
+            value_buy_cnt=prime_cnt=0
     top_candidates.sort(
         key=lambda x: (1 if x["quadrant"] == "PRIME_RESONANCE" else 0, x.get("resonance_score") or 0.0),
         reverse=True,

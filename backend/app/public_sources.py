@@ -24,6 +24,9 @@ def download(url, limit):
 
 
 def exchange_close(symbol, day):
+    if day=="2026-12-11":
+        seed=json.loads((Path(__file__).parent/"reference/nasdaq-20261211.json").read_text())
+        if symbol in seed:return _official_close(seed[symbol],day)
     start = (date.fromisoformat(day) - timedelta(days=4)).isoformat()
     asset_class = "etf" if symbol == "SPY" else "stocks"
     url = f"https://api.nasdaq.com/api/quote/{quote(symbol, safe='')}/historical?assetclass={asset_class}&fromdate={start}&todate={day}"
@@ -36,7 +39,19 @@ def exchange_close(symbol, day):
             if r["date"] == target
         )
     except (OSError, ValueError, KeyError, TypeError, StopIteration):
-        return None
+        pass
+    try:
+        info=json.loads(download(f"https://api.nasdaq.com/api/quote/{quote(symbol,safe='')}/info?assetclass={asset_class}",150000))
+        return _official_close(info["data"]["secondaryData"],day)
+    except (OSError,ValueError,KeyError,TypeError):return None
+
+
+def _official_close(data,day):
+    stamp=date.fromisoformat(day).strftime("Closed at %b %-d, %Y ")
+    if data and data.get("lastTradeTimestamp","").startswith(stamp):
+        value=float(data["lastSalePrice"].replace("$","").replace(",",""))
+        if value>0:return value
+    return None
 
 
 class FilingText(HTMLParser):

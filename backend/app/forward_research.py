@@ -3,9 +3,24 @@
 import math
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
+from app.research_signals import (
+    STRATEGIES,
+    research_picks,
+    correlated,
+    risk_scale,
+    trading_cost,
+)
 
 ET = ZoneInfo("America/New_York")
-MODES = ("RESONANCE", "VALUE", "MM_VCP", "VALUE_MOMENTUM", "MOM_12_2", "MM_FIXED_1PCT")
+MODES = (
+    "RESONANCE",
+    "VALUE",
+    "MM_VCP",
+    "VALUE_MOMENTUM",
+    "MOM_12_2",
+    "MM_FIXED_1PCT",
+    *STRATEGIES,
+)
 
 
 def ranked_candidates(rows, mode):
@@ -17,14 +32,20 @@ def ranked_candidates(rows, mode):
         and not r.get("financial_hold")
     ]
     value = sorted(
-        (r for r in usable if r["action"] in {"STRONG_BUY", "ACTIONABLE_BUY"}),
+        (
+            r
+            for r in usable
+            if r.get("research_action", r["action"]) in {"STRONG_BUY", "ACTIONABLE_BUY"}
+        ),
         key=lambda r: (-r["total_score"], r["ticker"]),
     )
     momentum = sorted(
         (r for r in usable if r["st2"] and r["vcp_p"]),
         key=lambda r: (-r["rs"], r["ticker"]),
     )
-    if mode == "VALUE_MOMENTUM":
+    if mode in STRATEGIES:
+        picks = research_picks(usable, mode)
+    elif mode == "VALUE_MOMENTUM":
         # Three equally budgeted slots in each sleeve; overlapping picks use a single slot.
         picks = [
             r
@@ -36,16 +57,16 @@ def ranked_candidates(rows, mode):
         picks = value
     elif mode == "MOM_12_2":
         picks = sorted(
-            (
-                r
-                for r in rows
-                if not r.get("quote_hold") and r.get("mom_12_2") is not None
-            ),
+            (r for r in usable if r.get("mom_12_2") is not None),
             key=lambda r: (-r["mom_12_2"], r["ticker"]),
         )
     elif mode == "RESONANCE":
         picks = sorted(
-            (r for r in usable if r["quad"] == "PRIME_RESONANCE"),
+            (
+                r
+                for r in usable
+                if r.get("research_quad", r["quad"]) == "PRIME_RESONANCE"
+            ),
             key=lambda r: (-r["res_score"], r["ticker"]),
         )
     else:
@@ -57,7 +78,7 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
     cash = peak = equity = capital
     holdings, ledger, closed, curve, rejected = {}, [], [], [], []
     pending = None
-    slip = cost_bps / 10000
+    tier = 0.01
     max_dd = 0.0
     for obs in observations:
         day, bars = obs["date"], obs["bars"]
@@ -82,16 +103,19 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
             )
 
         if pending and datetime.fromisoformat(pending["captured_at"]) < opening:
-            wanted = {r["ticker"]: r for r in pending["targets"][mode]}
+            wanted = {r["ticker"]: r for r in pending["targets"].get(mode, [])}
             for sym in list(holdings):
                 b, h = bars.get(sym, {}), holdings[sym]
                 op = b.get("open")
                 if not op or b.get("hold"):
                     continue
-                if (sym not in wanted and sym in pending.get("scored", [])) or op <= h[
-                    "stop"
-                ]:
-                    px = op * (1 - slip)
+                if (
+                    pending.get("ready", True)
+                    and mode in pending["targets"]
+                    and sym not in wanted
+                    and sym in pending.get("scored", [])
+                ) or op <= h["stop"]:
+                    px = op * (1 - trading_cost(h, op * h["qty"], cost_bps))
                     cash += px * h["qty"]
                     pnl = (px - h["entry"]) * h["qty"]
                     closed.append(pnl)
@@ -113,7 +137,7 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                 if not op or b.get("hold") or len(holdings) >= 6:
                     rejected.append([day, sym, "MISSING_OR_QUARANTINED_OPEN_OR_FULL"])
                     continue
-                px = op * (1 + slip)
+                px = op * (1 + trading_cost(r, min(cash, equity / 6), cost_bps))
                 risk = max(px * 0.04, px - r["stop"]) if r.get("stop") else px * 0.08
                 if r.get("stop") and op <= r["stop"]:
                     rejected.append([day, sym, "GAP_BELOW_SIGNAL_STOP"])
@@ -131,10 +155,26 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                     if mode == "MM_FIXED_1PCT" or len(closed) < 2
                     else (0.005 if max(closed[-2:]) < 0 else 0.01)
                 )
+                histories = pending.get("returns", {})
+                linked = sum(
+                    h["qty"] * h["mark"]
+                    for t, h in holdings.items()
+                    if correlated(histories.get(sym, {}), histories.get(t, {}))
+                )
+                dd = 1 - equity / peak
+                drawdown_scale = 0 if dd >= 0.08 else (0.5 if dd >= 0.05 else 1)
+                scale = (
+                    risk_scale(r.get("volatility"), r.get("dte"), linked / equity)
+                    * drawdown_scale
+                    * pending.get("risk_multiplier", 1)
+                )
+                invested_open = sum(h["qty"] * h["mark"] for h in holdings.values())
                 qty = math.floor(
                     min(
                         cash / px,
-                        equity * tier / risk,
+                        equity * tier * scale / risk,
+                        (equity * pending.get("gross_limit", 1) - invested_open) / px,
+                        (r.get("dollar_volume") or equity * 100) * 0.01 / px,
                         (equity * 0.06 - heat) / risk,
                         equity / 6 / px,
                         (equity * 0.35 - sector_mv) / px,
@@ -147,6 +187,9 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                 holdings[sym] = dict(
                     qty=qty,
                     entry=px,
+                    dollar_volume=r.get("dollar_volume"),
+                    volatility=r.get("volatility"),
+                    spread_bps=r.get("spread_bps"),
                     mark=px,
                     stop=px - risk,
                     date=day,
@@ -166,7 +209,9 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
             if b.get("hold"):
                 continue
             if b.get("low") and b.get("open") and b["low"] <= h["stop"]:
-                px = min(b["open"], h["stop"]) * (1 - slip)
+                px = min(b["open"], h["stop"]) * (
+                    1 - trading_cost(h, b["open"] * h["qty"], cost_bps)
+                )
                 cash += px * h["qty"]
                 pnl = (px - h["entry"]) * h["qty"]
                 closed.append(pnl)
@@ -216,7 +261,7 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
     ]
     return dict(
         strategy_mode=mode,
-        version="forward-v1",
+        version="forward-v2",
         start_date=curve[0][0],
         as_of_date=curve[-1][0],
         sessions=len(curve),
@@ -233,7 +278,7 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
         else None,
         profit_factor=round(wins / losses, 2) if losses else None,
         closed_count=len(closed),
-        current_risk_tier_pct=1,
+        current_risk_tier_pct=tier * 100,
         open_positions=positions,
         trade_ledger=ledger[::-1],
         curve_pts=curve,

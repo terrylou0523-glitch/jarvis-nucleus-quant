@@ -73,7 +73,7 @@ class YFinanceProvider(MarketDataProvider):
         t = ticker.upper().strip()
         try:
             yf_t = yf.Ticker(t)
-            hist = yf_t.history(period="2y", auto_adjust=False)
+            hist = yf_t.history(period="5y", auto_adjust=False)
             if hist is None or hist.empty:
                 return ProviderFetchResult(
                     ticker=t,
@@ -96,7 +96,7 @@ class YFinanceProvider(MarketDataProvider):
             except Exception:
                 info = {}
 
-            raw_sector = info.get("sector") or "Information Technology"
+            raw_sector = info.get("sector") or "Unknown"
             gics_sector = _map_sector(raw_sector)
             industry = info.get("industry") or ""
             is_cyclical = 1 if gics_sector in ("Energy", "Materials") else 0
@@ -134,25 +134,27 @@ class YFinanceProvider(MarketDataProvider):
 
             if info.get("financialCurrency") not in (None, info.get("currency", "USD")):
                 return ProviderFetchResult(t, False, self.name, "Statement currency differs from quote currency")
-            filings = []
-            try:
-                for filing in yf_t.sec_filings or []:
-                    form = filing.get("type")
-                    if form not in {"10-K", "10-Q"}:
-                        continue
-                    exhibit = (filing.get("exhibits") or {}).get(form, "")
-                    match = re.search(r"[-_](\d{8})\.htm", exhibit)
-                    if match:
-                        filings.append((form, pd.Timestamp(match[1]), str(filing["date"])[:10]))
-            except (ValueError, TypeError, KeyError, OSError):
-                pass
+            fin_rows = getattr(self,"verified_statements",{}).get(t,[])
+            periods=[]
+            if not fin_rows:
+                filings = []
+                try:
+                    for filing in yf_t.sec_filings or []:
+                        form = filing.get("type")
+                        if form not in {"10-K", "10-Q"}:
+                            continue
+                        exhibit = (filing.get("exhibits") or {}).get(form, "")
+                        match = re.search(r"[-_](\d{8})\.htm", exhibit)
+                        if match:
+                            filings.append((form, pd.Timestamp(match[1]), str(filing["date"])[:10]))
+                except (ValueError, TypeError, KeyError, OSError):
+                    pass
 
-            periods = [("FY", yf_t.income_stmt, yf_t.balance_sheet, yf_t.cashflow)]
-            try:
-                periods.append(("TTM", *_trailing_statements(yf_t)))
-            except Exception:
-                pass
-            fin_rows: list[dict[str, Any]] = []
+                periods = [("FY", yf_t.income_stmt, yf_t.balance_sheet, yf_t.cashflow)]
+                try:
+                    periods.append(("TTM", *_trailing_statements(yf_t)))
+                except Exception:
+                    pass
             for kind, inc, bal, cf in periods:
                 if inc is None or bal is None or cf is None:
                     continue
@@ -240,8 +242,12 @@ class YFinanceProvider(MarketDataProvider):
                         "shares_diluted": sh if sh > 0 else shares_info,
                     })
 
-            # Build daily bars (up to 380 bars)
-            hist = hist.tail(380).copy()
+            if getattr(self,"filing_dates",{}).get(t):
+                from app.filing_index import reconcile_dates
+                from types import SimpleNamespace
+                reconcile_dates(SimpleNamespace(financials_pit=fin_rows), self.filing_dates[t], hist.index[-1].date().isoformat())
+            # Build daily bars (up to 1260 bars)
+            hist = hist.tail(1260).copy()
             closes = hist["Close"].astype(float).tolist()
             adj_col = "Adj Close" if "Adj Close" in hist.columns else "Close"
             adj_closes = hist[adj_col].astype(float).tolist()
@@ -285,6 +291,21 @@ class YFinanceProvider(MarketDataProvider):
                     "days_to_earnings": days_to_earn if idx == len(hist) - 1 else None,
                 })
 
+            bid,ask=info.get("bid"),info.get("ask")
+            sec["spread_bps"] = round(20000*(ask-bid)/(ask+bid),2) if bid and ask and 0<bid<=ask<1.1*bid else None
+            sec["eps_forward"]=info.get("forwardEps")
+            sec["eps_period"]=info.get("nextFiscalYearEnd")
+            sec["event"]=None
+            earnings=info.get("earningsTimestamp")
+            if earnings:
+                event_day=pd.Timestamp(earnings,unit="s",tz="America/New_York").date()
+                if 0<(hist.index[-1].date()-event_day).days<=30:
+                    try:
+                        actual=yf_t.earnings_history.dropna(subset=["epsActual","epsEstimate"]).iloc[-1]
+                        if 0<=(event_day-actual.name.date()).days<100 and abs(actual["epsEstimate"])>.001:
+                            sec["event"]=[event_day.isoformat(),float((actual["epsActual"]-actual["epsEstimate"])/abs(actual["epsEstimate"]))]
+                    except (ValueError,TypeError,KeyError,AttributeError,IndexError,OSError):
+                        pass
             return ProviderFetchResult(
                 ticker=t,
                 success=True,

@@ -10,6 +10,13 @@ import numpy as np
 
 from app.market_scanner import evaluate_market_regime
 from app.mm_core import ProgressiveRiskManager
+from app.market_policy import allowed_symbols, peer_group
+from app.research_signals import correlated, risk_scale
+
+
+def _returns(conn,ticker):
+    rows=conn.execute("SELECT trade_date,adj_close FROM daily_market_data WHERE ticker=? ORDER BY trade_date DESC LIMIT 61",(ticker,)).fetchall()[::-1]
+    return {b[0]:b[1]/a[1]-1 for a,b in zip(rows,rows[1:]) if a[1] and b[1]}
 
 
 def _portfolio_sigma(conn, positions):
@@ -63,7 +70,7 @@ def compute_risk_dashboard(conn: sqlite3.Connection, live_regime: bool = False) 
 
     open_pos_rows = conn.execute(
         """
-        SELECT p.*, s.company_name, s.gics_sector
+        SELECT p.*, s.company_name, s.gics_sector, s.gics_industry
         FROM portfolio_positions p
         JOIN securities s ON s.ticker = p.ticker
         WHERE p.is_open = 1
@@ -121,7 +128,7 @@ def compute_risk_dashboard(conn: sqlite3.Connection, live_regime: bool = False) 
         positions_risk.append({
             "position_id": d["position_id"],
             "ticker": t,
-            "sector": sec,
+            "sector": sec,"peer_group":peer_group(d),
             "shares_held": shares,
             "entry_price": round(entry, 2),
             "current_price": round(curr_px, 2),
@@ -207,7 +214,9 @@ def compute_risk_dashboard(conn: sqlite3.Connection, live_regime: bool = False) 
 
     return {
         "shield_status": shield_status,
-        "stress_tests": {"covariance_days":covariance_days,"sector_drop_15pct_usd":round(.15*max(sector_totals.values(),default=0),2),
+        "stress_tests": {"covariance_days":covariance_days,
+                         "technology_drop_20pct_usd":round(.2*sum(p["market_value"] for p in positions_risk if p["sector"] in ("Information Technology","Technology")),2),
+                         "semiconductor_drop_30pct_usd":round(.3*sum(p["market_value"] for p in positions_risk if p["peer_group"]=="Semiconductors"),2),"sector_drop_15pct_usd":round(.15*max(sector_totals.values(),default=0),2),
                          "largest_name_gap_20pct_usd":round(.2*max((p["market_value"] for p in positions_risk),default=0),2),
                          "unverified_mark_usd":round(sum(p["market_value"] for p in positions_risk if p["unverified_mark"]),2)},
         "account_equity": round(account_equity, 2),
@@ -353,6 +362,24 @@ def gatekeep_order(
             f"GROSS_CAP: 市況總曝險上限 {regime['max_gross_exposure_pct']}% 僅餘 {gross_cap_shares} 股"
         )
 
+    symbol=ticker.strip().upper()
+    day=conn.execute("SELECT MAX(trade_date) FROM daily_market_data").fetchone()[0]
+    allowed=allowed_symbols(conn,day)
+    status=conn.execute("""SELECT v.gate_status,m.days_to_earnings,d.avg_daily_vol_30d_usd
+        FROM valuation_and_scores v JOIN daily_market_data d ON v.ticker=d.ticker AND v.as_of_date=d.trade_date
+        LEFT JOIN mm_signals m ON m.ticker=v.ticker AND m.as_of_date=v.as_of_date
+        WHERE v.ticker=? AND v.as_of_date=?""",(symbol,day)).fetchone()
+    if not status or status[0] not in ("PASS","SECTOR_ROUTED") or (allowed is not None and symbol not in allowed):
+        shares=0
+        clamp_reasons.append("ENTRY_HOLD: 市況、覆蓋率、報價或財務審查未通過")
+    elif shares:
+        moves=_returns(conn,symbol)
+        vol=float(np.std(list(moves.values()),ddof=1)) if len(moves)>=20 else None
+        linked=sum(p["market_value"] for p in dash["positions"] if correlated(moves,_returns(conn,p["ticker"])))
+        limit=math.floor(min(shares*risk_scale(vol,status[1],linked/eq),.01*(status[2] or 0)/entry))
+        if limit<shares:
+            shares=max(0,limit)
+            clamp_reasons.append(f"EXPOSURE: 波幅、業績期、相關持倉及成交額限制至 {shares} 股")
     added_heat_pct = round(((shares * risk_ps) / eq) * 100.0, 2)
     added_val = shares * entry
     post_trade_heat_pct = round(float(dash["portfolio_heat"]["principal_heat_pct"]) + added_heat_pct, 2)

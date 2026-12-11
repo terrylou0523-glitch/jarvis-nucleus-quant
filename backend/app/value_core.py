@@ -347,6 +347,7 @@ def score_universe_value(
     stock_inputs: list[dict[str, Any]],
     min_market_cap: float = 200_000_000.0,
     min_avg_vol_usd: float = 1_000_000.0,
+    rank_reference: dict | None = None,
 ) -> list[dict[str, Any]]:
     """
     Evaluate all 5 stages of the Empirical Quantitative Value pipeline across the universe.
@@ -435,7 +436,7 @@ def score_universe_value(
         if not current_stmt:
             prelim.append({
                 "ticker": ticker,
-                "gate_status": "REJECTED_TRAP",
+                "gate_status": "DATA_PENDING",
                 "gate_flags": ["NO_PIT_FINANCIALS_AVAILABLE"],
                 "routed": False,
                 "beneish_m_score": None,
@@ -469,7 +470,7 @@ def score_universe_value(
                 "strong_buy_price": None,
                 "price_to_iv_ratio": None,
                 "ncav_per_share": None,
-                "action_signal": "EXIT_FUNDAMENTAL_BREAK",
+                "action_signal": "HOLD_MONITOR",
                 "price": price,
                 "market_cap": market_cap,
                 "sector": sector,
@@ -669,14 +670,20 @@ def score_universe_value(
             norm_ebit = statistics.median(ebit_hist) if is_cyclical and ebit_hist else ebit
             peer_ev_ebit = float(item.get("peer_median_ev_ebit") or 13.5)
             hist_ev_ebit = float(item.get("hist_5y_ev_ebit") or 13.5)
-            target_mult = min(hist_ev_ebit, peer_ev_ebit, 15.0)
+            # Shrink short samples towards a conservative prior. Missing peers
+            # should not cap a well-supported company history at a fixed 13.5x.
+            observations=min(5,item.get("multiple_samples",0))
+            peer_weight=2 if item.get("peer_median_ev_ebit") else 0
+            target_mult=(2*13.5+peer_weight*_clamp(peer_ev_ebit,3.,35.)+
+                         observations*_clamp(hist_ev_ebit,3.,35.))/(2+peer_weight+observations)
             if norm_ebit > 0:
                 iv_multiple = max(0.0, (target_mult * norm_ebit + cash - debt) / shares)
             else:
                 iv_multiple = max(0.0, ncav_per_share)
 
             hist_fcf_yield = float(item.get("hist_5y_fcf_yield") or 0.065)
-            target_fcf_yield = max(hist_fcf_yield, 0.065)
+            yield_samples=min(5,item.get("yield_samples",0))
+            target_fcf_yield=(2*.065+yield_samples*_clamp(hist_fcf_yield,.03,.15))/(2+yield_samples)
             iv_fcf = max(0.0, norm_oe_ps / target_fcf_yield) if norm_oe_ps > 0 else max(0.0, iv_multiple * 0.9)
 
             iv_base = max(0.01, 0.45 * iv_dcf + 0.35 * iv_multiple + 0.20 * iv_fcf)
@@ -772,7 +779,19 @@ def score_universe_value(
         i for i, r in enumerate(prelim) if r["gate_status"] in ("PASS", "SECTOR_ROUTED")
     ]
 
+    factor_number=0
     def _assign_ranks(vals: list[float | None], higher_is_better: bool = True) -> dict[int, float]:
+        nonlocal factor_number
+        if rank_reference is not None:
+            from bisect import bisect_left
+            factor_number+=1
+            population=rank_reference.setdefault(str(factor_number), sorted(x for x in vals if x is not None))
+            def score(x):
+                if x is None:return 0.
+                if len(population)<2:return 50.
+                pct=min(1,bisect_left(population,x)/(len(population)-1))
+                return round((pct if higher_is_better else 1-pct)*100,2)
+            return {idx:score(v) for idx,v in zip(eligible_idx,vals)}
         ranked = _percentile_ranks(vals, higher_is_better=higher_is_better)
         return {eligible_idx[pos]: ranked[pos] for pos in range(len(eligible_idx))}
 
@@ -801,7 +820,7 @@ def score_universe_value(
     }
 
     for idx, r in enumerate(prelim):
-        if r["gate_status"] == "EXCLUDED_LIQUIDITY":
+        if r["gate_status"] in ("EXCLUDED_LIQUIDITY","DATA_PENDING"):
             r["val_score"] = 0.0
             r["qual_score"] = 0.0
             r["safety_score"] = 0.0
@@ -935,6 +954,8 @@ def evaluate_value_exits(
     m_score = valuation.get("beneish_m_score")
     z_score = valuation.get("altman_z_score")
     f_score = valuation.get("piotroski_f_score")
+    if valuation.get("gate_status")=="DATA_PENDING" or "NO_PIT_FINANCIALS_AVAILABLE" in valuation.get("gate_flags",[]):
+        return []
     routed = valuation.get("gate_status") == "SECTOR_ROUTED"
 
     # Priority 1: EXIT-01 Forensic / Fundamental Break (takes strict precedence)

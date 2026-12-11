@@ -1,0 +1,105 @@
+{
+  "source": "https://data.sec.gov/api/xbrl/companyfacts/CIK0001045810.json",
+  "period_end": "2026-10-25",
+  "filing_date": "2026-12-09",
+  "periods": [
+    "FY to 2026-01-25",
+    "9M to 2026-10-25",
+    "9M to 2025-10-26"
+  ],
+  "units": "USD except latest quarter diluted shares",
+  "flows": {
+    "revenue": [
+      215938000000,
+      293681000000,
+      147811000000
+    ],
+    "cost_of_revenue": [
+      62475000000,
+      73705000000,
+      45441000000
+    ],
+    "gross_profit": [
+      153463000000,
+      219976000000,
+      102370000000
+    ],
+    "sga_expense": [
+      4579000000,
+      4356000000,
+      3297000000
+    ],
+    "depreciation_amort": [
+      2843000000,
+      3378000000,
+      2031000000
+    ],
+    "ebit": [
+      130387000000,
+      194791000000,
+      86088000000
+    ],
+    "interest_expense": [
+      259000000,
+      728000000,
+      186000000
+    ],
+    "tax_expense": [
+      21383000000,
+      37130000000,
+      13945000000
+    ],
+    "pretax_income": [
+      141450000000,
+      220427000000,
+      91052000000
+    ],
+    "net_income": [
+      120067000000,
+      183297000000,
+      77107000000
+    ],
+    "cfo": [
+      102718000000,
+      122675000000,
+      66530000000
+    ],
+    "capex": [
+      6042000000,
+      8856000000,
+      4758000000
+    ],
+    "stock_based_comp": [
+      6386000000,
+      6042000000,
+      4753000000
+    ],
+    "dividends_paid": [
+      974000000,
+      12316000000,
+      732000000
+    ],
+    "share_repurchases": [
+      40086000000,
+      61166000000,
+      36271000000
+    ]
+  },
+  "balance": {
+    "cash_and_equiv": 29089000000,
+    "accounts_receivable": 81033000000,
+    "current_assets": 221994000000,
+    "ppe_net": 19227000000,
+    "total_assets": 372188000000,
+    "current_liabilities": 54361000000,
+    "short_term_debt": 0,
+    "long_term_debt": 32371000000,
+    "total_liabilities": 105522000000,
+    "retained_earnings": 256394000000,
+    "shareholders_equity": 266666000000,
+    "goodwill": 26451000000,
+    "intangibles": 4056000000,
+    "marketable": 24423000000,
+    "shares_diluted": 24186000000
+  }
+}

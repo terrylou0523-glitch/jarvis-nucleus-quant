@@ -120,3 +120,61 @@ def test_build_pages_pwa_bundle_and_patch_missing_quotes(tmp_path: Path, monkeyp
         assert bool(stk["res"]["biz"].strip())
 
 
+def test_gemini_fallback_chain_and_thought_filtering(monkeypatch):
+    import json
+    import urllib.error
+    import urllib.request
+
+    from app import ai_analyst
+
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-test-key")
+    called_urls: list[str] = []
+
+    class _FakeResponse:
+        def __init__(self, payload: dict):
+            self._raw = json.dumps(payload).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._raw
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    def _fake_urlopen(req, timeout=25):
+        called_urls.append(req.full_url)
+        if "gemini-3.8-flash" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+        return _FakeResponse({
+            "candidates": [{
+                "content": {
+                    "parts": [
+                        {"thought": True, "text": "Internal reasoning should be skipped."},
+                        {"text": "1) 宏觀診斷：美股維持防守節奏。\n2) 倉位建議：控制總曝險。"},
+                    ]
+                }
+            }]
+        })
+
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+
+    out = ai_analyst.generate_macro_ai_brief({
+        "macro_tailwind_score": 45,
+        "macro_verdict": "震盪拉鋸",
+        "yield_curve": {"us_10y_pct": 4.25, "us_3m_pct": 4.24, "spread_bps": 1.0, "status": "Flat"},
+        "full_market_breadth": {"pct_above_200sma": 48.0, "advancing": 2500, "declining": 2700},
+        "sector_rotation": [{"label": "科技", "chg_1m_pct": -2.1}],
+        "news_summary": {"sentiment_label": "MIXED", "bullish_count": 2, "bearish_count": 2},
+        "news": [{"title": "Fed holds steady"}],
+    })
+
+    assert len(called_urls) == 2
+    assert out["ai_source"] == "GEMINI_LIVE:gemini-3.5-flash-lite"
+    assert out["gemini_available"] is True
+    assert "Internal reasoning" not in out["brief_markdown"]
+    assert "宏觀診斷" in out["brief_markdown"]
+
+
+

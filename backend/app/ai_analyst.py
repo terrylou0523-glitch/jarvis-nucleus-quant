@@ -6,7 +6,14 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+GEMINI_MODELS = (
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-4-hydrogen",
+    "gemini-3-flash-preview",
+    "gemini-2.5-flash",
+)
 
 
 def _extract_gemini_text(data: dict[str, Any]) -> str:
@@ -25,6 +32,38 @@ def _extract_gemini_text(data: dict[str, Any]) -> str:
     if parts and isinstance(parts[0], dict):
         return str(parts[0].get("text", "")).strip()
     return ""
+
+
+def _call_gemini(prompt: str, api_key: str) -> tuple[str, str] | None:
+    custom_model = os.environ.get("GEMINI_MODEL", "").strip()
+    candidates = (custom_model, *(m for m in GEMINI_MODELS if m != custom_model)) if custom_model else GEMINI_MODELS
+    body = json.dumps({
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.35, "maxOutputTokens": 2048},
+    }).encode("utf-8")
+
+    for model_id in candidates:
+        req = urllib.request.Request(
+            f"{GEMINI_API_BASE}/{model_id}:generateContent",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key,
+                "User-Agent": "JARVIS-Nucleus-Quant/3.0",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            text = _extract_gemini_text(data)
+            if text:
+                return text, model_id
+        except urllib.error.HTTPError as exc:
+            print(f"[ai_analyst] Gemini model {model_id} HTTP {exc.code}")
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError) as exc:
+            print(f"[ai_analyst] Gemini model {model_id} request error: {type(exc).__name__}")
+    return None
 
 
 def generate_stock_ai_memo(
@@ -56,29 +95,15 @@ def generate_stock_ai_memo(
             f"（買入區 {dossier['playbook']['entry_zone']}、停損 ${dossier['playbook']['stop_loss']}、"
             f"當前市況：{(risk_summary or {}).get('regime', {}).get('regime', 'UNKNOWN')}）。"
         )
-        body = json.dumps({
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 2048},
-        }).encode("utf-8")
-        req = urllib.request.Request(
-            f"{GEMINI_ENDPOINT}?key={api_key}",
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=18) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            text = _extract_gemini_text(data)
-            if text:
-                return {
-                    "ticker": ticker,
-                    "ai_source": "GEMINI_2_5_FLASH_LIVE",
-                    "gemini_available": True,
-                    "memo_markdown": text,
-                }
-        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError):
-            pass
+        res = _call_gemini(prompt, api_key)
+        if res is not None:
+            text, used_model = res
+            return {
+                "ticker": ticker,
+                "ai_source": f"GEMINI_LIVE:{used_model}",
+                "gemini_available": True,
+                "memo_markdown": text,
+            }
 
     # Deterministic institutional fallback grounded in exact computed numbers
     pb = dossier["playbook"]
@@ -97,7 +122,7 @@ def generate_stock_ai_memo(
     return {
         "ticker": ticker,
         "ai_source": "BUILT_IN_QUANT_RESEARCH",
-        "gemini_available": bool(api_key),
+        "gemini_available": False,
         "memo_markdown": memo,
     }
 
@@ -106,7 +131,7 @@ def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
     """
     Synthesize US market internals, 7,351-stock breadth, global macro indicators,
     and live news headlines into an actionable Cantonese/Traditional Chinese daily macro briefing.
-    Uses Gemini 2.5 Flash if GEMINI_API_KEY is present; otherwise builds a structured quantitative brief.
+    Uses Gemini Flash models if GEMINI_API_KEY is present; otherwise builds a structured quantitative brief.
     """
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     yc = macro_data.get("yield_curve") or {}
@@ -126,28 +151,14 @@ def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
             f"- 最新頭條：{' | '.join(top_news)}\n"
             f"請分三點輸出：1) 大市與流動性診斷 2) 全球新聞核心衝擊 3) 具體倉位與風控執行建議。"
         )
-        body = json.dumps({
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 2048},
-        }).encode("utf-8")
-        req = urllib.request.Request(
-            f"{GEMINI_ENDPOINT}?key={api_key}",
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=18) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            text = _extract_gemini_text(data)
-            if text:
-                return {
-                    "ai_source": "GEMINI_2_5_FLASH_LIVE",
-                    "gemini_available": True,
-                    "brief_markdown": text,
-                }
-        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError):
-            pass
+        res = _call_gemini(prompt, api_key)
+        if res is not None:
+            text, used_model = res
+            return {
+                "ai_source": f"GEMINI_LIVE:{used_model}",
+                "gemini_available": True,
+                "brief_markdown": text,
+            }
 
     brief = (
         f"【J.A.R.V.I.S. 全球宏觀與大市日報（順風指數 {macro_data.get('macro_tailwind_score')}/100）】\n\n"
@@ -160,7 +171,7 @@ def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
     )
     return {
         "ai_source": "BUILT_IN_MACRO_ENGINE",
-        "gemini_available": bool(api_key),
+        "gemini_available": False,
         "brief_markdown": brief,
     }
 

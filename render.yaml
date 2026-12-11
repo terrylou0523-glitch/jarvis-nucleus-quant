@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: jarvis-nucleus-quant
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: LIVE_DAILY_SCAN
+        value: "true"
+      - key: GEMINI_API_KEY
+        sync: false

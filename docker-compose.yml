@@ -1,0 +1,17 @@
+services:
+  jarvis-quant:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - LIVE_DAILY_SCAN=true
+      - QUANT_DB_PATH=/data/quant_dual_engine.db
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    volumes:
+      - quant_data:/data
+    restart: unless-stopped
+
+volumes:
+  quant_data:

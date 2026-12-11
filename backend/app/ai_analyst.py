@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.request
+from typing import Any
+
+GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+
+
+def generate_stock_ai_memo(
+    security: dict[str, Any],
+    valuation: dict[str, Any],
+    mm_signal: dict[str, Any] | None,
+    resonance: dict[str, Any],
+    dossier: dict[str, Any],
+    risk_summary: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """
+    Generate an institutional Cantonese/Traditional Chinese deep investment memo.
+    Uses Gemini API (`GEMINI_API_KEY`) when configured; otherwise synthesizes a rich
+    deterministic research brief grounded in the quantitative valuation & moat dossier.
+    """
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    ticker = security.get("ticker", "")
+    name = security.get("company_name", ticker)
+
+    if api_key:
+        prompt = (
+            f"你是一位資深美股對沖基金研究總監（J.A.R.V.I.S. 量化助手）。請用簡潔、專業、條理分明的繁體中文（港台金融術語），"
+            f"為美股 {ticker} ({name}, 行業: {security.get('gics_sector')}) 撰寫一份精煉的投資備忘錄（約 280 字），涵蓋：\n"
+            f"1. 核心商業模式與經濟護城河評價（評級：{dossier['moat']['label']}，ROIC 驗證：{dossier['moat']['quant_verification']}）\n"
+            f"2. 雙引擎量化診斷（象限：{resonance.get('quadrant')}，法證：{valuation.get('gate_status')}，"
+            f"P/IV：{valuation.get('price_to_iv_ratio')}x，IV_Base：${valuation.get('iv_base')}，"
+            f"RS：{(mm_signal or {}).get('rs_rank')}，VCP：{(mm_signal or {}).get('vcp_score_100')}）\n"
+            f"3. 建議持股時長（{dossier['playbook']['holding_horizon']}）與實戰風控執行要點"
+            f"（買入區 {dossier['playbook']['entry_zone']}、停損 ${dossier['playbook']['stop_loss']}、"
+            f"當前市況：{(risk_summary or {}).get('regime', {}).get('regime', 'UNKNOWN')}）。"
+        )
+        body = json.dumps({
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 650},
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            f"{GEMINI_ENDPOINT}?key={api_key}",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=18) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            text = (
+                data.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("text", "")
+                .strip()
+            )
+            if text:
+                return {
+                    "ticker": ticker,
+                    "ai_source": "GEMINI_2_5_FLASH_LIVE",
+                    "gemini_available": True,
+                    "memo_markdown": text,
+                }
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError):
+            pass
+
+    # Deterministic institutional fallback grounded in exact computed numbers
+    pb = dossier["playbook"]
+    moat = dossier["moat"]
+    regime_lbl = (risk_summary or {}).get("regime", {}).get("label_zh", "依實盤市況動態調整")
+    memo = (
+        f"【J.A.R.V.I.S. 深度研究簡報 — {ticker} · {name}】\n\n"
+        f"1) 商業模式與護城河：{dossier['business_overview']}\n"
+        f"護城河評級為「{moat['label']}」，核心來源包括：{'、'.join(moat['sources'])}。{moat['quant_verification']}\n\n"
+        f"2) 建議持股時長與完整策略：{pb['holding_horizon']}（{pb['strategy_type']}）。{pb['holding_horizon_detail']}\n"
+        f"建議配置權重：{pb['recommended_weight_band']}；核心買入區 {pb['entry_zone']}，硬性停損 ${pb['stop_loss']:.2f}（-{pb['stop_loss_pct']:.1f}%），"
+        f"2R 目標 ${pb['targets']['r2_target']:.2f} / 估值止盈 120% IV (${pb['targets']['valuation_trim_120']:.2f})。\n\n"
+        f"3) 宏觀與風控守則：目前大盤環境為「{regime_lbl}」。主要風險為：{'；'.join(dossier['risks'])}。"
+        f"嚴守失效規則：{pb['invalidation']}"
+    )
+    return {
+        "ticker": ticker,
+        "ai_source": "BUILT_IN_QUANT_RESEARCH",
+        "gemini_available": bool(api_key),
+        "memo_markdown": memo,
+    }
+
+
+def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
+    """
+    Synthesize US market internals, 7,351-stock breadth, global macro indicators,
+    and live news headlines into an actionable Cantonese/Traditional Chinese daily macro briefing.
+    Uses Gemini 2.5 Flash if GEMINI_API_KEY is present; otherwise builds a structured quantitative brief.
+    """
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    yc = macro_data.get("yield_curve") or {}
+    br = macro_data.get("full_market_breadth") or {}
+    ns = macro_data.get("news_summary") or {}
+    top_news = [n.get("title", "") for n in (macro_data.get("news") or [])[:5]]
+    top_secs = [f"{s['label']}({s['chg_1m_pct']:+.1f}%)" for s in (macro_data.get("sector_rotation") or [])[:3]]
+    bot_secs = [f"{s['label']}({s['chg_1m_pct']:+.1f}%)" for s in (macro_data.get("sector_rotation") or [])[-3:]]
+
+    if api_key:
+        prompt = (
+            f"你是 J.A.R.V.I.S. 全球宏觀策略總監。請用精煉繁體中文（約 260 字）總結以下最新實盤數據對美股大市及倉位風控的實戰影響：\n"
+            f"- 宏觀順風分數：{macro_data.get('macro_tailwind_score')}/100（{macro_data.get('macro_verdict')}）\n"
+            f"- 殖利率曲線：10Y={yc.get('us_10y_pct')}% / 3M={yc.get('us_3m_pct')}%（利差 {yc.get('spread_bps')} bps，{yc.get('status')}）\n"
+            f"- 全美 7,351 股市場寬度：站上200SMA {br.get('pct_above_200sma')}%、漲/跌 {br.get('advancing')}/{br.get('declining')}\n"
+            f"- 領漲板塊：{', '.join(top_secs)}；落後板塊：{', '.join(bot_secs)}\n"
+            f"- 最新頭條：{' | '.join(top_news)}\n"
+            f"請分三點輸出：1) 大市與流動性診斷 2) 全球新聞核心衝擊 3) 具體倉位與風控執行建議。"
+        )
+        body = json.dumps({
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 650},
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            f"{GEMINI_ENDPOINT}?key={api_key}",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=18) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            text = (
+                data.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [{}])[0]
+                .get("text", "")
+                .strip()
+            )
+            if text:
+                return {
+                    "ai_source": "GEMINI_2_5_FLASH_LIVE",
+                    "gemini_available": True,
+                    "brief_markdown": text,
+                }
+        except (urllib.error.URLError, TimeoutError, ValueError, KeyError, IndexError):
+            pass
+
+    brief = (
+        f"【J.A.R.V.I.S. 全球宏觀與大市日報（順風指數 {macro_data.get('macro_tailwind_score')}/100）】\n\n"
+        f"1) 大市與全美市場寬度：{macro_data.get('macro_verdict')}。"
+        f"全美掛牌股站上 200 日線比例約 {br.get('pct_above_200sma', '—')}%（上漲 {br.get('advancing', '—')} vs 下跌 {br.get('declining', '—')}），"
+        f"領強板塊為 {'、'.join(top_secs) or '防禦板塊'}，承壓板塊為 {'、'.join(bot_secs) or '高估值成長'}。\n\n"
+        f"2) 全球利率與新聞狀態：美國 10 年債息 {yc.get('us_10y_pct')}% vs 3 個月 {yc.get('us_3m_pct')}%（曲線 {yc.get('status')}）。"
+        f"即時新聞情緒呈「{ns.get('sentiment_label')}」（利好 {ns.get('bullish_count', 0)} 則 / 利空 {ns.get('bearish_count', 0)} 則）。\n\n"
+        f"3) 倉位與風控指引：{macro_data.get('macro_action')}"
+    )
+    return {
+        "ai_source": "BUILT_IN_MACRO_ENGINE",
+        "gemini_available": bool(api_key),
+        "brief_markdown": brief,
+    }
+

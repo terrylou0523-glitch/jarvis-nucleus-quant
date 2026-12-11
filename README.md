@@ -1,0 +1,41 @@
+# J.A.R.V.I.S. NUCLEUS Quant OS — Cloud Full-Stack + iPhone 16 Pro PWA
+
+雙引擎量化投資與風控系統（**實證價值投資 Engine A** × **Mark Minervini Stage 2 VCP 動能 Engine B**），內建 **100% 全美交易所實掃（7,350+ 美股）**、**全球宏觀經濟與即時財經新聞影響分析**、**個人持倉風控盾（SHIELD）**、**系統自動實盤回測倉**，以及預留 **Gemini 2.5 Flash AI 分析介面**。
+
+## 1. 一鍵雲端上線（三選一）
+
+### 方案 A：Render.com（推薦 · 免費 Blueprint 一鍵部署）
+1. 登入 [Render Dashboard](https://dashboard.render.com/) → 點擊 **New + → Blueprint**。
+2. 選擇此 GitHub Repository，Render 會自動讀取 [`render.yaml`](./render.yaml) 與 [`Dockerfile`](./Dockerfile)。
+3. 點擊 **Apply**，等待約 2–3 分鐘即可取得永久 HTTPS 網址（例如 `https://jarvis-nucleus-quant.onrender.com`）。
+4. （可選）日後想開啟 Gemini 2.5 Flash AI 深度個股簡報與宏觀日報，只需喺 Render → **Environment** 新增 `GEMINI_API_KEY` 即可生效。
+
+### 方案 B：Railway（零設定 Docker 部署）
+1. 登入 [Railway](https://railway.app/) → **New Project → Deploy from GitHub repo**。
+2. 選擇此 Repository，Railway 會自動讀取 [`railway.json`](./railway.json) 建置並啟動。
+3. 喺 **Settings → Networking → Generate Domain** 產生 HTTPS 網址；如欲啟用 Gemini AI，於 **Variables** 新增 `GEMINI_API_KEY`。
+
+### 方案 C：Fly.io（香港機房 `hkg` + 持久磁碟）
+```bash
+fly launch --copy-config --yes
+fly secrets set GEMINI_API_KEY="你的Key"   # 可選
+fly deploy
+```
+
+### 方案 D：自架 VPS / 本機 Docker
+```bash
+docker compose up -d --build
+# 服務監聽 http://localhost:8000
+```
+
+## 2. 安裝到 iPhone 16 Pro 主畫面（原生 App 體驗）
+1. 用 iPhone **Safari** 打開你嘅雲端 HTTPS 網址。
+2. 點擊底部 **分享（Share）按鈕** → 選擇 **「加入主畫面（Add to Home Screen）」**。
+3. 桌面會出現 **J·N (J.A.R.V.I.S.)** 圖示，打開即係全螢幕無網址列嘅 iPhone 16 Pro 科幻量化終端。
+
+## 3. 核心架構與環境變數
+| 環境變數 | 預設值 | 說明 |
+|---|---|---|
+| `LIVE_DAILY_SCAN` | `true` (Docker) | 啟用每日至少一次全美 7,350+ 隻掛牌股實掃與動態抓入深度池 |
+| `QUANT_DB_PATH` | `quant_dual_engine.db` | SQLite 資料庫路徑（雲端掛載持久磁碟建議設 `/data/quant_dual_engine.db`） |
+| `GEMINI_API_KEY` | *(選填)* | 填入後自動啟用 Gemini 2.5 Flash 個股簡報與全球宏觀日報；未填時自動使用內建量化分析引擎 |

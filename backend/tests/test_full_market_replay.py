@@ -100,3 +100,62 @@ def test_forward_only_fills_after_observation_and_marks_gaps():
     assert (
         result["cash_balance"] == result["equity_mtm"] and result["win_rate_pct"] == 0
     )
+
+
+def test_directory_keeps_all_venues_and_excludes_etfs_and_test_issues(monkeypatch):
+    import io
+    from app.listing_directory import listed_equities
+
+    def read(url, timeout):
+        header = (
+            "Symbol|Security Name|Test Issue|ETF"
+            if "nasdaqlisted" in url
+            else "ACT Symbol|Security Name|Test Issue|ETF|Exchange"
+        )
+        rows = (
+            ["NA|Nasdaq Co|N|N"]
+            if "nasdaqlisted" in url
+            else [
+                "BRK.B|Class B|N|N|N",
+                "PREF|Arca issuer|N|N|P",
+                "NEW|New exchange|N|N|F",
+                "TEST|Test|Y|N|A",
+                "FUND|ETF|N|Y|Z",
+            ]
+        )
+        return io.BytesIO(
+            ("\n".join([header, *rows, "File Creation Time: 20261211"])).encode()
+        )
+
+    monkeypatch.setattr("urllib.request.urlopen", read)
+    assert set(listed_equities()) == {"NA", "BRK-B", "PREF", "NEW"}
+
+
+def test_timeout_fallback_is_bound_to_ticker_session_and_trade_date(tmp_path):
+    from app.market_input_cache import MarketInputCache
+    from app.providers.base import ProviderFetchResult
+
+    now = datetime(2026, 12, 11, 17, tzinfo=timezone.utc)
+    cache = MarketInputCache(tmp_path, now)
+    result = ProviderFetchResult(
+        "KLAC", True, "yfinance", "ok", {}, [{"trade_date": "2026-12-10"}], [{}]
+    )
+    cache.save(result, now)
+    assert cache.load("KLAC", "2026-12-10")[1] == now.isoformat()
+    assert (
+        cache.load("AAPL", "2026-12-10") is None
+        and cache.load("KLAC", "2026-12-09") is None
+    )
+    assert (
+        MarketInputCache(tmp_path, now.replace(hour=22)).load("KLAC", "2026-12-10")
+        is None
+    )
+
+
+def test_research_quotes_must_match_source_and_document():
+    import json
+    from app.ai_analyst import _filing_memo
+    quote="Our intellectual property is important to our business."
+    memo={"analysis":"待核實","countercase":"競爭加劇","citations":[{"url":"a","quote":quote},{"url":"b","quote":quote},{"url":"a","quote":"An entirely unsupported quotation"}]}
+    body,verified=_filing_memo(json.dumps(memo),[{"url":"a","excerpt":quote}])
+    assert verified==[{"url":"a","quote":quote}] and "反方觀點" in body

@@ -300,6 +300,8 @@ def fetch_global_macro_overview(
         except Exception:
             pass
 
+    baseline_indices = not indices_out
+    baseline_macro = not macro_out
     if not indices_out:
         indices_out = [
             {"symbol": "SPY", "label": "標普 500", "group": "US Equity", "unit": "$", "price": 598.4, "chg_1d_pct": -0.4, "chg_1m_pct": 1.2, "sma50": 584.2, "sma200": 552.8, "above_50sma": True, "above_200sma": True, "dist_days_20d": 2},
@@ -393,7 +395,9 @@ def fetch_global_macro_overview(
 
     res = {
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "source": "YAHOO_FINANCE_AND_CNBC_LIVE" if live_network else "OFFLINE_BASELINE",
+        "source": ("PARTIAL_BASELINE" if baseline_indices or baseline_macro else "YAHOO_FINANCE_AND_CNBC_LIVE") if live_network else "OFFLINE_BASELINE",
+        "baseline_indices": baseline_indices,
+        "baseline_macro": baseline_macro,
         "macro_tailwind_score": score,
         "macro_verdict": macro_verdict,
         "macro_action": macro_action,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextvars import ContextVar
 from datetime import datetime, timezone
 import json
 import os
@@ -15,6 +16,36 @@ GEMINI_MODELS = (
     "gemini-3-flash-preview",
     "gemini-2.5-flash",
 )
+
+
+_usage = ContextVar("research_usage",default=None)
+
+
+def _filing_memo(text, evidence):
+    try:
+        cleaned = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+        data = json.loads(cleaned)
+        if not isinstance(data,dict) or not isinstance(data.get("analysis"),str):
+            raise ValueError("Missing analysis")
+        body=data["analysis"]
+        if isinstance(data.get("countercase"),str):
+            body+="\n反方觀點："+data["countercase"]
+        references={d["url"]:d.get("excerpt") or "" for d in evidence}
+        citations=data.get("citations",[])
+        verified=[]
+        for item in citations if isinstance(citations,list) else []:
+            if not isinstance(item,dict): continue
+            passage=item.get("quote")
+            url=item.get("url")
+            if isinstance(passage,str) and len(passage)>=20 and isinstance(url,str) and passage in references.get(url,""):
+                verified.append({"quote":passage,"url":url})
+        if verified:
+            body+="\n已對原文的引文："+ " ".join(c["quote"] for c in verified)
+        else:
+            body+="\n申報引文待核實。"
+        return body,verified
+    except (TypeError,ValueError):
+        return text+"\n申報引文待核實。",[]
 
 
 def _extract_gemini_text(data: dict[str, Any]) -> str:
@@ -59,6 +90,7 @@ def _call_gemini(prompt: str, api_key: str) -> tuple[str, str] | None:
                 data = json.loads(resp.read().decode("utf-8"))
             text = _extract_gemini_text(data)
             if text:
+                _usage.set({k:v for k,v in (data.get("usageMetadata") or {}).items() if k in ("promptTokenCount","candidatesTokenCount","totalTokenCount")})
                 return text, model_id
         except urllib.error.HTTPError as exc:
             print(f"[ai_analyst] Gemini model {model_id} HTTP {exc.code}")
@@ -119,6 +151,7 @@ def generate_stock_ai_memo(
     Uses Gemini API (`GEMINI_API_KEY`) when configured; otherwise synthesizes a rich
     deterministic research brief grounded in the quantitative valuation & moat dossier.
     """
+    _usage.set(None)
     provider, api_key, model = _research_model("STOCK")
     ticker = security.get("ticker", "")
     name = security.get("company_name", ticker)
@@ -136,14 +169,21 @@ def generate_stock_ai_memo(
             f"（買入區 {dossier['playbook']['entry_zone']}、停損 ${dossier['playbook']['stop_loss']}、"
             f"當前市況：{(risk_summary or {}).get('regime', {}).get('regime', 'UNKNOWN')}）。"
         )
+        evidence=dossier.get("filing_evidence") or []
+        if evidence:
+            prompt += (' 請輸出 JSON 物件。analysis 同 countercase 用繁體中文，citations 為物件陣列。'
+                       '每個物件以 url 指向所提供申報，quote 照錄該 excerpt 內完整英文片段，無引文請回空陣列。')
         res = _research_call(prompt, provider, api_key, model)
         if res is not None:
             text, used_model = res
+            text,citations = _filing_memo(text,evidence) if evidence else (text,[])
             return {
+                "verified_quotes": citations,
                 "ticker": ticker,
                 "ai_source": f"{provider.upper()}_LIVE:{used_model}",
                 "generated_at": datetime.now(timezone.utc).isoformat(),
                 "status": "LIVE_RESPONSE",
+                "usage": _usage.get(),
                 "gemini_available": provider == "gemini",
                 "memo_markdown": text,
             }
@@ -178,6 +218,7 @@ def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
     and live news headlines into an actionable Cantonese/Traditional Chinese daily macro briefing.
     Uses Gemini Flash models if GEMINI_API_KEY is present; otherwise builds a structured quantitative brief.
     """
+    _usage.set(None)
     provider, api_key, model = _research_model("MACRO")
     yc = macro_data.get("yield_curve") or {}
     br = macro_data.get("full_market_breadth") or {}
@@ -203,6 +244,7 @@ def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
                 "ai_source": f"{provider.upper()}_LIVE:{used_model}",
                 "generated_at": datetime.now(timezone.utc).isoformat(),
                 "status": "LIVE_RESPONSE",
+                "usage": _usage.get(),
                 "gemini_available": provider == "gemini",
                 "brief_markdown": text,
             }

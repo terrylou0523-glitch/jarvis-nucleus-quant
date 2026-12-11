@@ -1027,7 +1027,7 @@
             <section class="hud-card p-3 space-y-2.5">
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <div class="flex items-center gap-1.5">
-                  ${badge('全市場逐股初篩', 'primary')}
+                  ${badge('上市名冊逐股初篩', 'primary')}
                   <span class="text-xs font-mono font-bold text-[#e6f4ff] tabular-nums">${evalCount.toLocaleString()}/${totalExch.toLocaleString()}</span>
                 </div>
                 <span class="text-xs font-mono text-[#84a9c9] tabular-nums">${pages}頁 · ${durSec}s</span>
@@ -1063,8 +1063,8 @@
                 <div id="audit-drawer" class="space-y-2.5 pt-2 border-t border-[#00e5ff]/20 text-xs">
                   <div class="hud-sub p-2.5 space-y-1.5 font-mono">
                     <div class="text-[#00f5a0] font-semibold">雙階段漏斗驗證（絕非抽樣）</div>
-                    <div class="text-[#c5ddf2]">Pass 1：分頁實掃全美 5 大交易所 (${esc((audit.exchanges_covered || ['NMS','NYQ','NGM','NCM','ASE']).join('/'))}) 共 <strong class="text-[#00f5a0]">${evalCount.toLocaleString()}</strong> 隻 (${covPct}% · ${pages} 頁 · ${durSec}s)</div>
-                    <div class="text-[#84a9c9]">起訖代號：${esc((audit.first_5_symbols || []).slice(0,3).join(', '))} … ${esc((audit.last_5_symbols || []).slice(-3).join(', '))}</div>
+                    <div class="text-[#c5ddf2]">Pass 1：上市名冊及行情分頁核對 (${esc((audit.exchanges_covered || ['NMS','NYQ','NGM','NCM','ASE']).join('/'))}) 共 <strong class="text-[#00f5a0]">${evalCount.toLocaleString()}</strong> 隻 (${covPct}% · ${pages} 頁 · ${durSec}s)</div>
+                    <div class="text-[#84a9c9]">行情分頁起訖代號：${esc((audit.first_5_symbols || []).slice(0,3).join(', '))} … ${esc((audit.last_5_symbols || []).slice(-3).join(', '))}</div>
                     <div class="text-[#c5ddf2]">Pass 1 篩出：Stage 2 動能 <strong class="text-[#00e5ff]">${p1.stage2_pre_pass ?? 0}</strong> 隻 · 價值低估 <strong class="text-[#ffb020]">${p1.value_pre_pass ?? 0}</strong> 隻 · 雙引擎交集 <strong class="text-[#00f5a0]">${p1.dual_pre_pass ?? 0}</strong> 隻</div>
                     <div class="text-[#c5ddf2]">Pass 2：自動抓入動態新發現股 + 核心龍頭，完成 2 年 K 線 + PIT 財報排雷 + VCP 深度評分（現有 <strong class="text-[#e6f4ff]">${f.scanned}</strong> 隻）</div>
                     <div class="text-[#84a9c9]">全美市場寬度：上漲 <strong class="text-[#00f5a0]">${Number(breadth.advancing || 0).toLocaleString()}</strong> vs 下跌 <strong class="text-[#ff3b5c]">${Number(breadth.declining || 0).toLocaleString()}</strong> · 站上 200SMA <strong class="text-[#ffb020]">${Number(breadth.pct_above_200sma || 0).toFixed(1)}%</strong></div>
@@ -1143,18 +1143,8 @@
                     <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">排雷</div><strong class="text-[#ffb020]">${f.forensic}</strong></div>
                     <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">共振</div><strong class="text-[#00f5a0]">${f.prime}</strong></div>
                   </div>
-                  <div class="grid grid-cols-2 gap-2">
-                    <select id="scan-freq" class="px-2 py-1.5 rounded-lg text-xs">
-                      <option value="DAILY_CLOSE" ${sc.freqMode === 'DAILY_CLOSE' ? 'selected' : ''}>每日 1 次（收盤強制）</option>
-                      <option value="TWICE_DAILY" ${sc.freqMode === 'TWICE_DAILY' ? 'selected' : ''}>每日 2 次（盤前後）</option>
-                      <option value="EVERY_6H" ${sc.freqMode === 'EVERY_6H' ? 'selected' : ''}>每 6 小時巡檢</option>
-                    </select>
-                    <label class="inline-flex items-center justify-end gap-1.5 cursor-pointer">
-                      <input id="chk-auto-daily" type="checkbox" ${sc.enabled ? 'checked' : ''} />
-                      <span>自動排程啟動</span>
-                    </label>
-                  </div>
-                  <div class="text-[#84a9c9]">本機今日篩選：<strong class="text-[#00f5a0]">${sc.scansToday} 次</strong> · 上次：${esc(sc.history[0]?.time || '—')} (${esc(sc.history[0]?.trigger || 'AUTO')})</div>
+                  <p>GitHub 正式站逢星期一至五 22:00 UTC 執行全市場掃描（香港時間翌日 06:00）。</p>
+                  <div class="text-[#84a9c9]">伺服器快照所記錄的當日執行次數：<strong class="text-[#00f5a0]">${sc.scansToday} 次</strong> · 上次：${esc(sc.history[0]?.time || '—')} (${esc(sc.history[0]?.trigger || 'AUTO')})</div>
                 </div>
               ` : ''}
             </section>
@@ -1436,17 +1426,6 @@
           document.getElementById('btn-toggle-sched')?.addEventListener('click', () => {
             STATE.coreSchedOpen = !STATE.coreSchedOpen;
             renderCore();
-          });
-          document.getElementById('scan-freq')?.addEventListener('change', (e) => {
-            STATE.scheduler.freqMode = e.target.value;
-            STATE.scheduler.nextScanMs = computeNextMs(STATE.scheduler.freqMode);
-            saveScheduler();
-            updateCountdown();
-          });
-          document.getElementById('chk-auto-daily')?.addEventListener('change', (e) => {
-            STATE.scheduler.enabled = e.target.checked;
-            saveScheduler();
-            updateCountdown();
           });
         } else {
           if (animId) { cancelAnimationFrame(animId); animId = null; }
@@ -2597,6 +2576,7 @@
           subHtml = `
             <section class="hud-card p-3 space-y-2.5 text-xs font-mono">
               <a class="text-[#00e5ff]" href="./research/prior-momentum-ledger.csv" download>下載舊版動能逐筆對帳（2026-09-10 至 12-10）</a>
+              ${sp.version ? `<a class="block text-[#00e5ff]" href="./history/strategy-review.json">前瞻研究門檻及基準比較</a>` : ''}
               <div class="font-bold text-[#00e5ff]">策略對照 · ${sp.version ? `前瞻紙上組合 · ${sp.sessions} 個觀察日 · 每邊 10 基點滑價` : '歷史示範'}</div>
               <div class="overflow-x-auto hud-sub">
                 <table class="w-full text-left border-collapse tabular-nums">

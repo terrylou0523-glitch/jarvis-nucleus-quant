@@ -15,6 +15,7 @@ concurrency:
 
 permissions:
   contents: write
+  pages: write
 
 jobs:
   scan-and-publish:
@@ -43,8 +44,21 @@ jobs:
       - name: Install dependencies
         run: pip install -r backend/requirements.txt
 
-      - name: Run 100% Full-US-Market Scan & Build J.A.R.V.I.S. PWA
+      - name: Identify exchange-local cache date
+        id: session
+        run: echo "date=$(TZ=America/New_York date +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore same-day verified market inputs
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/verified-inputs
+          key: market-inputs-v1-${{ steps.session.outputs.date }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            market-inputs-v1-${{ steps.session.outputs.date }}-
+
+      - name: Scan US listings and build J.A.R.V.I.S. PWA
         env:
+          SCAN_INPUT_CACHE: ${{ runner.temp }}/verified-inputs
           SCAN_PENDING_PATH: dist_pages/history/pending.json
           QUANT_DB_PATH: ${{ runner.temp }}/verified-market.sqlite
           STOCK_AI_PROVIDER: ${{ vars.STOCK_AI_PROVIDER || 'gemini' }}
@@ -64,4 +78,22 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./dist_pages
-          commit_message: 'chore: daily 100% US full-market scan & macro/news refresh'
+          commit_message: 'Publish dated US market scan and research'
+
+      - name: Verify Pages deployment for this snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/${GITHUB_REPOSITORY}/pages/builds"
+          snapshot=$(git ls-remote origin refs/heads/gh-pages | cut -f1)
+          if [[ $(gh api "$endpoint/latest" --jq .commit) != "$snapshot" ]]; then
+            gh api --method POST "$endpoint" >/dev/null
+          fi
+          for attempt in {1..30}; do
+            read -r commit status <<< "$(gh api "$endpoint/latest" --jq '[.commit,.status] | @tsv')"
+            if [[ $commit == "$snapshot" && $status == built ]]; then exit 0; fi
+            if [[ $commit == "$snapshot" && $status == errored ]]; then exit 1; fi
+            sleep 10
+          done
+          exit 1

@@ -51,8 +51,8 @@ def ranked_candidates(rows, mode):
     return list({r["ticker"]: r for r in picks}.values())[:6]
 
 
-def replay(observations, mode, cost_bps=10):
-    cash = peak = equity = 100000.0
+def replay(observations, mode, cost_bps=10, capital=100000.0):
+    cash = peak = equity = capital
     holdings, ledger, closed, curve, rejected = {}, [], [], [], []
     pending = None
     slip = cost_bps / 10000
@@ -218,13 +218,13 @@ def replay(observations, mode, cost_bps=10):
         start_date=curve[0][0],
         as_of_date=curve[-1][0],
         sessions=len(curve),
-        initial_capital=100000,
+        initial_capital=capital,
         cash_balance=round(cash, 2),
         equity_mtm=round(equity, 2),
         invested_value=round(equity - cash, 2),
-        total_return_pct=round((equity / 100000 - 1) * 100, 3),
+        total_return_pct=round((equity / capital - 1) * 100, 3),
         realized_pnl_usd=round(sum(closed), 2),
-        unrealized_pnl_usd=round(equity - 100000 - sum(closed), 2),
+        unrealized_pnl_usd=round(equity - capital - sum(closed), 2),
         max_drawdown_pct=round(max_dd, 3),
         win_rate_pct=round(100 * sum(x > 0 for x in closed) / len(closed), 1)
         if closed

@@ -15,14 +15,16 @@ def listed_equities():
             raise ValueError(f"Incomplete listing directory: {file}")
         added = 0
         for row in csv.DictReader(io.StringIO(content), delimiter="|"):
-            # Nasdaq, NYSE and NYSE American. Exclude ETFs and test instruments.
+            # Preserve every venue in the listing feeds.
             if row.get("Test Issue") != "N" or row.get("ETF") != "N":
-                continue
-            if file == "otherlisted" and row["Exchange"] not in {"A", "N"}:
                 continue
             native = row.get("Symbol") or row["ACT Symbol"]
             symbol = native.replace(".", "-").replace("$", "-P").upper()
-            universe[symbol] = {"listing_symbol": native, "name": row["Security Name"]}
+            universe[symbol] = {
+                "listing_symbol": native,
+                "name": row["Security Name"],
+                "venue": row.get("Exchange") or "NASDAQ",
+            }
             added += 1
         if not added:
             raise ValueError(f"Empty listing directory: {file}")

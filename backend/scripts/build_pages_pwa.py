@@ -94,13 +94,13 @@ def _patch_missing_quotes(macro_overview: dict) -> dict:
     return macro_overview
 
 
-def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: int = 24) -> None:
+def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: int = 24, scan_result: dict | None = None) -> None:
     if live_network:
         init_db()
     else:
         bootstrap_database()
     with get_connection() as conn:
-        scan_res = run_full_market_scan(
+        scan_res = scan_result or run_full_market_scan(
             conn,
             trigger_type="DAILY_AUTO_PAGES",
             scope="US_FULL_MARKET",
@@ -168,7 +168,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
 
     # Sync live regime across scanner_status and risk_dashboard if available
     idx_map = {x["symbol"]: x for x in macro_overview.get("indices", [])}
-    if "SPY" in idx_map and "^VIX" in idx_map:
+    if "SPY" in idx_map and "^VIX" in idx_map and not macro_overview.get("baseline_indices"):
         spy = idx_map["SPY"]
         vix = idx_map["^VIX"]
         b200 = float(macro_overview.get("full_market_breadth", {}).get("pct_above_200sma", 50.0))
@@ -362,7 +362,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         if live_network and tk in {"AAPL", "NVDA", "KLAC"}:
             evidence = filing_evidence(tk,as_of)
             res_full["filing_evidence"] = evidence
-            sig = hashlib.sha256(json.dumps([os.getenv("STOCK_AI_PROVIDER","gemini"),os.getenv("GEMINI_MODEL"),v,m,res_full],sort_keys=True,default=str).encode()).hexdigest()
+            sig = hashlib.sha256(json.dumps(["cited-v1",os.getenv("STOCK_AI_PROVIDER","gemini"),os.getenv("GEMINI_MODEL"),v,m,res_full],sort_keys=True,default=str).encode()).hexdigest()
             cache_file = out_dir/"history"/"research"/(tk+".json")
             cached = json.loads(cache_file.read_text()) if cache_file.exists() else {}
             if cached.get("signature")==sig and cached["memo"].get("status")=="LIVE_RESPONSE":
@@ -372,7 +372,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 cache_file.parent.mkdir(parents=True,exist_ok=True)
                 cache_file.write_text(json.dumps(dict(signature=sig,memo=memo),ensure_ascii=False))
             stocks_payload[tk]["res"].update(memo=memo["memo_markdown"],memo_source=memo["ai_source"],
-                    memo_at=memo.get("generated_at"),memo_status=memo.get("status"),filings=evidence)
+                    memo_at=memo.get("generated_at"),memo_status=memo.get("status"),usage=memo.get("usage"),verified_quotes=memo.get("verified_quotes",[]),filings=evidence)
 
     if not stocks_payload:
         raise RuntimeError("No eligible stocks to publish")

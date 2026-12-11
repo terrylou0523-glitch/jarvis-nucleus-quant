@@ -16,7 +16,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Quant Dual-Engine J.A.R.V.I.S. Daily Market Scanner CLI")
     parser.add_argument("--force", action="store_true", help="Force scan even if today's quota is already met")
     parser.add_argument("--offline", action="store_true", help="Run scoring scan over SQLite cache without live network calls")
-    parser.add_argument("--batch-limit", type=int, default=65, help="Max US market leaders to batch refresh")
+    parser.add_argument("--batch-limit", type=int, default=65, help="Deep scan progress reporting interval")
     args = parser.parse_args()
 
     init_db()

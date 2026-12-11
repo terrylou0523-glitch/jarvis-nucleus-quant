@@ -7,6 +7,8 @@ from pathlib import Path
 import sqlite3
 import time
 import urllib.request
+from collections import Counter
+from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -15,6 +17,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from app.market_input_cache import MarketInputCache
 from app.listing_directory import listed_equities
 from app.providers.yfinance_provider import YFinanceProvider
 from app.resonance_engine import classify_resonance, run_scoring_pipeline
@@ -315,7 +318,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
     t0 = time.time()
     query = yf.EquityQuery("and", [
         yf.EquityQuery("eq", ["region", "us"]),
-        yf.EquityQuery("is-in", ["exchange", "NMS", "NYQ", "NGM", "NCM", "ASE"]),
+        yf.EquityQuery("is-in", ["exchange", "NMS", "NYQ", "NGM", "NCM", "ASE", "PCX", "BTS"]),
     ])
 
     roster = listed_equities()
@@ -358,7 +361,14 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
                 logging.warning("Directory quote lookup failed: %s", type(exc).__name__)
     all_quotes = list(quotes.values())
     elapsed = round(time.time() - t0, 2)
-    valid = [x for x in all_quotes if (x.get("regularMarketPrice") or 0) > 0 and x.get("symbol")]
+    exchange_tz = ZoneInfo("America/New_York")
+    quote_days = {q["symbol"]: datetime.fromtimestamp(q["regularMarketTime"],exchange_tz).date().isoformat()
+                  for q in all_quotes if isinstance(q.get("regularMarketTime"),(float,int)) and q.get("symbol")}
+    observed_days = Counter(quote_days.values())
+    if not observed_days:
+        raise RuntimeError("Market data provider returned no dated quotes")
+    reference_day = observed_days.most_common(1)[0][0]
+    valid = [q for q in all_quotes if (q.get("regularMarketPrice") or 0)>0 and quote_days.get(q.get("symbol"),"")>=reference_day]
     adv = sum(1 for x in valid if (x.get("regularMarketChangePercent") or 0) > 0)
     dec = sum(1 for x in valid if (x.get("regularMarketChangePercent") or 0) < 0)
     has50 = sum(1 for x in valid if (x.get("fiftyDayAverage") or 0) > 0)
@@ -421,6 +431,8 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
             status = "QUALIFIED"
         elif not q.get("regularMarketPrice") or q.get("regularMarketPrice") <= 0:
             status = "MISSING_QUOTE"
+        elif quote_days.get(ticker,"") < reference_day:
+            status = "STALE_QUOTE"
         elif q.get("marketCap") is None or q.get("averageDailyVolume3Month") is None:
             status = "MISSING_LIQUIDITY_DATA"
         elif ticker not in liquid_symbols:
@@ -431,6 +443,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
         else:
             status = "NO_SIGNAL"
         decisions[ticker] = {"status": status, "in_directory": ticker in roster,
+                             "listing": roster.get(ticker),
                              "price": q.get("regularMarketPrice"), "quote_time": q.get("regularMarketTime"),
                              "market_cap": q.get("marketCap"), "volume_3m": q.get("averageDailyVolume3Month"),
                              "sma50": q.get("fiftyDayAverage"), "sma200": q.get("twoHundredDayAverage"),
@@ -444,11 +457,12 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
         "pages_fetched": pages,
         "duration_sec": elapsed,
         "directory_count": len(roster),
+        "quote_reference_session": reference_day,
         "provider_reported": total_reported,
         "total_exchange_equities": len(decisions),
         "tickers_actually_evaluated": len(valid),
         "coverage_pct": round(100 * len(valid) / max(1, len(decisions)), 2),
-        "exchanges_covered": ["NMS", "NYQ", "NGM", "NCM", "ASE"],
+        "exchanges_covered": sorted({r.get("venue","UNKNOWN") for r in roster.values()}),
         "breadth": {
             "advancing": adv,
             "declining": dec,
@@ -493,33 +507,63 @@ def _ingest_live_market_batch(
         discovered.sort(key=lambda ticker: ticker not in pending)
     tickers = list(dict.fromkeys(core + discovered))
     provider = YFinanceProvider()
+    observed_at = _now_utc()
+    cache = MarketInputCache(os.environ.get("SCAN_INPUT_CACHE"),observed_at)
+    reused = {}
     dates = {}
     count = 0
     failures = {}
     def fetch(ticker):
-        res = provider.fetch_ticker(ticker)
-        if not res.success and "rate limit" not in str(res.message).lower():
+        result = provider.fetch_ticker(ticker)
+        if not result.success and "rate limit" not in result.message.lower():
             time.sleep(1)
-            res = provider.fetch_ticker(ticker)
-        return res
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for idx, res in enumerate(pool.map(fetch, tickers), 1):
-            if idx % max(1, batch_limit) == 0:
-                logging.info("Deep scan %d/%d", idx, len(tickers))
-            if not res.success or not res.financials_pit or not res.daily_bars:
-                if "rate limit" in str(res.message).lower():
-                    failures[res.ticker] = "RATE_LIMITED_RETRY"
-                else:
-                    failures[res.ticker] = "MISSING_FINANCIALS" if res.success else "PROVIDER_FAILED"
-                continue
-            _upsert_provider_result(conn, res)
-            dates[res.ticker] = res.daily_bars[-1]["trade_date"]
-            count += len(res.daily_bars)
+            result = provider.fetch_ticker(ticker)
+        return result
+
+    def collect(symbols,workers):
+        nonlocal count
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for idx, res in enumerate(pool.map(fetch,symbols),1):
+                if idx % max(1,batch_limit)==0:
+                    logging.info("Deep scan %d/%d",idx,len(symbols))
+                if not res.success or not res.financials_pit or not res.daily_bars:
+                    if "rate limit" in str(res.message).lower():
+                        failures[res.ticker] = "RATE_LIMITED_RETRY"
+                    else:
+                        failures[res.ticker] = "MISSING_FINANCIALS" if res.success else "PROVIDER_FAILED"
+                    continue
+                _upsert_provider_result(conn,res)
+                cache.save(res,_now_utc())
+                dates[res.ticker] = res.daily_bars[-1]["trade_date"]
+                failures.pop(res.ticker,None)
+                count += len(res.daily_bars)
+
+    collect(tickers,8)
+    limited=[t for t,reason in failures.items() if reason=="RATE_LIMITED_RETRY"]
+    if limited:
+        # Probe once after cooldown. Persist the outstanding queue if quota is still exhausted.
+        time.sleep(60)
+        collect(limited[:1],1)
+        if limited[0] in dates:
+            collect(limited[1:],2)
+    expected_day = Counter(dates.values()).most_common(1)
+    if expected_day:
+        for ticker,reason in list(failures.items()):
+            if reason!="RATE_LIMITED_RETRY": continue
+            cached = cache.load(ticker,expected_day[0][0])
+            if cached is None: continue
+            result, captured_at = cached
+            _upsert_provider_result(conn,result)
+            dates[ticker] = result.daily_bars[-1]["trade_date"]
+            reused[ticker] = captured_at
+            failures.pop(ticker)
+            count += len(result.daily_bars)
     return {
+        "cached_inputs": reused,
         "batch_tickers_attempted": len(tickers),
         "tickers_with_bars": len(dates),
         "bars_ingested": count,
-        "pit_fetched_live": len(dates),
+        "pit_fetched_live": len(dates)-len(reused),
         "pit_baseline_proxy": 0,
         "quote_dates": dates,
         "failures": failures,
@@ -573,6 +617,8 @@ def run_full_market_scan(
             if ticker in ingest_stats["quote_dates"]:
                 record["deep_status"] = "INGESTED"
                 record["close_date"] = ingest_stats["quote_dates"][ticker]
+                if ticker in ingest_stats["cached_inputs"]:
+                    record["input_observed_at"] = ingest_stats["cached_inputs"][ticker]
             elif ticker in ingest_stats["failures"]:
                 record["deep_status"] = ingest_stats["failures"][ticker]
         full_audit["deep_attempted"] = ingest_stats["batch_tickers_attempted"]

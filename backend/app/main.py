@@ -4,6 +4,12 @@ import asyncio
 import json
 import math
 import os
+import logging
+import gzip
+import shutil
+import tempfile
+import threading
+from copy import deepcopy
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -15,9 +21,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from app.forward_research import replay
 from app.ai_analyst import generate_macro_ai_brief, generate_stock_ai_memo
 from app.backtester import WalkForwardBacktester, compute_expectancy_matrices, run_markov_monte_carlo
-from app.db import get_connection, init_db, query_pit_financials
+from app.db import get_db_path, get_connection, init_db, query_pit_financials
 from app.macro_news import fetch_global_macro_overview
 from app.market_scanner import ensure_daily_scan_executed, get_scanner_status, run_full_market_scan
 from app.mm_core import (
@@ -47,8 +54,41 @@ from app.value_core import (
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
+_scan_lock = threading.Lock()
+
+
+def _published_dir() -> Path:
+    return Path(get_db_path()).with_suffix(".pages")
+
+
+def _recent_observations(limit):
+    paths=sorted((_published_dir()/"history"/"observations").glob("*.json.gz"))
+    observations=[]
+    for path in paths[-limit:]:
+        with gzip.open(path,"rt") as stream:
+            observations.append(json.load(stream))
+    return observations
+
+
+def _publish_backend_scan(scan):
+    from scripts.build_pages_pwa import build_pages_bundle
+    out = _published_dir()
+    out.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        stage = Path(tmp)
+        if (out/"history").exists():
+            shutil.copytree(out/"history",stage/"history")
+        build_pages_bundle(stage,live_network=True,scan_result=deepcopy(scan))
+        # Replace the entry point only after its data and archived sources are in place.
+        assets = sorted((p for p in stage.rglob("*") if p.is_file()),key=lambda p:p.name=="index.html")
+        for asset in assets:
+            target=out/asset.relative_to(stage)
+            target.parent.mkdir(parents=True,exist_ok=True)
+            asset.replace(target)
+
+
 def _live_daily_scan_enabled() -> bool:
-    return os.environ.get("LIVE_DAILY_SCAN", "false").strip().lower() in ("1", "true", "yes")
+    return os.environ.get("LIVE_DAILY_SCAN", "false" if os.environ.get("PYTEST_CURRENT_TEST") else "true").strip().lower() in ("1", "true", "yes")
 
 
 def bootstrap_database() -> None:
@@ -66,13 +106,16 @@ async def _daily_scan_loop() -> None:
             live = _live_daily_scan_enabled()
             await asyncio.to_thread(_run_daily_scan_sync, live)
         except Exception:
-            pass
+            logging.exception("Daily market scan failed")
         await asyncio.sleep(300)
 
 
 def _run_daily_scan_sync(live: bool) -> None:
-    with get_connection() as conn:
-        ensure_daily_scan_executed(conn, live_network=live)
+    with _scan_lock:
+        with get_connection() as conn:
+            result = ensure_daily_scan_executed(conn, live_network=live)
+        if live and result.get("scan"):
+            _publish_backend_scan(result["scan"])
 
 
 @asynccontextmanager
@@ -995,6 +1038,16 @@ def save_provider_settings(req: ProviderSettingsRequest) -> dict[str, Any]:
 
 @app.post("/api/backtest/run")
 def run_backtest_endpoint(req: BacktestRequest) -> dict[str, Any]:
+    observations = _recent_observations(req.lookback_days)
+    if observations:
+        aliases={"RESONANCE":"RESONANCE","MM_PROGRESSIVE":"MM_VCP","MM_FIXED_1PCT":"MM_FIXED_1PCT","VALUE_COMPOSITE":"VALUE"}
+        strategies={}
+        for key,mode in aliases.items():
+            paper=replay(observations,mode,cost_bps=req.slippage_bps)
+            strategies[key]={**paper,"equity_curve":[{"date":d,"equity":v} for d,v in paper["curve_pts"]],
+                             "delisted_tickers_included":[],"trade_count":paper["closed_count"]}
+        return {"strategies":strategies,"expectancy_matrices":compute_expectancy_matrices(),
+                "markov_monte_carlo":run_markov_monte_carlo(n_paths=req.n_monte_carlo,n_trades=120,seed=42)}
     with get_connection() as conn:
         bt = WalkForwardBacktester(conn)
         strategies = {
@@ -1047,14 +1100,13 @@ def api_scanner_status(live_regime: bool = False) -> dict[str, Any]:
 
 @app.post("/api/scanner/run")
 def api_scanner_run(req: ScanRunRequest) -> dict[str, Any]:
-    with get_connection() as conn:
-        return run_full_market_scan(
-            conn,
-            trigger_type="MANUAL_SWEEP",
-            scope=req.scope,
-            batch_limit=req.batch_limit,
-            live_network=req.live_network,
-        )
+    with _scan_lock:
+        with get_connection() as conn:
+            scan = run_full_market_scan(conn, trigger_type="MANUAL_SWEEP", scope=req.scope,
+                                        batch_limit=req.batch_limit, live_network=req.live_network)
+        if req.live_network:
+            _publish_backend_scan(scan)
+        return scan
 
 
 @app.post("/api/scanner/schedule")
@@ -1174,12 +1226,18 @@ def delete_portfolio_position(position_id: int) -> dict[str, Any]:
 
 @app.get("/api/system-portfolio")
 def api_get_system_portfolio() -> dict[str, Any]:
+    observations=_recent_observations(65)
+    if observations:
+        return replay(observations,"RESONANCE")
     with get_connection() as conn:
         return get_system_portfolio(conn)
 
 
 @app.post("/api/system-portfolio/rebalance")
 def api_rebalance_system_portfolio(req: SystemRebalanceRequest) -> dict[str, Any]:
+    observations=_recent_observations(req.lookback_days)
+    if observations:
+        return replay(observations,req.strategy_mode,capital=req.initial_capital)
     with get_connection() as conn:
         return run_system_portfolio_simulation(
             conn,
@@ -1240,10 +1298,34 @@ def api_ai_macro_brief(
 
 @app.get("/", include_in_schema=False)
 def serve_pwa_index():
-    idx = STATIC_DIR / "index.html"
+    idx = _published_dir() / "index.html"
+    if not idx.exists():
+        idx = STATIC_DIR / "index.html"
     if not idx.exists():
         raise HTTPException(status_code=404, detail="PWA index not built")
     return FileResponse(idx, media_type="text/html; charset=utf-8")
+
+
+@app.get("/scan-index.json", include_in_schema=False)
+def serve_scan_index():
+    path = _published_dir()/"scan-index.json"
+    if not path.is_file():
+        raise HTTPException(status_code=404,detail="No live market observation published")
+    return FileResponse(path,media_type="application/json")
+
+
+@app.get("/history/{asset:path}", include_in_schema=False)
+def serve_market_history(asset: str):
+    root=(_published_dir()/"history").resolve()
+    path=(root/asset).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise HTTPException(status_code=404,detail="No archived observation")
+    return FileResponse(path)
+
+
+@app.get("/research/prior-momentum-ledger.csv",include_in_schema=False)
+def serve_legacy_reconciliation():
+    return FileResponse(STATIC_DIR/"research"/"prior-momentum-ledger.csv",media_type="text/csv")
 
 
 @app.get("/manifest.json", include_in_schema=False)

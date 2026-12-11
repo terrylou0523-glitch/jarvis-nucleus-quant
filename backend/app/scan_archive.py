@@ -5,6 +5,7 @@ import json
 from collections import Counter
 from datetime import datetime
 from app.public_sources import exchange_close
+from app.strategy_review import paired_review
 
 from app.forward_research import ET, MODES, ranked_candidates, replay
 
@@ -92,7 +93,8 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         spy_close=exchange_close("SPY", day),
         deep_scored=audit["deep_scored"],
         deep_attempted=audit["deep_attempted"],
-        allow_entries=bool(scan.get("regime", {}).get("new_entries_allowed", False)),
+        allow_entries=bool(scan.get("regime", {}).get("new_entries_allowed", False))
+        and scan.get("regime", {}).get("source") == "YAHOO_FINANCE_LIVE",
     )
     daily = out / "history" / "observations"
     if not (daily / (day + ".json.gz")).exists():
@@ -132,6 +134,14 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
             for p in port["open_positions"]
             if p["mark_date"] != port["as_of_date"]
         ]
+    review = {
+        mode: paired_review(port, ports["MOM_12_2"])
+        for mode, port in ports.items()
+        if mode != "MOM_12_2"
+    }
+    (out / "history" / "strategy-review.json").write_text(
+        json.dumps(review, allow_nan=False)
+    )
     bt = {}
     aliases = {"MM_VCP": "MM_PROGRESSIVE", "VALUE": "VALUE_COMPOSITE"}
     for mode, port in ports.items():

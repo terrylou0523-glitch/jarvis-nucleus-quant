@@ -727,6 +727,11 @@
         return `<div class="hud-sub p-2 text-xs space-y-1">
           <div class="text-[#c5ddf2]">深度評分進度 · ${esc(a.quote_reference_session)} · 最長等候次數</div>
           <div class="grid grid-cols-3 gap-1">${Object.entries(a.groups).map(([k,v])=>`<div>${labels[k]} ${v.scored}/${v.count}<br>${v.fraction==null?'—':(100*v.fraction).toFixed(1)+'%'} · ${v.max_wait} 次</div>`).join('')}</div>
+          ${a.qualified_outcomes ? `<details class="pt-1"><summary class="text-[#00e5ff]">合資格股 · 已評分 ${a.qualified_outcomes.SCORED || 0}／${a.status_counts.QUALIFIED} · 查看未完成原因</summary>
+            <div class="space-y-1 py-2">${Object.entries(a.groups).map(([k,v])=>`<p>${labels[k]} · 限流 ${v.limited} · 財報待核 ${v.pending} · 距門檻尚欠 ${v.remaining} 隻</p>`).join('')}
+              <p class="text-[#84a9c9]">供應商失敗 ${a.qualified_outcomes.PROVIDER_FAILED || 0} · 缺財報 ${a.qualified_outcomes.MISSING_FINANCIALS || 0} · 缺當日評分 ${a.qualified_outcomes.NO_CURRENT_SCORE || 0}</p>
+              <p>全輪重用同日數據 ${a.cache_hits || 0} 隻 · 補回年報 ${a.annual_recoveries || 0} 份</p>
+            </div></details>` : ''}
           ${!a.ranking_ready?'<p class="text-[#ffb020]">暫停新買點。待確認收市及各組至少完成 90% 評分。現有結果只供研究。</p>':''}
           ${a.ranking_ready && a.entry_ready===false?'<p>市況未核實或禁止開新倉。</p>':''}
           ${a.observation_archive?`<a class="text-[#00e5ff]" href="./${esc(a.observation_archive)}">查閱紙上組合採用嘅掃描版本</a>`:''}
@@ -1642,9 +1647,9 @@
             const labels = {QUALIFIED:'符合初篩', MISSING_QUOTE:'缺報價', MISSING_LIQUIDITY_DATA:'缺市值或成交量',
               BELOW_LIQUIDITY:'低於市值或流動性門檻',INCOMPLETE_FACTORS:'缺部分初篩數據',NO_SIGNAL:'未達價值或動能門檻',
               SCORED:'已完成評分',PROVIDER_FAILED:'數據供應商未能提供資料',RATE_LIMITED_RETRY:'供應商限流，待重試',MISSING_FINANCIALS:'缺財報',
-              NO_CURRENT_SCORE:'缺同一交易日評分',STALE_QUOTE:'行情日期過舊'};
+              DATA_PENDING:'財報或披露日期待核實',NO_CURRENT_SCORE:'缺同一交易日評分',STALE_QUOTE:'行情日期過舊'};
             const hit = index?.[symbol];
-            box.textContent = !index ? '逐股紀錄暫時未能載入' : hit ? symbol+' · '+[hit[0],hit[1]].filter(Boolean).map(k=>labels[k]||k).join(' · ') : '本輪名冊沒有完全相符的代號';
+            box.textContent = !index ? '逐股紀錄暫時未能載入' : hit ? symbol+' · '+[hit[0],hit[1]].filter(Boolean).map(k=>labels[k]||k).join(' · ')+(hit[4]?' · 已等候 '+hit[4]+' 輪':'') : '本輪名冊沒有完全相符的代號';
           });
         }
         document.getElementById('scr-search')?.addEventListener('input', (e) => { STATE.search = e.target.value; renderScan(); document.getElementById('scr-search').focus(); });
@@ -1725,9 +1730,11 @@
 
             ${r.financial_hold ? `<p class="hud-sub p-2 text-[#ffb020]">財報或披露日期待核實，暫停新增倉位。模型期末 ${esc(di.period_end || "—")} · 申報期末 ${esc(r.latest_filing_period || "—")}</p>` : ''}
             ${r.reference ? `<div class="hud-sub p-2 text-xs">估值依據 · ${esc(r.confidence)}<br>${esc(r.peer_group)} · 同業 ${r.reference.peers ?? 0} 間 · ${r.reference.median ? formatMetric(r.reference.median,2)+' 倍':'樣本不足，採用模型預設值'}<br>歷史 EV/EBIT · ${r.reference.historical ?? 0} 個年度 ${r.reference.historical_multiple ? formatMetric(r.reference.historical_multiple,2)+' 倍':''}</div>` : ''}
+            ${r.annual_repairs?.length ? `<p class="text-xs text-[#84a9c9]">已按申報日核實並補回年報 · ${r.annual_repairs.map(item=>esc(item.period)).join('、')}</p>` : ''}
+            ${r.reference?.share_evidence?.length ? `<details class="hud-sub p-2 text-xs"><summary>拆股口徑核對 · ${r.reference.share_evidence.length} 份 SEC 股數紀錄</summary>${r.reference.share_evidence.map(v=>`<p><a href="${esc(v.source)}" target="_blank" rel="noopener" class="text-[#00e5ff]">${esc(v.end)} · ${Number(v.val).toLocaleString()} 股</a> · 申報 ${esc(v.filed)}</p>`).join('')}</details>` : ''}
             ${r.exchange_close_source ? `<p class="text-xs text-[#84a9c9]">Nasdaq 收市價核對 · ${esc(r.quote_date)} · $${formatMetric(r.exchange_close,2)}</p>` : (r.quote_hold ? '<p class="text-xs text-[#ffb020]">收市價待獨立核實</p>' : '')}
             ${(res.filings || []).map(doc=>`<details class="hud-card p-3.5"><summary>${esc(doc.form)} · ${esc(doc.date)} · ${res.filing_source === 'SEC_ARCHIVED' ? '已保存申報原文' : '申報原文'}</summary><p>${esc(doc.excerpt || '相關引文待核實')}</p><a class="text-[#00e5ff]" href="${esc(doc.url)}" target="_blank" rel="noopener">閱讀 SEC 原文</a></details>`).join('')}
-            ${res.memo ? `<details class="hud-card p-3.5"><summary>個股研究簡報 · ${esc(res.memo_source)} · ${esc(res.memo_status || '')} · ${esc(res.memo_at || '')}</summary><p class="whitespace-pre-line text-xs">${esc(res.memo)}</p></details>` : ''}
+            ${res.memo ? `<details class="hud-card p-3.5"><summary>個股研究簡報 · ${esc(res.memo_source)} · ${esc(res.memo_status || '')}${res.memo_attempts>1?" · 已重試":""} · ${esc(res.memo_at || '')}</summary><p class="whitespace-pre-line text-xs">${esc(res.memo)}</p></details>` : ''}
             <!-- Economic Moat Analysis -->
             <section class="hud-card-gold p-3.5 space-y-2.5">
               <div class="flex items-center justify-between gap-2">

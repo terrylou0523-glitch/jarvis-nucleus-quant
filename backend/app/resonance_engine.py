@@ -213,7 +213,8 @@ def run_scoring_pipeline(
             peers = reference["groups"].get(group,{})
             payload["peer_median_ev_ebit"]=peers.get("median")
             payload["peer_median_p_ffo"]=peers.get("median") or 15.
-        multiples,yields=historical_multiples(bars_by_ticker[t],payload["pit_fy_history"])
+        share_records=[]
+        multiples,yields=historical_multiples(bars_by_ticker[t],payload["pit_fy_history"],share_records)
         payload["multiple_samples"]=len(multiples)
         payload["yield_samples"]=len(yields)
         if multiples:
@@ -221,7 +222,7 @@ def run_scoring_pipeline(
         if yields:
             payload["hist_5y_fcf_yield"]=float(np.median(yields))
         if reference is not None:
-            reference.setdefault("samples",{})[t]=dict(group=group,peers=peers.get("count",0),historical=len(multiples),
+            reference.setdefault("samples",{})[t]=dict(group=group,peers=peers.get("count",0),historical=len(multiples),share_evidence=share_records,
                 median=peers.get("median"),historical_multiple=payload.get("hist_5y_ev_ebit"))
         value_inputs.append(payload)
 

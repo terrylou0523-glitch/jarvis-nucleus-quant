@@ -10,7 +10,7 @@ import urllib.request
 from collections import Counter
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import numpy as np
@@ -518,7 +518,7 @@ def _ingest_live_market_batch(
     extra_discovered: list[dict[str, Any]] | None = None,
     session=None, ciks=None,
 ) -> dict[str, Any]:
-    """Pass 2: Download 2y OHLCV + PIT financials for dynamic full-market discoveries + core leaders."""
+    """Pass 2: Download up to 5y OHLCV + PIT financials for dynamic full-market discoveries + core leaders."""
     core = ["KLAC", "AAPL", "NVDA"]
     waiting = waiting_counts()
     if history_dir():
@@ -533,13 +533,14 @@ def _ingest_live_market_batch(
                             sectors.setdefault(ticker,score["sector"])
         for row in extra_discovered or []:
             row["sector"]=row.get("sector") or sectors.get(row["ticker"])
-    discovered = list(fair_queue(extra_discovered or [],waiting))
+    discovered = [r["ticker"] for r in extra_discovered or []]
     held = [r[0] for r in conn.execute("SELECT DISTINCT ticker FROM portfolio_positions WHERE is_open=1")] if conn is not None else []
     tickers = list(dict.fromkeys(core + held + discovered))
     secondary = FMPProvider() if os.getenv("FMP_API_KEY") else None
     sources,latest_periods={},{}
     official,quote_holds,provider_prices={},{},{}
     filings={}
+    annual_repairs,restored={},{}
     accepted={}
     provider = YFinanceProvider()
     observed_at = _now_utc()
@@ -576,7 +577,6 @@ def _ingest_live_market_batch(
                 failures.pop(res.ticker,None)
                 count += len(res.daily_bars)
 
-    uncached=[]
     for t in tickers:
         cached=cache.load(t,session)
         if cached:
@@ -585,13 +585,14 @@ def _ingest_live_market_batch(
             dates[t]=session
             reused[t]=stamp
             count+=len(result.daily_bars)
-        else:
-            uncached.append(t)
+    priority=fair_queue(extra_discovered or [],waiting,reused,waiting)
+    uncached=list(dict.fromkeys([t for t in core+held if t not in reused]+list(priority)))
+    request_order={t:i for i,t in enumerate(uncached,1)}
     if session:
         from app.market_policy import reusable_statements
         filings=refresh_index(tickers,ciks or {},session)
         provider.filing_dates=filings
-        provider.verified_statements=reusable_statements(session,filings)
+        provider.verified_statements=reusable_statements(session,filings,annual_repairs)
     collect(uncached,6)
     limited=[t for t,reason in failures.items() if reason=="RATE_LIMITED_RETRY"]
     if limited:
@@ -600,15 +601,22 @@ def _ingest_live_market_batch(
         collect(limited[:1],1)
         if limited[0] in dates:
             collect(limited[1:],2)
+    exhausted=any(reason=="RATE_LIMITED_RETRY" for reason in failures.values())
     for t,result in accepted.items():
         if session:
             latest_periods[t]=reconcile_dates(result,filings.get(t,{}),session)
-            if t in reused and latest_periods[t] and latest_periods[t]>max(r["period_end_date"] for r in result.financials_pit):
+            if (not exhausted or secondary) and t in reused and latest_periods[t] and (date.fromisoformat(latest_periods[t])-date.fromisoformat(max(r["period_end_date"] for r in result.financials_pit))).days>7:
                 updated=fetch(t)
-                if updated.success and updated.financials_pit and updated.daily_bars and updated.daily_bars[-1]["trade_date"]==session:
+                if "rate limit" in str(updated.message).lower():exhausted=True
+                if (updated.success and updated.financials_pit and updated.daily_bars and updated.daily_bars[-1]["trade_date"]==session
+                    and max(r["period_end_date"] for r in updated.financials_pit)>max(r["period_end_date"] for r in result.financials_pit)):
                     result=updated
                     reconcile_dates(result,filings.get(t,{}),session)
                     reused.pop(t)
+            from app.filing_index import restore_annual_rows
+            recovered=restore_annual_rows(result,annual_repairs.get(t,{}))
+            if recovered:restored[t]=recovered
+            accepted[t]=result
         sources[t]=getattr(result,"source","yfinance")
         bars=result.daily_bars
         last=bars[-1]
@@ -639,6 +647,7 @@ def _ingest_live_market_batch(
         sector_file.parent.mkdir(parents=True,exist_ok=True)
         sector_file.write_text(json.dumps(sectors))
     return {
+        "request_order":request_order,"restored":restored,
         "official":official,"quote_holds":quote_holds,"provider_prices":provider_prices,
         "research_fields":{t:{k:(getattr(r,"security",None) or {}).get(k) for k in ("spread_bps","eps_forward","eps_period","event","split_ratio","dividend")} for t,r in accepted.items()},
         "cached_inputs": reused,
@@ -700,6 +709,10 @@ def run_full_market_scan(
         )
 
         for ticker, record in full_audit["decisions"].items():
+            if ticker in ingest_stats["request_order"]:
+                record["queue_position"]=ingest_stats["request_order"][ticker]
+            if ticker in ingest_stats["restored"]:
+                record["restored_annual"]=ingest_stats["restored"][ticker]
             if ticker in ingest_stats["quote_dates"]:
                 record["deep_status"] = "INGESTED"
                 record["close_date"] = ingest_stats["quote_dates"][ticker]
@@ -707,6 +720,8 @@ def run_full_market_scan(
                     record["input_observed_at"] = ingest_stats["cached_inputs"][ticker]
             elif ticker in ingest_stats["failures"]:
                 record["deep_status"] = ingest_stats["failures"][ticker]
+        full_audit["cache_hits"]=len(ingest_stats["cached_inputs"])
+        full_audit["annual_recoveries"]=sum(map(len,ingest_stats["restored"].values()))
         full_audit["deep_attempted"] = ingest_stats["batch_tickers_attempted"]
         full_audit["deep_failed"] = len(ingest_stats["failures"])
     if live_network:

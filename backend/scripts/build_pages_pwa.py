@@ -289,7 +289,9 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         annual=[x for x in pit_fin if x["period_type"]=="FY"]
         growth=None
         cashflow_growing=False
-        if len(annual)>=2 and (annual[1].get("net_income") or 0)>0:
+        if (len(annual)>=2 and all(y.get("filing_date") for y in annual[:2])
+            and 345<=(date.fromisoformat(annual[0]["period_end_date"])-date.fromisoformat(annual[1]["period_end_date"])).days<=385
+            and (annual[1].get("net_income") or 0)>0):
             growth=annual[0]["net_income"]/annual[1]["net_income"]-1
             cashflow_growing=annual[0]["cfo"]>annual[1]["cfo"]>0
         fields=scan_res["ingestion"].get("research_fields",{}).get(tk,{})
@@ -307,6 +309,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 "ticker": tk,
                 "name": row["company_name"],
                 "quote_hold": hold,
+                "annual_repairs":scan_res["ingestion"].get("restored",{}).get(tk,[]),
                 "financial_hold":pending,"peer_group":peer_group(security),"reference":reference,
                 "confidence":confidence,"earnings_growth":growth,"cashflow_growing":cashflow_growing,
                 "eps_period":fields.get("eps_period") or (annual[0]["period_end_date"] if annual else None),
@@ -426,7 +429,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 cache_file.parent.mkdir(parents=True,exist_ok=True)
                 cache_file.write_text(json.dumps(dict(signature=sig,memo=memo),ensure_ascii=False))
             stocks_payload[tk]["res"].update(memo=memo["memo_markdown"],memo_source=memo["ai_source"],
-                    memo_at=memo.get("generated_at"),memo_status=memo.get("status"),usage=memo.get("usage"),verified_quotes=memo.get("verified_quotes",[]),filings=evidence)
+                    memo_attempts=memo.get("attempts"),memo_at=memo.get("generated_at"),memo_status=memo.get("status"),usage=memo.get("usage"),verified_quotes=memo.get("verified_quotes",[]),filings=evidence)
 
     if not stocks_payload:
         raise RuntimeError("No eligible stocks to publish")

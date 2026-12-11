@@ -119,7 +119,9 @@ class YFinanceProvider(MarketDataProvider):
             # Earnings date for days_to_earnings
             days_to_earn: int | None = None
             try:
-                cal = yf_t.calendar
+                when=info.get("earningsTimestampStart") or info.get("earningsTimestamp")
+                event_date=pd.Timestamp(when,unit="s",tz="America/New_York").date() if when else None
+                cal = {"Earnings Date":event_date} if event_date and event_date>=hist.index[-1].date() else yf_t.calendar
                 if isinstance(cal, dict) and cal.get("Earnings Date"):
                     ed_list = cal["Earnings Date"]
                     ed = ed_list[0] if isinstance(ed_list, list) and ed_list else ed_list
@@ -139,7 +141,9 @@ class YFinanceProvider(MarketDataProvider):
             if not fin_rows:
                 filings = []
                 try:
-                    for filing in yf_t.sec_filings or []:
+                    index=getattr(self,"filing_dates",{}).get(t,{})
+                    checked=index.get("checked")==hist.index[-1].date().isoformat() and index.get("reports")
+                    for filing in ([] if checked else yf_t.sec_filings or []):
                         form = filing.get("type")
                         if form not in {"10-K", "10-Q"}:
                             continue
@@ -261,6 +265,10 @@ class YFinanceProvider(MarketDataProvider):
             split_days = [d.date().isoformat() for d in splits[splits>0].index]
 
             bars: list[dict[str, Any]] = []
+            # Compute rolling values once per ticker, not once per lookback per bar.
+            volumes=pd.Series(closes)*pd.Series(vols)
+            turnover=volumes.rolling(30,min_periods=1).mean().tolist()
+            sma=pd.Series(adj_closes).rolling(200,min_periods=1).mean().tolist()
             for idx, (dt_idx, row) in enumerate(hist.iterrows()):
                 c = float(row["Close"])
                 ac = float(row[adj_col]) if pd.notna(row[adj_col]) else c
@@ -269,9 +277,8 @@ class YFinanceProvider(MarketDataProvider):
                 historical_shares = available["shares_diluted"] if available and not any(d>available["period_end_date"] for d in split_days) else None
                 shares = shares_info if idx == len(hist)-1 and shares_info>0 else historical_shares
                 mcap = c*shares if shares else None
-                start_v = max(0, idx - 29)
-                avg_dv = float(np.mean([closes[k] * vols[k] for k in range(start_v, idx + 1)]))
-                sma200 = float(np.mean(adj_closes[max(0, idx - 199) : idx + 1]))
+                avg_dv=turnover[idx]
+                sma200=sma[idx]
                 mom6 = (ac / adj_closes[idx - 126] - 1.0) if idx >= 126 else (ac / adj_closes[0] - 1.0)
                 bars.append({
                     "ticker": t,

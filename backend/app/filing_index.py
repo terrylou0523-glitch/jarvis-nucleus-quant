@@ -1,6 +1,7 @@
 """Issuer-level filing dates. Never infer publication from a statement's period end."""
 
 import gzip
+from functools import lru_cache
 from pathlib import Path
 import json
 import time
@@ -75,21 +76,91 @@ def refresh_index(tickers, ciks, day):
     return data
 
 
+def match_filing(row, reports, day):
+    if not row.get("period_end_date"):
+        return None
+    end = date.fromisoformat(row["period_end_date"])
+    return min(
+        (
+            filed
+            for period, filed, form in reports
+            if filed <= day
+            and (row["period_type"] == "TTM" or form != "10-Q")
+            and abs((end - date.fromisoformat(period)).days) <= 7
+        ),
+        default=None,
+    )
+
+
 def reconcile_dates(result, reference, day):
     reports = [r for r in reference.get("reports", []) if r[1] <= day]
     for row in result.financials_pit:
-        if not row.get("period_end_date"):
-            continue
-        end = date.fromisoformat(row["period_end_date"])
-        matching = [
-            filing
-            for period, filing, form in reports
-            if (row["period_type"] == "TTM" or form != "10-Q")
-            and abs((end - date.fromisoformat(period)).days) <= 7
-        ]
-        if matching:
-            row["filing_date"] = row["available_date"] = min(matching)
+        filed = match_filing(row, reports, day)
+        if filed:
+            row["filing_date"] = row["available_date"] = filed
     return max((r[0] for r in reports), default=None)
+
+
+def restore_annual_rows(result, available):
+    existing = {
+        s["period_end_date"]
+        for s in result.financials_pit
+        if s.get("period_type") == "FY"
+    }
+    recovered = []
+    for filed, (stmt, archive) in sorted(available.items(), reverse=True)[:5]:
+        if any(
+            abs(
+                (
+                    date.fromisoformat(end)
+                    - date.fromisoformat(stmt["period_end_date"])
+                ).days
+            )
+            <= 7
+            for end in existing
+        ):
+            continue
+        result.financials_pit.append(dict(stmt))
+        existing.add(stmt["period_end_date"])
+        recovered.append(
+            dict(period=stmt["period_end_date"], filed=filed, archive=archive)
+        )
+    return recovered
+
+
+@lru_cache(maxsize=1)
+def share_evidence():
+    return json.loads((Path(__file__).parent / "reference/sec-shares.json").read_text())
+
+
+def restated_shares(stmt, frame):
+    """Check both the SEC date and the split basis against the provider's FY shares."""
+    info = share_evidence().get(stmt.get("ticker"))
+    if not info or frame.empty:
+        return None
+    as_of = frame.index[-1].date().isoformat()
+    latest = frame.iloc[-1]
+    if not latest.get("market_cap") or not latest.get("close_price"):
+        return None
+    current = latest["market_cap"] / latest["close_price"]
+    for row in info["shares"]:
+        if (
+            row["filed"] > as_of
+            or abs(
+                (
+                    date.fromisoformat(row["end"])
+                    - date.fromisoformat(stmt["period_end_date"])
+                ).days
+            )
+            > 7
+        ):
+            continue
+        if abs((stmt.get("shares_diluted") or 0) / row["val"] - 1) > 0.02:
+            continue
+        if not 0.5 < current / row["val"] < 2:
+            continue
+        return dict(row, source=info["url"])
+    return None
 
 
 def supplement_filing(result, day):

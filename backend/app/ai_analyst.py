@@ -51,6 +51,8 @@ def _filing_memo(text, evidence):
         if not isinstance(data,dict) or not isinstance(data.get("analysis"),str):
             raise ValueError("Missing analysis")
         body="\n".join(label+"："+_role_text(data.get(key)) for key,label in ROLE_LABELS.items())
+        if all(_role_text(data.get(k))=="待核實" for k in ROLE_LABELS):
+            return "",[]
         references={d["url"]:d.get("excerpt") or "" for d in evidence}
         citations=data.get("citations",[])
         verified=[]
@@ -59,7 +61,8 @@ def _filing_memo(text, evidence):
             passage=item.get("quote")
             url=item.get("url")
             if isinstance(passage,str) and len(passage)>=20 and isinstance(url,str) and passage in references.get(url,""):
-                verified.append({"quote":passage,"url":url})
+                if not any(v["quote"]==passage and v["url"]==url for v in verified):
+                    verified.append({"quote":passage,"url":url})
         if verified:
             body+="\n已對原文的引文："+ " ".join(c["quote"] for c in verified)
         else:
@@ -82,8 +85,6 @@ def _extract_gemini_text(data: dict[str, Any]) -> str:
     ]
     if texts:
         return "\n".join(texts).strip()
-    if parts and isinstance(parts[0], dict):
-        return str(parts[0].get("text", "")).strip()
     return ""
 
 
@@ -185,6 +186,8 @@ def generate_stock_ai_memo(
 
     failure="NO_PROVIDER_RESPONSE" if api_key else "NO_API_KEY"
     heading=_numbers(ticker,dossier)
+    attempts=0
+    totals={}
     if api_key:
         evidence=dossier.get("filing_evidence") or []
         inputs=dict(ticker=ticker,name=name,sector=security.get("gics_sector"),business=dossier["business_overview"],
@@ -197,19 +200,29 @@ def generate_stock_ai_memo(
                 "valuation 估值假設及敏感度、risk 下次申報應監察事項。未有原文支持的主張請寫待核實。"
                 "citations 是物件陣列，url 使用原申報網址，quote 照錄 excerpt 英文，無引文回空陣列。"
                 +json.dumps(inputs,ensure_ascii=False,default=str))
-        res = _research_call(prompt, provider, api_key, model)
-        if res is not None:
-            text, used_model = res
-            text,citations = _filing_memo(text,evidence)
-            failure="INVALID_PROVIDER_RESPONSE"
-        if res is not None and text:
+        # Retry a malformed stock memo once, without sending the malformed output back.
+        # HTTP errors and timeouts already have provider-level handling.
+        for attempt in range(2 if provider=="gemini" else 1):
+            attempts+=1
+            _usage.set(None)
+            short="\n請精簡成每欄三十字，僅引用一段原文。不要加任何格式標記。" if attempt else ""
+            res=_research_call(prompt+short,provider,api_key,model)
+            for key,val in (_usage.get() or {}).items():
+                if isinstance(val,int):totals[key]=totals.get(key,0)+val
+            if res is None:break
+            raw,used_model=res
+            text,citations=_filing_memo(raw,evidence)
+            if not text:
+                failure="INVALID_PROVIDER_RESPONSE"
+                continue
             return {
+                "attempts":attempts,
                 "verified_quotes": citations,
                 "ticker": ticker,
                 "ai_source": f"{provider.upper()}_LIVE:{used_model}",
                 "generated_at": datetime.now(timezone.utc).isoformat(),
                 "status": "LIVE_RESPONSE",
-                "usage": _usage.get(),
+                "usage": totals or None,
                 "gemini_available": provider == "gemini",
                 "memo_markdown": heading+"AI 研究假設。引文核對結果見文末。\n"+text,
             }
@@ -225,7 +238,7 @@ def generate_stock_ai_memo(
         "ai_source": "BUILT_IN_QUANT_RESEARCH",
         "gemini_available": False,
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "status": failure,
+        "status": failure,"attempts":attempts,"usage":totals or None,
         "memo_markdown": memo,
     }
 

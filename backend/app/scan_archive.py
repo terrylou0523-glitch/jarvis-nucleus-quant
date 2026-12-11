@@ -46,6 +46,26 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     if audit.get("groups"):
         audit["groups"] = coverage(audit)
         audit["deep_failed"] = audit["deep_attempted"] - audit["deep_scored"]
+        qualified = [r for r in records.values() if r["status"] == "QUALIFIED"]
+        audit["qualified_outcomes"] = dict(
+            Counter(r.get("deep_status") or "MISSING" for r in qualified)
+        )
+        audit["coverage_target"] = MIN_COVERAGE
+        for tag, stats in audit["groups"].items():
+            cohort = [
+                records[r["ticker"]]
+                for r in audit["discovered_candidates"]
+                if r["tag"] == tag
+            ]
+            stats["remaining"] = max(
+                0, math.ceil(stats["count"] * MIN_COVERAGE) - stats["scored"]
+            )
+            stats["limited"] = sum(
+                r.get("deep_status") == "RATE_LIMITED_RETRY" for r in cohort
+            )
+            stats["pending"] = sum(
+                r.get("deep_status") == "DATA_PENDING" for r in cohort
+            )
         if any((g["fraction"] or 0) < MIN_COVERAGE for g in audit["groups"].values()):
             audit.update(ranking_ready=False, entry_ready=False)
     day = scan["as_of_date"]
@@ -90,7 +110,13 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     )
     # Small per-ticker index is loaded only when someone searches outside the deep pool.
     lookup = {
-        t: [r["status"], r.get("deep_status"), r.get("close_date"), r.get("quote_time")]
+        t: [
+            r["status"],
+            r.get("deep_status"),
+            r.get("close_date"),
+            r.get("quote_time"),
+            r.get("wait_runs"),
+        ]
         for t, r in records.items()
     }
     (out / "scan-index.json").write_text(json.dumps(lookup, separators=(",", ":")))

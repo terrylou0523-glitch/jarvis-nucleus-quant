@@ -23,27 +23,57 @@ def allowed_symbols(conn, day):
     return set(json.loads(row[1])) if row[0] else set()
 
 
-def fair_queue(candidates, waiting):
+def fair_queue(candidates, waiting, cached=(), pending=()):
+    """Allocate requests by the share of each group already covered this session.
+
+    Previously completed inputs require no requests. Pending financials count
+    neither as a completed score nor as an immediate retry at the head of the queue.
+    """
+    cached, pending = set(cached), set(pending)
+    sizes = defaultdict(int)
+    progress = defaultdict(int)
     buckets = defaultdict(lambda: defaultdict(list))
     for item in candidates:
         group = item.get("tag", "VALUE_DISCOVERY")
-        buckets[group][item.get("sector") or "Unknown"].append(item["ticker"])
-    queues = []
-    for sectors in buckets.values():
+        t = item["ticker"]
+        sizes[group] += 1
+        if t in cached:
+            progress[group] += int(t not in pending)
+        else:
+            buckets[group][item.get("sector") or "Unknown"].append(t)
+    queues = {}
+    for group, sectors in buckets.items():
+        # Longest wait takes precedence over sector rotation. Using only the
+        # symbol alphabet to break ties would repeatedly favor the same names.
         lines = [
             deque(sorted(names, key=lambda t: (-waiting.get(t, 0), t)))
             for names in sectors.values()
         ]
         q = deque()
         while lines:
-            lines.sort(key=lambda line: (-waiting.get(line[0], 0), line[0]))
-            q.extend(line.popleft() for line in lines)
+            oldest = max(waiting.get(line[0], 0) for line in lines)
+            for line in sorted(lines, key=lambda line: line[0]):
+                if waiting.get(line[0], 0) == oldest:
+                    q.append(line.popleft())
             lines = [line for line in lines if line]
-        queues.append(q)
-    while any(queues):
-        for q in queues:
-            if q:
-                yield q.popleft()
+        queues[group] = q
+    # Reserve every sixth slot for a rotating group so a small deficit
+    # elsewhere is not starved while the largest group catches up.
+    order = deque(sorted(queues))
+    slots = 0
+    while queues:
+        slots += 1
+        if slots % 6:
+            group = min(queues, key=lambda k: ((progress[k] + 0.5) / sizes[k], k))
+        else:
+            while order[0] not in queues:
+                order.popleft()
+            group = order[0]
+            order.rotate(-1)
+        yield queues[group].popleft()
+        progress[group] += 1
+        if not queues[group]:
+            del queues[group]
 
 
 def coverage(audit):
@@ -138,7 +168,10 @@ def reference_for_day(day, history):
     }
 
 
-def reusable_statements(day, filings):
+def reusable_statements(day, filings, annual_repairs=None):
+    """Recover traceable missing FY rows independently of TTM reuse."""
+    from app.filing_index import match_filing
+
     root = history_dir()
     if not root:
         return {}
@@ -151,20 +184,41 @@ def reusable_statements(day, filings):
     for path in sorted((root / "scans").glob("*.json.gz"), reverse=True)[:10]:
         with gzip.open(path, "rt") as f:
             saved = json.load(f)
-        if not saved["date"] < day:
+        if saved["date"] > day:
             continue
         for t, statements in saved.get("financials", {}).items():
-            if t in previous or not verified.get(t) or not statements:
+            if not verified.get(t) or not statements:
                 continue
-            current = [
-                s
-                for s in statements
-                if s.get("filing_date") and s["available_date"] <= day
-            ]
-            if not current or max(s["period_end_date"] for s in current) != verified[t]:
+            current = []
+            for raw in statements:
+                stmt = {k: v for k, v in raw.items() if k != "id"}
+                filed = match_filing(stmt, filings[t]["reports"], day)
+                if filed:
+                    stmt["filing_date"] = stmt["available_date"] = filed
+                    if (
+                        annual_repairs is not None
+                        and stmt["period_type"] == "FY"
+                        and filed <= saved["date"]
+                    ):
+                        annual_repairs.setdefault(t, {}).setdefault(
+                            filed, (stmt, path.name)
+                        )
+                if stmt.get("filing_date") and stmt["available_date"] <= day:
+                    current.append(stmt)
+            if t in previous or saved["date"] >= day:
+                continue
+            if not current:
+                continue
+            latest = max(s["period_end_date"] for s in current)
+            if (
+                abs((date.fromisoformat(latest) - date.fromisoformat(verified[t])).days)
+                > 7
+            ):
                 continue
             if not any(
-                s["period_type"] == "TTM" and s["period_end_date"] == verified[t]
+                s["period_type"] == "TTM"
+                and s["period_end_date"] == latest
+                and match_filing(s, filings[t]["reports"], day)
                 for s in current
             ):
                 continue
@@ -174,7 +228,7 @@ def reusable_statements(day, filings):
     return previous
 
 
-def historical_multiples(frame, annual):
+def historical_multiples(frame, annual, share_records=None):
     """Pair each reported FY with the first available close at or after disclosure."""
     multiples, yields = [], []
     for stmt in annual[:5]:
@@ -191,7 +245,16 @@ def historical_multiples(frame, annual):
             continue
         market = samples.iloc[0]["market_cap"]
         if not market or not market > 0:
-            continue
+            # Only use explicitly restated share counts on the split-adjusted
+            # basis. Never infer a split ratio from an extreme price move.
+            from app.filing_index import restated_shares
+
+            match = restated_shares(stmt, frame)
+            if not match:
+                continue
+            market = match["val"] * samples.iloc[0]["close_price"]
+            if share_records is not None:
+                share_records.append(match)
         ev = market + (stmt.get("total_debt") or 0) - (stmt.get("cash_and_equiv") or 0)
         if ev <= 0:
             continue

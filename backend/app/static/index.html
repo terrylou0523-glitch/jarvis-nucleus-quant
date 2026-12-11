@@ -360,7 +360,7 @@
       const META = window.__META__;
       const STOCKS = window.__STOCKS__;
       const SCHED_KEY = 'jarvis_daily_sched_v3';
-      const USER_PORT_KEY = 'jarvis_user_portfolio_v2';
+      const USER_PORT_KEY = 'jarvis_user_portfolio_v3';
 
       const clone = (o) => JSON.parse(JSON.stringify(o));
       const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -399,12 +399,29 @@
         } catch { return def; }
       }
 
+      function emptyUserPortfolio() {
+        return {
+          as_of_date: META.as_of_date,
+          risk_manager: {
+            account_equity: Number(META.portfolio?.risk_manager?.account_equity || 100000),
+            current_risk_tier: Number(META.portfolio?.risk_manager?.current_risk_tier || 0.01),
+            risk_tier_pct: Number(META.portfolio?.risk_manager?.risk_tier_pct || 1.0),
+            consecutive_wins: 0,
+            consecutive_losses: 0,
+            closed_trades: [],
+          },
+          positions: [],
+          alerts: [],
+        };
+      }
+
       function loadUserPortfolio() {
         try {
+          localStorage.removeItem('jarvis_user_portfolio_v2');
           const raw = localStorage.getItem(USER_PORT_KEY);
           if (raw) return JSON.parse(raw);
         } catch {}
-        return clone(META.portfolio);
+        return emptyUserPortfolio();
       }
 
       const initPol = META.risk_dashboard?.policy || {};
@@ -1881,9 +1898,12 @@
           bodyHtml = `
             <!-- Personal Portfolio KPI -->
             <section class="hud-card p-3.5 space-y-2.5">
-              <div class="flex items-center justify-between">
+              <div class="flex items-center justify-between gap-2">
                 <span class="text-xs font-mono font-bold text-[#00e5ff]">💼 我的個人實盤持倉</span>
-                <button id="btn-add-my-pos" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold btn-gold">+ 新增持倉</button>
+                <div class="flex items-center gap-1.5">
+                  ${rk.posList.length > 0 ? `<button id="btn-clear-my-pos" type="button" class="px-2.5 py-1.5 rounded-xl text-xs font-bold btn-crimson">清空全部</button>` : ''}
+                  <button id="btn-add-my-pos" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold btn-gold">+ 新增持倉</button>
+                </div>
               </div>
               <div class="grid grid-cols-3 gap-1.5 text-xs font-mono tabular-nums">
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">持倉市值</div><strong>$${Math.round(rk.invested).toLocaleString()}</strong></div>
@@ -2036,6 +2056,13 @@
         document.getElementById('jarvis-scroll').innerHTML = html;
         document.querySelectorAll('.my-sub-btn').forEach((b) => b.addEventListener('click', () => { STATE.mySubTab = b.dataset.mysub; renderMy(); }));
         document.getElementById('btn-add-my-pos')?.addEventListener('click', () => openMyPosModal(null));
+        document.getElementById('btn-clear-my-pos')?.addEventListener('click', () => {
+          STATE.userPortfolio.positions = [];
+          STATE.userPortfolio.alerts = [];
+          saveUserPortfolio();
+          STATE.banner = '已清空所有個人持倉與警報，本金風險熱度歸零。';
+          render();
+        });
         document.getElementById('btn-auto-derisk')?.addEventListener('click', executeUserAutoDerisk);
         document.querySelectorAll('.regime-btn').forEach((b) => b.addEventListener('click', () => { STATE.riskPolicy.regimeOverride = b.dataset.regime; render(); }));
         document.getElementById('sl-max-heat')?.addEventListener('input', (e) => { STATE.riskPolicy.maxHeatPct = Number(e.target.value); render(); });

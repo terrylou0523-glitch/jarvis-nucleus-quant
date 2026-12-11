@@ -113,6 +113,8 @@ def test_build_pages_pwa_bundle_and_patch_missing_quotes(tmp_path: Path, monkeyp
 
     assert "curve_pts" in meta["system_portfolios"]["RESONANCE"]
     assert len(meta["system_portfolios"]["RESONANCE"]["curve_pts"]) > 0
+    assert meta["portfolio"]["positions"] == []
+    assert meta["portfolio"]["alerts"] == []
 
     assert len(stocks) > 0
     for stk in stocks.values():

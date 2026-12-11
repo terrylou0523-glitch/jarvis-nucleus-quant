@@ -137,6 +137,19 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
     overview = get_overview()
     as_of = overview["as_of_date"]
     portfolio = get_portfolio()
+    overview["open_positions_count"] = 0
+    overview["unacknowledged_alerts_count"] = 0
+    portfolio = {
+        "as_of_date": as_of,
+        "risk_manager": {
+            **(portfolio.get("risk_manager") or {}),
+            "consecutive_wins": 0,
+            "consecutive_losses": 0,
+            "closed_trades": [],
+        },
+        "positions": [],
+        "alerts": [],
+    }
     macro_overview = _patch_missing_quotes(api_macro_overview(live_network=live_network))
     macro_brief = generate_macro_ai_brief(macro_overview)
 

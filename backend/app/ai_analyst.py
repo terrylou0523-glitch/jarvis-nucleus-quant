@@ -9,6 +9,24 @@ from typing import Any
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
 
 
+def _extract_gemini_text(data: dict[str, Any]) -> str:
+    parts = (
+        data.get("candidates", [{}])[0]
+        .get("content", {})
+        .get("parts", [])
+    )
+    texts = [
+        p.get("text", "")
+        for p in parts
+        if isinstance(p, dict) and not p.get("thought") and p.get("text")
+    ]
+    if texts:
+        return "\n".join(texts).strip()
+    if parts and isinstance(parts[0], dict):
+        return str(parts[0].get("text", "")).strip()
+    return ""
+
+
 def generate_stock_ai_memo(
     security: dict[str, Any],
     valuation: dict[str, Any],
@@ -40,7 +58,7 @@ def generate_stock_ai_memo(
         )
         body = json.dumps({
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 650},
+            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 2048},
         }).encode("utf-8")
         req = urllib.request.Request(
             f"{GEMINI_ENDPOINT}?key={api_key}",
@@ -51,13 +69,7 @@ def generate_stock_ai_memo(
         try:
             with urllib.request.urlopen(req, timeout=18) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-            text = (
-                data.get("candidates", [{}])[0]
-                .get("content", {})
-                .get("parts", [{}])[0]
-                .get("text", "")
-                .strip()
-            )
+            text = _extract_gemini_text(data)
             if text:
                 return {
                     "ticker": ticker,
@@ -116,7 +128,7 @@ def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
         )
         body = json.dumps({
             "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 650},
+            "generationConfig": {"temperature": 0.35, "maxOutputTokens": 2048},
         }).encode("utf-8")
         req = urllib.request.Request(
             f"{GEMINI_ENDPOINT}?key={api_key}",
@@ -127,13 +139,7 @@ def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
         try:
             with urllib.request.urlopen(req, timeout=18) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-            text = (
-                data.get("candidates", [{}])[0]
-                .get("content", {})
-                .get("parts", [{}])[0]
-                .get("text", "")
-                .strip()
-            )
+            text = _extract_gemini_text(data)
             if text:
                 return {
                     "ai_source": "GEMINI_2_5_FLASH_LIVE",

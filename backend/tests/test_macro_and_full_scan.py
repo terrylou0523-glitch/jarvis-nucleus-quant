@@ -61,3 +61,62 @@ def test_macro_overview_news_impact_and_full_market_audit(tmp_path: Path, monkey
         assert client.get("/icon.svg").status_code == 200
         assert client.get("/sw.js").status_code == 200
 
+
+def test_build_pages_pwa_bundle_and_patch_missing_quotes(tmp_path: Path, monkeypatch):
+    import json
+    import pandas as pd
+
+    db_file = tmp_path / "pwa_bundle.db"
+    out_dir = tmp_path / "dist_pages"
+    monkeypatch.setenv("QUANT_DB_PATH", str(db_file))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    from scripts import build_pages_pwa
+
+    class _FakeTicker:
+        def __init__(self, sym: str):
+            self.sym = sym
+
+        def history(self, period: str = "3mo", auto_adjust: bool = True):
+            return pd.DataFrame({"Close": [100.0, 101.5, 103.0]})
+
+    monkeypatch.setattr(build_pages_pwa.yf, "Ticker", _FakeTicker)
+
+    patched = build_pages_pwa._patch_missing_quotes({"sector_rotation": [], "global_macro": []})
+    assert len(patched["sector_rotation"]) == len(build_pages_pwa.SECTOR_ETFS)
+    assert len(patched["global_macro"]) == len(build_pages_pwa.GLOBAL_MACRO_ASSETS)
+
+    build_pages_pwa.build_pages_bundle(out_dir, live_network=False, batch_limit=4)
+
+    for fname in ("index.html", "manifest.json", "icon.svg", "sw.js", ".nojekyll"):
+        assert (out_dir / fname).exists()
+
+    html_lines = (out_dir / "index.html").read_text(encoding="utf-8").splitlines()
+    meta_line = next(l for l in html_lines if "window.__META__ =" in l)
+    stocks_line = next(l for l in html_lines if "window.__STOCKS__ =" in l)
+
+    meta = json.loads(meta_line.split("window.__META__ =", 1)[1].strip().rstrip(";"))
+    stocks = json.loads(stocks_line.split("window.__STOCKS__ =", 1)[1].strip().rstrip(";"))
+
+    assert set(meta["backtest"]["strategies"].keys()) == {
+        "RESONANCE",
+        "MM_PROGRESSIVE",
+        "MM_FIXED_1PCT",
+        "VALUE_COMPOSITE",
+    }
+    for strat_data in meta["backtest"]["strategies"].values():
+        assert "curve" in strat_data and len(strat_data["curve"]) > 0
+        assert "delisted" in strat_data
+
+    assert "curve_pts" in meta["system_portfolios"]["RESONANCE"]
+    assert len(meta["system_portfolios"]["RESONANCE"]["curve_pts"]) > 0
+
+    assert len(stocks) > 0
+    for stk in stocks.values():
+        assert {"row", "dcfInputs", "fBits", "st2Bits", "beneish", "waves", "bars", "barDates", "res"} <= set(stk.keys())
+        assert len(stk["bars"]) > 0
+        assert isinstance(stk["bars"][0][0], (int, float))
+        assert len(stk["barDates"]) == 2
+        assert bool(stk["res"]["biz"].strip())
+
+

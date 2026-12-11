@@ -21,7 +21,7 @@ import yfinance as yf  # noqa: E402
 from app.ai_analyst import generate_macro_ai_brief  # noqa: E402
 from app.backtester import WalkForwardBacktester, compute_expectancy_matrices, run_markov_monte_carlo  # noqa: E402
 from app.db import get_connection, init_db  # noqa: E402
-from app.macro_news import GLOBAL_MACRO_SPECS, SECTOR_ETF_SPECS, fetch_global_macro_overview  # noqa: E402
+from app.macro_news import GLOBAL_MACRO_ASSETS, SECTOR_ETFS  # noqa: E402
 from app.main import (  # noqa: E402
     api_macro_overview,
     bootstrap_database,
@@ -39,8 +39,9 @@ def _patch_missing_quotes(macro_overview: dict) -> dict:
     """Fill any sector/macro symbols that timed out in batch download using per-ticker lookup."""
     have_sec = {x["symbol"] for x in macro_overview.get("sector_rotation", [])}
     have_mac = {x["symbol"] for x in macro_overview.get("global_macro", [])}
-    missing = [s for s in SECTOR_ETF_SPECS if s[0] not in have_sec] + [
-        s for s in GLOBAL_MACRO_SPECS if s[0] not in have_mac
+    sector_specs = [(sym, label, "Sector", "$") for sym, label in SECTOR_ETFS]
+    missing = [s for s in sector_specs if s[0] not in have_sec] + [
+        s for s in GLOBAL_MACRO_ASSETS if s[0] not in have_mac
     ]
     if not missing:
         return macro_overview
@@ -83,6 +84,8 @@ def _patch_missing_quotes(macro_overview: dict) -> dict:
             macro_overview.setdefault("sector_rotation", []).append(r)
         else:
             macro_overview.setdefault("global_macro", []).append(r)
+    if "sector_rotation" in macro_overview:
+        macro_overview["sector_rotation"].sort(key=lambda x: x.get("chg_1m_pct", 0.0), reverse=True)
     return macro_overview
 
 
@@ -100,10 +103,36 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         risk_dash = compute_risk_dashboard(conn, live_regime=live_network)
         sys_ports = {}
         for mode in ("RESONANCE", "VALUE", "MM_VCP"):
-            sys_ports[mode] = run_system_portfolio_simulation(
+            sp = run_system_portfolio_simulation(
                 conn, strategy_mode=mode, initial_capital=100000.0, lookback_days=65, persist=(mode == "RESONANCE")
             )
-        bt = WalkForwardBacktester(conn).run_all(slippage_bps=10.0, lookback_days=65)
+            eq_curve = sp.pop("equity_curve", []) or []
+            sp["curve_pts"] = [[pt["date"][5:], pt["equity"]] for pt in eq_curve]
+            sys_ports[mode] = sp
+
+        bt_runner = WalkForwardBacktester(conn)
+        bt = {}
+        for strat_key, prog in (
+            ("RESONANCE", True),
+            ("MM_PROGRESSIVE", True),
+            ("MM_FIXED_1PCT", False),
+            ("VALUE_COMPOSITE", False),
+        ):
+            raw_bt = bt_runner.run(
+                mode=strat_key,
+                use_progressive_risk=prog,
+                slippage_bps=10.0,
+                lookback_days=65,
+            )
+            bt[strat_key] = {
+                "total_return_pct": raw_bt.get("total_return_pct", 0.0),
+                "max_drawdown_pct": raw_bt.get("max_drawdown_pct", 0.0),
+                "win_rate_pct": raw_bt.get("win_rate_pct", 0.0),
+                "avg_loss_r": raw_bt.get("avg_loss_r", 0.0),
+                "expectancy_r": raw_bt.get("expectancy_r", 0.0),
+                "delisted": raw_bt.get("delisted_tickers_included", []),
+                "curve": [[pt["date"][5:], pt["equity"]] for pt in (raw_bt.get("equity_curve") or [])],
+            }
 
     overview = get_overview()
     as_of = overview["as_of_date"]
@@ -156,6 +185,11 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         scr = get_screener(mode="value", preset=p, sector="ALL", as_of_date=as_of, only_forensic_pass=False, only_actionable=False, min_market_cap=0, min_dollar_vol=0)
         presets[p] = [r["ticker"] for r in scr["rows"]]
 
+    st2_keys = [
+        "1_price_gt_sma150_200", "2_sma150_gt_sma200", "3_sma200_uptrend_1m", "4_sma50_gt_sma150_200",
+        "5_price_gt_sma50", "6_above_52w_low", "7_within_25pct_52w_high", "8_rs_rank_ge_70",
+    ]
+
     all_rows = get_screener(mode="resonance", preset="COMPOSITE_ALPHA", sector="ALL", as_of_date=as_of, only_forensic_pass=False, only_actionable=False, min_market_cap=0, min_dollar_vol=0)["rows"]
     stocks_payload = {}
     for row in all_rows:
@@ -163,8 +197,41 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         dd = get_stock_deep_dive(tk, as_of_date=as_of)
         v = dd["valuation"]
         m = dd["mm_signal"] or {}
-        res = dd["research"] or {}
+        res_full = dd["research"] or {}
+        moat = res_full.get("moat") or {}
+        pb = res_full.get("playbook") or {}
         hist = dd.get("price_history") or []
+        tail_bars = hist[-60:]
+
+        pit_fin = dd.get("pit_financials") or []
+        stmt = pit_fin[0] if pit_fin else {}
+        shares_dil = max(float(stmt.get("shares_diluted") or 1.0), 1.0)
+        oe_ps = round(
+            (float(stmt.get("cfo") or 0.0) - float(stmt.get("capex") or 0.0) - float(stmt.get("stock_based_comp") or 0.0))
+            / shares_dil,
+            4,
+        ) if stmt else 0.0
+        net_cash_ps = round(
+            (float(stmt.get("cash_and_equiv") or 0.0) - float(stmt.get("total_debt") or 0.0)) / shares_dil,
+            4,
+        ) if stmt else 0.0
+        cagr = round(float(v.get("fcf_cagr_5y") or 0.05), 4)
+        avail_dt = stmt.get("available_date") or as_of
+
+        p_details = v.get("piotroski_details") or {}
+        f_bits = "".join("1" if (p_details.get(f"F{i}") or {}).get("pass") else "0" for i in range(1, 10))
+        t_checks = m.get("trend_checks") or {}
+        st2_bits = "".join("1" if t_checks.get(k) else "0" for k in st2_keys)
+        beneish_comps = {
+            bk: round(float(bv), 3)
+            for bk, bv in ((dd.get("beneish_breakdown") or {}).get("components") or {}).items()
+            if bv is not None
+        }
+        waves = [
+            [w["wave_num"], w["depth_pct"], w["peak_price"], w["trough_price"]]
+            for w in (m.get("swing_waves") or [])
+        ]
+
         stocks_payload[tk] = {
             "row": {
                 "ticker": tk,
@@ -172,29 +239,73 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 "sector": row["gics_sector"],
                 "price": row["price"],
                 "mcap": row["market_cap"],
-                "beta": row.get("beta", 1.0),
+                "beta": row.get("beta_2y") if row.get("beta_2y") is not None else 1.0,
                 "gate": row["gate_status"],
-                "action": row["action_signal"],
-                "quad": row["quadrant"],
-                "res_score": row["resonance_score"],
-                "total_score": row["total_score"],
-                "p_iv": row["price_to_iv_ratio"],
-                "iv_base": row["iv_base"],
-                "f_score": row["piotroski_f_score"],
+                "flags": row.get("gate_flags") or [],
+                "routed_name": v.get("routed_metric_name"),
+                "routed_val": v.get("routed_metric_value"),
                 "m_score": row["beneish_m_score"],
                 "z_score": row["altman_z_score"],
+                "sloan": v.get("sloan_accruals"),
+                "f_score": row["piotroski_f_score"],
+                "roic": v.get("roic_5y_median"),
+                "ev_ebit": v.get("ev_ebit"),
+                "total_score": row["total_score"],
+                "iv_dcf": v.get("iv_dcf"),
+                "iv_mult": v.get("iv_multiple"),
+                "iv_fcf": v.get("iv_fcf"),
+                "iv_base": row["iv_base"],
+                "p_iv": row["price_to_iv_ratio"],
+                "mos": v.get("mos_required") if v.get("mos_required") is not None else 0.25,
+                "action": row["action_signal"],
                 "rs": row["rs_rank"],
                 "st2": bool(row["trend_template_pass"]),
-                "vcp_p": bool(row["vcp_pass"]),
                 "vcp_s": row["vcp_score_100"],
-                "pivot": row.get("pivot_price"),
-                "stop": row.get("stop_loss"),
-                "buy_max": row.get("buy_zone_max"),
+                "vcp_p": bool(row["vcp_pass"]),
+                "pivot": m.get("pivot_price") if m.get("pivot_price") is not None else row.get("pivot_price"),
+                "low": m.get("last_low") if m.get("last_low") is not None else row.get("last_low"),
+                "atr14": m.get("atr14"),
+                "stop": m.get("stop_loss") if m.get("stop_loss") is not None else row.get("stop_loss"),
+                "shares": m.get("recommended_shares") if m.get("recommended_shares") is not None else row.get("recommended_shares"),
+                "quad": row["quadrant"],
+                "res_score": row["resonance_score"],
+                "avg_vol50": m.get("avg_vol50"),
+                "dte": m.get("days_to_earnings") if m.get("days_to_earnings") is not None else row.get("days_to_earnings"),
             },
-            "val": v,
-            "mm": m,
-            "res": res,
-            "bars": [[b["trade_date"][5:], b["close"], b["sma50"], b["sma200"], b["volume"]] for b in hist[-90:]],
+            "dcfInputs": {
+                "oe_ps": oe_ps,
+                "net_cash_ps": net_cash_ps,
+                "cagr": cagr,
+                "avail_dt": avail_dt,
+            },
+            "fBits": f_bits,
+            "st2Bits": st2_bits,
+            "beneish": beneish_comps,
+            "waves": waves,
+            "bars": [
+                [b["close_price"], b["sma50"], b["sma150"], b["sma200"], b["volume"]]
+                for b in tail_bars
+            ],
+            "barDates": (
+                [tail_bars[0]["trade_date"][5:], tail_bars[-1]["trade_date"][5:]]
+                if tail_bars
+                else [as_of[5:], as_of[5:]]
+            ),
+            "res": {
+                "biz": res_full.get("business_overview", ""),
+                "mr": moat.get("rating", "NONE"),
+                "ml": moat.get("label", ""),
+                "ms": moat.get("sources") or [],
+                "mq": moat.get("quant_verification", ""),
+                "cat": res_full.get("catalysts") or [],
+                "rsk": res_full.get("risks") or [],
+                "st": pb.get("strategy_type", ""),
+                "hh": pb.get("holding_horizon", ""),
+                "hhd": pb.get("holding_horizon_detail", ""),
+                "wb": pb.get("recommended_weight_band", ""),
+                "steps": pb.get("steps") or [],
+                "inv": pb.get("invalidation", ""),
+            },
         }
 
     meta_payload = {
@@ -205,10 +316,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             ["F1", "ROA > 0"], ["F2", "CFO > 0"], ["F3", "ROA 改善"], ["F4", "CFO > 淨利"],
             ["F5", "槓桿下降"], ["F6", "流動比改善"], ["F7", "無稀釋增發"], ["F8", "毛利率提升"], ["F9", "資產週轉提升"],
         ],
-        "st2_keys": [
-            "1_price_gt_sma150_200", "2_sma150_gt_sma200", "3_sma200_uptrend_1m", "4_sma50_gt_sma150_200",
-            "5_price_gt_sma50", "6_above_52w_low", "7_within_25pct_52w_high", "8_rs_rank_ge_70",
-        ],
+        "st2_keys": st2_keys,
         "portfolio": portfolio,
         "backtest": {
             "strategies": bt,

@@ -38,6 +38,7 @@ from app.stock_research import build_stock_research_dossier
 from app.system_portfolio import get_system_portfolio, run_system_portfolio_simulation
 from app.value_core import (
     calc_beneish_m_score,
+    dcf_cash_flow,
     filter_by_value_preset,
     solve_reverse_dcf,
     two_stage_dcf_per_share,
@@ -276,7 +277,7 @@ def get_screener(
             """
             SELECT
                 s.ticker, s.company_name, s.exchange, s.gics_sector, s.gics_industry, s.is_cyclical, s.is_active,
-                d.close_price, d.market_cap, d.avg_daily_vol_30d_usd, d.beta_2y, d.momentum_6m,
+                d.trade_date AS quote_date, d.close_price, d.market_cap, d.avg_daily_vol_30d_usd, d.beta_2y, d.momentum_6m,
                 v.*,
                 m.rs_rank, m.trend_template_pass, m.vcp_score_100, m.vcp_pass,
                 m.pivot_price, m.last_low, m.buy_zone_low, m.buy_zone_high, m.stop_loss,
@@ -494,7 +495,7 @@ def simulate_valuation(req: ValuationSimRequest) -> dict[str, Any]:
         ).fetchone()
         bar_row = conn.execute(
             """
-            SELECT close_price
+            SELECT close_price, market_cap
             FROM daily_market_data
             WHERE ticker = ? AND trade_date <= ?
             ORDER BY trade_date DESC LIMIT 1
@@ -508,12 +509,12 @@ def simulate_valuation(req: ValuationSimRequest) -> dict[str, Any]:
         if not pit_fin:
             raise HTTPException(status_code=400, detail="No PIT financials available")
         stmt = pit_fin[0]
-        shares = max(float(stmt.get("shares_diluted") or 1.0), 1.0)
-        oe = float((stmt.get("cfo") or 0.0) - (stmt.get("capex") or 0.0) - (stmt.get("stock_based_comp") or 0.0))
-        oe_ps = oe / shares
+        shares = bar_row["market_cap"] / bar_row["close_price"] if bar_row["market_cap"] and bar_row["close_price"] else max(float(stmt.get("shares_diluted") or 1.0), 1.0)
+        cyclical = conn.execute("SELECT is_cyclical FROM securities WHERE ticker=?", (t,)).fetchone()[0]
+        oe_ps = dcf_cash_flow(stmt, [r for r in pit_fin if r["period_type"] == "FY"], cyclical, shares)
         net_cash_ps = float((stmt.get("cash_and_equiv") or 0.0) - (stmt.get("total_debt") or 0.0)) / shares
-        cagr = float(val_row["fcf_cagr_5y"] or 0.05)
-        g1 = max(0.02, min(0.12, cagr))
+        cagr = float(val_row["fcf_cagr_5y"] if val_row["fcf_cagr_5y"] is not None else 0.05)
+        g1 = max(-0.15, min(0.20, cagr))
         price = req.custom_price if req.custom_price is not None else float(bar_row["close_price"])
 
         iv_dcf = max(0.0, two_stage_dcf_per_share(max(oe_ps, 0.01), g1, req.hurdle_rate, req.terminal_g) + net_cash_ps) if oe_ps > 0 else float(val_row["iv_dcf"] or 0.0)

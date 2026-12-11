@@ -39,3 +39,18 @@ docker compose up -d --build
 | `LIVE_DAILY_SCAN` | `true` (Docker) | 啟用每日至少一次全美 7,350+ 隻掛牌股實掃與動態抓入深度池 |
 | `QUANT_DB_PATH` | `quant_dual_engine.db` | SQLite 資料庫路徑（雲端掛載持久磁碟建議設 `/data/quant_dual_engine.db`） |
 | `GEMINI_API_KEY` | *(選填)* | 填入後自動啟用 Gemini 2.5 Flash 個股簡報與全球宏觀日報；未填時自動使用內建量化分析引擎 |
+
+## 每日研究助手
+
+GitHub Actions 收市後建立快照，分析宏觀新聞並為 AAPL、NVDA、KLAC 各產生一份研究簡報。股票頁可查看來源、報價日期、財報期末及折現假設。每次發佈使用獨立資料庫，行情或財報未能取得的股票會略過。伺服器時間為 UTC；工作流程在美國交易日以外也可能使用上一交易日收市價。
+
+在 GitHub Settings → Secrets and variables → Actions 設定供應商。用 Variables 的 `STOCK_AI_PROVIDER`、`MACRO_AI_PROVIDER` 分別選擇個股和宏觀報告的供應商。
+
+| Provider | Secrets | Variables（填入該 API 帳戶可用的模型 ID） |
+|---|---|---|
+| gemini | GEMINI_API_KEY | GEMINI_MODEL（選填） |
+| openai | OPENAI_API_KEY | OPENAI_MODEL |
+| anthropic | ANTHROPIC_API_KEY | ANTHROPIC_MODEL |
+| xai | XAI_API_KEY | XAI_MODEL |
+
+網頁訂閱及 API 額度各有獨立條款，請以供應商開發者平台顯示的可用額度為準。排程每項工作只選一家供應商。缺少密鑰、模型不可用或服務失敗時，簡報會顯示內建研究來源。密鑰只放在建置或後端環境。

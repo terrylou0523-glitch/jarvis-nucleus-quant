@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import time
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -313,95 +314,16 @@ def evaluate_market_regime(
     }
 
 
-def _synthesize_pit_baseline(
-    ticker: str,
-    sector: str,
-    last_close: float,
-    shares_proxy: float,
-    trade_date: str,
-) -> list[dict[str, Any]]:
-    """Build conservative PIT FY + TTM baseline when a newly scanned ticker lacks statement rows."""
-    mcap = max(1.0, last_close * shares_proxy)
-    dt = datetime.strptime(trade_date[:10], "%Y-%m-%d")
-    curr_end = (dt - timedelta(days=95)).strftime("%Y-%m-%d")
-    prev_end = (dt - timedelta(days=460)).strftime("%Y-%m-%d")
-    curr_avail = (dt - timedelta(days=5)).strftime("%Y-%m-%d")
-    prev_avail = (dt - timedelta(days=370)).strftime("%Y-%m-%d")
-
-    rev_c = mcap * 0.42
-    rev_p = mcap * 0.38
-    gm = 0.46 if sector in ("Information Technology", "Health Care", "Communication Services") else 0.34
-    gp_c, gp_p = rev_c * gm, rev_p * (gm - 0.01)
-    ebit_c, ebit_p = rev_c * 0.19, rev_p * 0.175
-    dep_c, dep_p = rev_c * 0.04, rev_p * 0.038
-    ni_c, ni_p = ebit_c * 0.78, ebit_p * 0.78
-    cfo_c, cfo_p = ni_c * 1.15, ni_p * 1.10
-    capex_c, capex_p = dep_c * 0.90, dep_p * 0.90
-    ta_c, ta_p = mcap * 0.68, mcap * 0.65
-    ca_c, ca_p = ta_c * 0.44, ta_p * 0.42
-    cash_c, cash_p = ca_c * 0.42, ca_p * 0.40
-    ar_c, ar_p = rev_c * 0.11, rev_p * 0.11
-    ppe_c, ppe_p = ta_c * 0.24, ta_p * 0.24
-    cl_c, cl_p = ta_c * 0.22, ta_p * 0.22
-    ltd_c, ltd_p = ta_c * 0.16, ta_p * 0.18
-    eq_c, eq_p = ta_c * 0.52, ta_p * 0.50
-
-    def _row(ptype: str, pend: str, pavail: str, rev: float, gp: float, ebit: float, dep: float, ni: float, cfo: float, capex: float, ta: float, ca: float, cash: float, ar: float, ppe: float, cl: float, ltd: float, eq: float) -> dict[str, Any]:
-        return {
-            "ticker": ticker,
-            "period_type": ptype,
-            "period_end_date": pend,
-            "filing_date": pavail,
-            "available_date": pavail,
-            "revenue": round(rev, 2),
-            "cost_of_revenue": round(rev - gp, 2),
-            "gross_profit": round(gp, 2),
-            "sga_expense": round(gp - ebit - dep, 2),
-            "depreciation_amort": round(dep, 2),
-            "ebit": round(ebit, 2),
-            "ebitda": round(ebit + dep, 2),
-            "interest_expense": round(ltd * 0.045, 2),
-            "tax_expense": round(ebit * 0.18, 2),
-            "pretax_income": round(ebit * 0.96, 2),
-            "net_income": round(ni, 2),
-            "cfo": round(cfo, 2),
-            "capex": round(capex, 2),
-            "stock_based_comp": round(rev * 0.015, 2),
-            "dividends_paid": round(ni * 0.18, 2),
-            "share_repurchases": round(ni * 0.22, 2),
-            "ffo": round(ni + dep, 2) if sector == "Real Estate" else None,
-            "cash_and_equiv": round(cash, 2),
-            "accounts_receivable": round(ar, 2),
-            "current_assets": round(ca, 2),
-            "ppe_net": round(ppe, 2),
-            "total_assets": round(ta, 2),
-            "current_liabilities": round(cl, 2),
-            "short_term_debt": round(ltd * 0.15, 2),
-            "long_term_debt": round(ltd, 2),
-            "total_debt": round(ltd * 1.15, 2),
-            "total_liabilities": round(ta - eq, 2),
-            "retained_earnings": round(eq * 0.65, 2),
-            "preferred_stock": 0.0,
-            "minority_interest": 0.0,
-            "shareholders_equity": round(eq, 2),
-            "tangible_book_value": round(eq * 0.85, 2),
-            "shares_diluted": round(shares_proxy, 2),
-        }
-
-    fy_curr = _row("FY", curr_end, curr_avail, rev_c, gp_c, ebit_c, dep_c, ni_c, cfo_c, capex_c, ta_c, ca_c, cash_c, ar_c, ppe_c, cl_c, ltd_c, eq_c)
-    fy_prev = _row("FY", prev_end, prev_avail, rev_p, gp_p, ebit_p, dep_p, ni_p, cfo_p, capex_p, ta_p, ca_p, cash_p, ar_p, ppe_p, cl_p, ltd_p, eq_p)
-    ttm = dict(fy_curr)
-    ttm["period_type"] = "TTM"
-    return [fy_prev, fy_curr, ttm]
-
-
 def _upsert_provider_result(conn: sqlite3.Connection, res: Any) -> None:
     s = res.security
     conn.execute(
         """
-        INSERT OR REPLACE INTO securities
+        INSERT INTO securities
         (ticker, company_name, exchange, currency, gics_sector, gics_industry, is_cyclical, is_active, delisted_date)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(ticker) DO UPDATE SET company_name=excluded.company_name,
+        gics_sector=excluded.gics_sector, gics_industry=excluded.gics_industry,
+        exchange=excluded.exchange, currency=excluded.currency, is_cyclical=excluded.is_cyclical
         """,
         (
             s["ticker"],
@@ -630,139 +552,29 @@ def _ingest_live_market_batch(
     extra_discovered: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Pass 2: Download 2y OHLCV + PIT financials for dynamic full-market discoveries + core leaders."""
-    leaders = CURATED_US_MARKET_LEADERS[: max(10, min(batch_limit, len(CURATED_US_MARKET_LEADERS)))]
-    meta_map = {t: (name, sec) for t, name, sec in leaders}
-    tickers: list[str] = []
-
-    # Prioritize newly discovered full-market Stage2/Value winners from Pass 1!
-    for disc in (extra_discovered or []):
-        sym = str(disc["ticker"]).upper().strip()
-        if sym not in meta_map:
-            meta_map[sym] = (disc.get("company_name") or sym, "Industrials")
-        if sym not in tickers:
-            tickers.append(sym)
-    for t, _, _ in leaders:
-        if t not in tickers:
-            tickers.append(t)
-    tickers = tickers[: max(batch_limit, 25)]
-
-    dl = yf.download(tickers, period="2y", auto_adjust=False, group_by="ticker", progress=False, threads=True)
-    ingested_bars = 0
-    latest_dates: dict[str, str] = {}
-    last_closes: dict[str, float] = {}
-    shares_est: dict[str, float] = {}
-
-    for t in tickers:
-        sub = _extract_ticker_df(dl, t)
-        if sub is None or len(sub) < 60:
-            continue
-        sub = sub.tail(380).copy()
-        name, sector = meta_map[t]
-        is_cyc = 1 if sector in ("Energy", "Materials") else 0
-        conn.execute(
-            """
-            INSERT OR IGNORE INTO securities
-            (ticker, company_name, exchange, currency, gics_sector, gics_industry, is_cyclical, is_active, delisted_date)
-            VALUES (?, ?, 'US', 'USD', ?, ?, ?, 1, NULL)
-            """,
-            (t, name, sector, sector, is_cyc),
-        )
-        closes = sub["Close"].astype(float).tolist()
-        adj_col = "Adj Close" if "Adj Close" in sub.columns else "Close"
-        adj_closes = sub[adj_col].fillna(sub["Close"]).astype(float).tolist()
-        vols = sub["Volume"].fillna(0).astype(int).tolist()
-
-        pit_sh = conn.execute(
-            "SELECT shares_diluted FROM financial_statements_pit WHERE ticker = ? AND shares_diluted > 0 ORDER BY period_end_date DESC LIMIT 1",
-            (t,),
-        ).fetchone()
-        if pit_sh:
-            eff_shares = float(pit_sh["shares_diluted"])
-        else:
-            avg_dollar_vol = float(np.mean([closes[k] * vols[k] for k in range(max(0, len(closes) - 30), len(closes))]))
-            est_mcap = max(8_000_000_000.0, avg_dollar_vol * 140.0)
-            eff_shares = est_mcap / max(closes[-1], 1.0)
-
-        shares_est[t] = eff_shares
-        last_closes[t] = float(closes[-1])
-
-        bar_rows = []
-        for idx, (dt_idx, row) in enumerate(sub.iterrows()):
-            c = float(row["Close"])
-            ac = float(row[adj_col]) if pd.notna(row[adj_col]) else c
-            o = float(row["Open"]) if pd.notna(row["Open"]) else c
-            h = float(row["High"]) if pd.notna(row["High"]) else max(o, c)
-            l = float(row["Low"]) if pd.notna(row["Low"]) else min(o, c)
-            v = int(row["Volume"]) if pd.notna(row["Volume"]) else 0
-            start_v = max(0, idx - 29)
-            avg_dv = float(np.mean([closes[k] * vols[k] for k in range(start_v, idx + 1)]))
-            sma200 = float(np.mean(adj_closes[max(0, idx - 199) : idx + 1]))
-            mom6 = (ac / adj_closes[idx - 126] - 1.0) if idx >= 126 else (ac / adj_closes[0] - 1.0)
-            td = pd.Timestamp(dt_idx).strftime("%Y-%m-%d")
-            bar_rows.append((
-                t, td, round(o, 4), round(max(h, o, c), 4), round(min(l, o, c), 4),
-                round(c, 4), round(ac, 4), v, round(c * eff_shares, 2), round(avg_dv, 2),
-                round(sma200, 4), round(mom6, 4), 50.0, 1.05, None,
-            ))
-            latest_dates[t] = td
-
-        conn.executemany(
-            """
-            INSERT OR REPLACE INTO daily_market_data
-            (ticker, trade_date, open_price, high_price, low_price, close_price, adj_close,
-             volume, market_cap, avg_daily_vol_30d_usd, sma_200, momentum_6m, momentum_6m_pct_rank, beta_2y, days_to_earnings)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            bar_rows,
-        )
-        ingested_bars += len(bar_rows)
-
-    existing_fin = {
-        r["ticker"]
-        for r in conn.execute("SELECT DISTINCT ticker FROM financial_statements_pit").fetchall()
-    }
-    missing = [t for t in tickers if t in latest_dates and t not in existing_fin]
-    to_fetch = missing[:20]
-
-    fetched_full = 0
-    if to_fetch:
-        prov = YFinanceProvider()
-        with ThreadPoolExecutor(max_workers=6) as pool:
-            futs = {pool.submit(prov.fetch_ticker, sym): sym for sym in to_fetch}
-            for fut in as_completed(futs):
-                try:
-                    res = fut.result()
-                    if res.success and res.security and res.financials_pit:
-                        _upsert_provider_result(conn, res)
-                        fetched_full += 1
-                except Exception:
-                    pass
-
-    still_missing_rows = {
-        r["ticker"]
-        for r in conn.execute("SELECT DISTINCT ticker FROM financial_statements_pit").fetchall()
-    }
-    synthesized = 0
-    for t in tickers:
-        if t in latest_dates and t not in still_missing_rows:
-            _, sector = meta_map[t]
-            fin_rows = _synthesize_pit_baseline(t, sector, last_closes[t], shares_est[t], latest_dates[t])
-            for fr in fin_rows:
-                cols = list(fr.keys())
-                placeholders = ",".join("?" for _ in cols)
-                conn.execute(
-                    f"INSERT OR REPLACE INTO financial_statements_pit ({','.join(cols)}) VALUES ({placeholders})",
-                    [fr[c] for c in cols],
-                )
-            synthesized += 1
-
+    core = ["KLAC", "AAPL", "NVDA"]
+    discovered = [row["ticker"] for row in extra_discovered or []]
+    leaders = [row[0] for row in CURATED_US_MARKET_LEADERS]
+    tickers = list(dict.fromkeys(core + discovered + leaders))[:max(3, batch_limit)]
+    provider = YFinanceProvider()
+    dates = {}
+    count = 0
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for res in pool.map(provider.fetch_ticker, tickers):
+            if not res.success or not res.financials_pit or not res.daily_bars:
+                logging.warning("Skipping %s: %s", res.ticker, res.message)
+                continue
+            _upsert_provider_result(conn, res)
+            dates[res.ticker] = res.daily_bars[-1]["trade_date"]
+            count += len(res.daily_bars)
     return {
         "batch_tickers_attempted": len(tickers),
-        "tickers_with_bars": len(latest_dates),
-        "bars_ingested": ingested_bars,
-        "pit_fetched_live": fetched_full,
-        "pit_baseline_proxy": synthesized,
-        "dynamic_discoveries_ingested": len(extra_discovered or []),
+        "tickers_with_bars": len(dates),
+        "bars_ingested": count,
+        "pit_fetched_live": len(dates),
+        "pit_baseline_proxy": 0,
+        "quote_dates": dates,
+        "dynamic_discoveries_ingested": len(set(discovered) & dates.keys()),
     }
 
 

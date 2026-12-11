@@ -28,6 +28,16 @@ jobs:
 
       - name: Run 100% Full-US-Market Scan & Build J.A.R.V.I.S. PWA
         env:
+          QUANT_DB_PATH: ${{ runner.temp }}/verified-market.sqlite
+          STOCK_AI_PROVIDER: ${{ vars.STOCK_AI_PROVIDER || 'gemini' }}
+          MACRO_AI_PROVIDER: ${{ vars.MACRO_AI_PROVIDER || 'gemini' }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          XAI_MODEL: ${{ vars.XAI_MODEL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python backend/scripts/build_pages_pwa.py --out-dir dist_pages --batch-limit 24
 

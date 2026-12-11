@@ -167,7 +167,7 @@ def run_scoring_pipeline(
 
         pit_ttm_list = query_pit_financials(conn, t, as_of_date, period_types=("TTM",))
         pit_fy_list = query_pit_financials(conn, t, as_of_date, period_types=("FY",))
-        pit_ttm = pit_ttm_list[0] if pit_ttm_list else (pit_fy_list[0] if pit_fy_list else None)
+        pit_ttm = max(pit_ttm_list[:1] + pit_fy_list[:1], key=lambda row: row["period_end_date"], default=None)
 
         pit_cache[t] = {
             "security": sec,

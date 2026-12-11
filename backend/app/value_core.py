@@ -237,7 +237,7 @@ def two_stage_dcf_per_share(
     hurdle_rate: float = 0.10,
     terminal_g: float = 0.025,
 ) -> float:
-    """Two-stage 10-year DCF per share: Years 1-5 at g1, Years 6-10 linearly decaying toward 0.05 (or terminal_g)."""
+    """Two-stage 10-year DCF per share: Years 1-5 at g1, Years 6-10 linearly decaying toward terminal_g."""
     if hurdle_rate <= terminal_g:
         hurdle_rate = terminal_g + 0.01
     cf = fcf_per_share
@@ -246,7 +246,7 @@ def two_stage_dcf_per_share(
         cf *= 1.0 + g1
         pv_sum += cf / ((1.0 + hurdle_rate) ** yr)
 
-    target_y10_g = 0.05 if g1 >= 0.05 else max(terminal_g, g1)
+    target_y10_g = terminal_g
     for idx, yr in enumerate(range(6, 11), start=1):
         g_yr = g1 + (target_y10_g - g1) * (idx / 5.0)
         cf *= 1.0 + g_yr
@@ -268,6 +268,9 @@ def solve_reverse_dcf(
     if fcf_per_share <= 0 or current_price <= 0:
         return None
     low, high = -0.30, 0.60
+    if not (two_stage_dcf_per_share(fcf_per_share, low, hurdle_rate, terminal_g) + net_cash_per_share <= current_price
+            <= two_stage_dcf_per_share(fcf_per_share, high, hurdle_rate, terminal_g) + net_cash_per_share):
+        return None
     for _ in range(60):
         mid = (low + high) / 2.0
         est_price = two_stage_dcf_per_share(fcf_per_share, mid, hurdle_rate, terminal_g) + net_cash_per_share
@@ -276,6 +279,18 @@ def solve_reverse_dcf(
         else:
             high = mid
     return round((low + high) / 2.0, 4)
+
+
+def dcf_cash_flow(stmt: dict, annual: list[dict], cyclical: bool, shares: float) -> float:
+    """Enterprise cash flow proxy: add back after-tax interest before the net-debt bridge."""
+    periods = annual[:3] if cyclical and annual else [stmt]
+    flows = []
+    for row in periods:
+        tax_rate = _safe_div(row.get("tax_expense"), row.get("pretax_income"), 0.21)
+        interest = abs(_nz(row.get("interest_expense")))
+        flows.append(_nz(row.get("cfo")) - _nz(row.get("capex")) - _nz(row.get("stock_based_comp"))
+                     + interest * (1 - _clamp(tax_rate, 0.0, 0.35)))
+    return statistics.mean(flows) / shares
 
 
 def compute_fcf_cagr(history_newest_first: list[dict[str, Any]]) -> float:
@@ -481,7 +496,7 @@ def score_universe_value(
             ]
         f_score, f_details = calc_piotroski_f_score(f_history)
 
-        shares = max(_nz(current_stmt.get("shares_diluted"), market_cap / max(price, 0.01)), 1.0)
+        shares = market_cap / price if market_cap > 0 and price > 0 else max(_nz(current_stmt.get("shares_diluted")), 1.0)
         cash = _nz(current_stmt.get("cash_and_equiv"))
         debt = _nz(current_stmt.get("total_debt"))
         pref = _nz(current_stmt.get("preferred_stock"))
@@ -553,10 +568,10 @@ def score_universe_value(
                 ev_ebitda = None
                 fcf_ev = None
                 warranted_ptbv = _clamp(roe / 0.10, 0.6, 2.2)
-                iv_mult = warranted_ptbv * (tbv / shares)
+                iv_multiple = warranted_ptbv * (tbv / shares)
                 iv_dcf = max(0.0, (ni / shares) / 0.105)
                 iv_fcf = max(0.0, (divs / shares) / 0.035) if divs > 0 else iv_dcf * 0.9
-                iv_base = 0.45 * iv_dcf + 0.35 * iv_mult + 0.20 * iv_fcf
+                iv_base = 0.45 * iv_dcf + 0.35 * iv_multiple + 0.20 * iv_fcf
                 fcf_cagr_5y = 0.05
                 rev_dcf_g = None
             elif sector == "Real Estate":
@@ -575,10 +590,10 @@ def score_universe_value(
                 peer_p_ffo = float(item.get("peer_median_p_ffo") or 15.0)
                 target_p_ffo = min(peer_p_ffo, 16.0)
                 ffo_ps = ffo / shares
-                iv_mult = target_p_ffo * ffo_ps
+                iv_multiple = target_p_ffo * ffo_ps
                 iv_dcf = two_stage_dcf_per_share(max(ffo_ps * 0.85, 0.01), 0.04, 0.095, 0.025)
                 iv_fcf = ffo_ps / 0.068
-                iv_base = 0.45 * iv_dcf + 0.35 * iv_mult + 0.20 * iv_fcf
+                iv_base = 0.45 * iv_dcf + 0.35 * iv_multiple + 0.20 * iv_fcf
                 fcf_cagr_5y = 0.04
                 rev_dcf_g = solve_reverse_dcf(price, ffo_ps * 0.85, 0.0, 0.095, 0.025)
             else:  # Utilities
@@ -589,11 +604,11 @@ def score_universe_value(
                 flags.append(f"Utility Model: EV/EBITDA={ev_ebitda:.2f}x, Div Cov={div_cov:.2f}x")
                 ev_ebit = ev / max(ebit, 1.0)
                 fcf_ev = owner_earnings / max(ev, 1.0)
-                iv_mult = max(0.0, (min(12.5, ev_ebitda * 1.05) * ebitda + cash - debt) / shares)
+                iv_multiple = max(0.0, (min(12.5, ev_ebitda * 1.05) * ebitda + cash - debt) / shares)
                 oe_ps = owner_earnings / shares
                 iv_dcf = two_stage_dcf_per_share(max(oe_ps, ni / shares * 0.65, 0.01), 0.035, 0.085, 0.025) + (cash - debt) / shares
                 iv_fcf = max(0.0, (ni / shares) / 0.075)
-                iv_base = 0.45 * iv_dcf + 0.35 * iv_mult + 0.20 * iv_fcf
+                iv_base = 0.45 * iv_dcf + 0.35 * iv_multiple + 0.20 * iv_fcf
                 fcf_cagr_5y = 0.035
                 rev_dcf_g = solve_reverse_dcf(price, max(oe_ps, 0.0), (cash - debt) / shares, 0.085, 0.025)
         else:
@@ -634,17 +649,17 @@ def score_universe_value(
                 _nz(r.get("cfo")) - _nz(r.get("capex")) - _nz(r.get("stock_based_comp"))
                 for r in (fy_hist[:3] if fy_hist else [current_stmt])
             ]
-            norm_oe = statistics.mean(oe_history) if (is_cyclical or len(oe_history) >= 2) else owner_earnings
+            norm_oe = statistics.mean(oe_history) if is_cyclical else owner_earnings
             norm_oe_ps = norm_oe / shares
-            ttm_oe_ps = owner_earnings / shares
 
             fcf_cagr_5y = compute_fcf_cagr(fy_hist or [current_stmt])
-            g1 = _clamp(fcf_cagr_5y, 0.02, 0.12)
+            g1 = _clamp(fcf_cagr_5y, -0.15, 0.20)
             hurdle = 0.12 if (market_cap < 2_000_000_000.0 or beta > 1.3) else 0.10
             net_cash_ps = (cash - debt) / shares
 
-            if norm_oe_ps > 0:
-                iv_dcf = two_stage_dcf_per_share(norm_oe_ps, g1, hurdle, 0.025) + net_cash_ps
+            dcf_ps = dcf_cash_flow(current_stmt, fy_hist, is_cyclical, shares)
+            if dcf_ps > 0:
+                iv_dcf = two_stage_dcf_per_share(dcf_ps, g1, hurdle, 0.025) + net_cash_ps
             elif ebit > 0:
                 iv_dcf = max(0.0, (ebit * 0.72 / shares) * 10.0 + net_cash_ps)
             else:
@@ -665,7 +680,7 @@ def score_universe_value(
             iv_fcf = max(0.0, norm_oe_ps / target_fcf_yield) if norm_oe_ps > 0 else max(0.0, iv_multiple * 0.9)
 
             iv_base = max(0.01, 0.45 * iv_dcf + 0.35 * iv_multiple + 0.20 * iv_fcf)
-            rev_dcf_g = solve_reverse_dcf(price, ttm_oe_ps if ttm_oe_ps > 0 else norm_oe_ps, net_cash_ps, hurdle, 0.025)
+            rev_dcf_g = solve_reverse_dcf(price, dcf_ps, net_cash_ps, hurdle, 0.025)
 
         # Dynamic Margin of Safety
         if roic_med >= 0.15 and f_score >= 7 and beta < 1.0:

@@ -18,7 +18,8 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 import yfinance as yf  # noqa: E402
 
-from app.ai_analyst import generate_macro_ai_brief  # noqa: E402
+from app.value_core import dcf_cash_flow
+from app.ai_analyst import generate_macro_ai_brief, generate_stock_ai_memo  # noqa: E402
 from app.backtester import WalkForwardBacktester, compute_expectancy_matrices, run_markov_monte_carlo  # noqa: E402
 from app.db import get_connection, init_db  # noqa: E402
 from app.macro_news import GLOBAL_MACRO_ASSETS, SECTOR_ETFS  # noqa: E402
@@ -90,7 +91,10 @@ def _patch_missing_quotes(macro_overview: dict) -> dict:
 
 
 def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: int = 24) -> None:
-    bootstrap_database()
+    if live_network:
+        init_db()
+    else:
+        bootstrap_database()
     with get_connection() as conn:
         scan_res = run_full_market_scan(
             conn,
@@ -99,6 +103,9 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             batch_limit=batch_limit,
             live_network=live_network,
         )
+        quote_dates = scan_res["ingestion"].get("quote_dates", {})
+        if live_network and not quote_dates:
+            raise RuntimeError("No verified equity closes and financials available")
         scanner_status = get_scanner_status(conn, live_regime=live_network)
         risk_dash = compute_risk_dashboard(conn, live_regime=live_network)
         sys_ports = {}
@@ -207,6 +214,8 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
     stocks_payload = {}
     for row in all_rows:
         tk = row["ticker"]
+        if live_network and quote_dates.get(tk) != row["quote_date"]:
+            continue
         dd = get_stock_deep_dive(tk, as_of_date=as_of)
         v = dd["valuation"]
         m = dd["mm_signal"] or {}
@@ -218,17 +227,13 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
 
         pit_fin = dd.get("pit_financials") or []
         stmt = pit_fin[0] if pit_fin else {}
-        shares_dil = max(float(stmt.get("shares_diluted") or 1.0), 1.0)
-        oe_ps = round(
-            (float(stmt.get("cfo") or 0.0) - float(stmt.get("capex") or 0.0) - float(stmt.get("stock_based_comp") or 0.0))
-            / shares_dil,
-            4,
-        ) if stmt else 0.0
+        shares_dil = max(float(row["market_cap"] / row["price"]) if row["market_cap"] and row["price"] else float(stmt.get("shares_diluted") or 1.0), 1.0)
+        oe_ps = dcf_cash_flow(stmt, [r for r in pit_fin if r["period_type"] == "FY"], row["is_cyclical"], shares_dil)
         net_cash_ps = round(
             (float(stmt.get("cash_and_equiv") or 0.0) - float(stmt.get("total_debt") or 0.0)) / shares_dil,
             4,
         ) if stmt else 0.0
-        cagr = round(float(v.get("fcf_cagr_5y") or 0.05), 4)
+        cagr = round(float(v["fcf_cagr_5y"] if v.get("fcf_cagr_5y") is not None else 0.05), 4)
         avail_dt = stmt.get("available_date") or as_of
 
         p_details = v.get("piotroski_details") or {}
@@ -251,6 +256,8 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 "name": row["company_name"],
                 "sector": row["gics_sector"],
                 "price": row["price"],
+                "quote_date": row["quote_date"],
+                "quote_source": "Yahoo Finance" if live_network else "示範資料",
                 "mcap": row["market_cap"],
                 "beta": row.get("beta_2y") if row.get("beta_2y") is not None else 1.0,
                 "gate": row["gate_status"],
@@ -290,6 +297,8 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 "net_cash_ps": net_cash_ps,
                 "cagr": cagr,
                 "avail_dt": avail_dt,
+                "period_end": stmt.get("period_end_date"),
+                "period_type": stmt.get("period_type"),
             },
             "fBits": f_bits,
             "st2Bits": st2_bits,
@@ -305,6 +314,8 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 else [as_of[5:], as_of[5:]]
             ),
             "res": {
+                "filings_url": moat.get("filings_url"),
+                "verification_question": moat.get("verification_question"),
                 "biz": res_full.get("business_overview", ""),
                 "mr": moat.get("rating", "NONE"),
                 "ml": moat.get("label", ""),
@@ -320,6 +331,19 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 "inv": pb.get("invalidation", ""),
             },
         }
+
+        # Bound scheduled memo generation to the three focus companies.
+        if live_network and tk in {"AAPL", "NVDA", "KLAC"}:
+            memo = generate_stock_ai_memo(dd["security"], v, m, dd["resonance"], res_full)
+            stocks_payload[tk]["res"]["memo"] = memo["memo_markdown"]
+            stocks_payload[tk]["res"]["memo_source"] = memo["ai_source"]
+
+    if live_network:
+        missing = {"AAPL", "NVDA", "KLAC"} - stocks_payload.keys()
+        if missing:
+            raise RuntimeError(f"Missing verified focus stocks: {sorted(missing)}")
+    if not stocks_payload:
+        raise RuntimeError("No eligible stocks to publish")
 
     meta_payload = {
         "as_of_date": as_of,

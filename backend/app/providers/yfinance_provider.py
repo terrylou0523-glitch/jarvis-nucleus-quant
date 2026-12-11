@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 from datetime import datetime
 from typing import Any
 
@@ -29,6 +30,30 @@ def _pick(df: pd.DataFrame | None, col: Any, candidates: list[str], default: flo
     return default
 
 
+def _trailing_statements(ticker):
+    balance = ticker.quarterly_balance_sheet
+    income = ticker.ttm_income_stmt
+    cashflow = ticker.ttm_cash_flow
+    matched = income.columns.intersection(cashflow.columns).intersection(balance.columns)
+    if len(matched):
+        return income[matched], balance, cashflow[matched]
+    # Reporters can refresh trailing income before the corresponding balance sheet.
+    income = ticker.quarterly_income_stmt
+    cashflow = ticker.quarterly_cashflow
+    dates = income.columns.intersection(cashflow.columns).sort_values(ascending=False)
+    dates = dates[dates <= balance.columns.max()][:4] if len(balance.columns) else dates[:0]
+    if len(dates) != 4 or dates[0] not in balance.columns or any(
+        not 70 <= (a - b).days <= 110 for a, b in zip(dates, dates[1:])
+    ):
+        return pd.DataFrame(), balance, pd.DataFrame()
+    trailing = income[dates].sum(axis=1, min_count=4)
+    for field in ("Diluted Average Shares", "Basic Average Shares"):
+        if field in trailing:
+            trailing[field] /= 4
+    flows = cashflow[dates].sum(axis=1, min_count=4)
+    return trailing.to_frame(dates[0]), balance, flows.to_frame(dates[0])
+
+
 class YFinanceProvider(MarketDataProvider):
     name = "yfinance"
 
@@ -45,6 +70,14 @@ class YFinanceProvider(MarketDataProvider):
                     message=f"No daily price history returned from Yahoo Finance for {t}",
                 )
 
+            # Daily history can include the current, unfinished US session.
+            now_et = pd.Timestamp.now(tz="America/New_York")
+            if now_et.hour < 16:
+                hist = hist[hist.index.date < now_et.date()]
+            hist = hist.dropna(subset=["Open", "High", "Low", "Close"])
+            if hist.empty:
+                return ProviderFetchResult(t, False, self.name, "No completed daily bars")
+
             info: dict[str, Any] = {}
             try:
                 info = yf_t.info or {}
@@ -56,7 +89,7 @@ class YFinanceProvider(MarketDataProvider):
             industry = info.get("industry") or ""
             is_cyclical = 1 if gics_sector in ("Energy", "Materials") else 0
             beta = float(info.get("beta") or 1.0)
-            shares_info = float(info.get("sharesOutstanding") or 1_000_000.0)
+            shares_info = float(info.get("sharesOutstanding") or 0.0)
             mcap_info = float(info.get("marketCap") or 0.0)
 
             sec = {
@@ -87,22 +120,37 @@ class YFinanceProvider(MarketDataProvider):
             except Exception:
                 days_to_earn = None
 
-            # Statements (conservative 90-day PIT delay when filing_date is unknown)
-            inc = pd.DataFrame()
-            bal = pd.DataFrame()
-            cf = pd.DataFrame()
+            if info.get("financialCurrency") not in (None, info.get("currency", "USD")):
+                return ProviderFetchResult(t, False, self.name, "Statement currency differs from quote currency")
+            filings = []
             try:
-                inc = yf_t.income_stmt
-                bal = yf_t.balance_sheet
-                cf = yf_t.cashflow
-            except Exception:
+                for filing in yf_t.sec_filings or []:
+                    form = filing.get("type")
+                    if form not in {"10-K", "10-Q"}:
+                        continue
+                    exhibit = (filing.get("exhibits") or {}).get(form, "")
+                    match = re.search(r"[-_](\d{8})\.htm", exhibit)
+                    if match:
+                        filings.append((form, pd.Timestamp(match[1]), str(filing["date"])[:10]))
+            except (ValueError, TypeError, KeyError, OSError):
                 pass
 
+            periods = [("FY", yf_t.income_stmt, yf_t.balance_sheet, yf_t.cashflow)]
+            try:
+                periods.append(("TTM", *_trailing_statements(yf_t)))
+            except Exception:
+                pass
             fin_rows: list[dict[str, Any]] = []
-            if inc is not None and not inc.empty:
+            for kind, inc, bal, cf in periods:
+                if inc is None or bal is None or cf is None:
+                    continue
                 for col in list(inc.columns)[:5]:
                     p_end = pd.Timestamp(col).strftime("%Y-%m-%d")
-                    avail = compute_available_date(p_end, None)  # Strict +90 day PIT lag
+                    # Yahoo rounds some fiscal ends to month-end. Match only the same fiscal week.
+                    filed = next((date for form, end, date in filings
+                                  if (kind == "TTM" or form == "10-K")
+                                  and abs((end - pd.Timestamp(col)).days) <= 7), None)
+                    avail = compute_available_date(p_end, filed)
                     rev = _pick(inc, col, ["Total Revenue", "Operating Revenue"], 0.0)
                     cogs = _pick(inc, col, ["Cost Of Revenue", "Reconciled Cost Of Revenue"], 0.0)
                     gp = _pick(inc, col, ["Gross Profit"], max(0.0, rev - cogs))
@@ -131,16 +179,19 @@ class YFinanceProvider(MarketDataProvider):
                     ltd = _pick(bal, col, ["Long Term Debt", "Long Term Debt And Capital Lease Obligation"], 0.0)
                     t_debt = _pick(bal, col, ["Total Debt"], std + ltd)
                     tl = _pick(bal, col, ["Total Liabilities Net Minority Interest"], cl + ltd)
-                    re = _pick(bal, col, ["Retained Earnings"], 0.0)
+                    retained_earnings = _pick(bal, col, ["Retained Earnings"], 0.0)
                     eq = _pick(bal, col, ["Stockholders Equity", "Common Stock Equity"], max(0.0, ta - tl))
                     tbv = _pick(bal, col, ["Tangible Book Value", "Net Tangible Assets"], eq)
                     sh = _pick(inc, col, ["Diluted Average Shares", "Basic Average Shares"], _pick(bal, col, ["Ordinary Shares Number", "Share Issued"], shares_info))
 
+                    if not (rev > 0 and sh > 0 and col in cf.columns and col in bal.columns
+                            and pd.notna(cf.get(col).get("Operating Cash Flow"))):
+                        continue
                     fin_rows.append({
                         "ticker": t,
-                        "period_type": "FY",
+                        "period_type": kind,
                         "period_end_date": p_end,
-                        "filing_date": None,
+                        "filing_date": filed,
                         "available_date": avail,
                         "revenue": rev,
                         "cost_of_revenue": cogs,
@@ -169,23 +220,13 @@ class YFinanceProvider(MarketDataProvider):
                         "long_term_debt": ltd,
                         "total_debt": t_debt,
                         "total_liabilities": tl,
-                        "retained_earnings": re,
+                        "retained_earnings": retained_earnings,
                         "preferred_stock": 0.0,
                         "minority_interest": 0.0,
                         "shareholders_equity": eq,
                         "tangible_book_value": tbv,
                         "shares_diluted": sh if sh > 0 else shares_info,
                     })
-
-                # Also create a TTM statement from info / latest FY adjusted with latest info where available
-                if fin_rows:
-                    ttm = dict(fin_rows[0])
-                    ttm["period_type"] = "TTM"
-                    # Keep period_end_date recent and available_date already verified
-                    if ttm["available_date"] > hist.index[-1].strftime("%Y-%m-%d"):
-                        # If annual 90-day lag falls after today, check if info provides TTM proxy cleanly, or keep strict PIT
-                        pass
-                    fin_rows.append(ttm)
 
             # Build daily bars (up to 380 bars)
             hist = hist.tail(380).copy()
@@ -199,7 +240,7 @@ class YFinanceProvider(MarketDataProvider):
             for idx, (dt_idx, row) in enumerate(hist.iterrows()):
                 c = float(row["Close"])
                 ac = float(row[adj_col]) if pd.notna(row[adj_col]) else c
-                mcap = (mcap_info if (idx == len(hist) - 1 and mcap_info > 0) else c * eff_shares)
+                mcap = (c * shares_info if (idx == len(hist) - 1 and shares_info > 0) else c * eff_shares)
                 start_v = max(0, idx - 29)
                 avg_dv = float(np.mean([closes[k] * vols[k] for k in range(start_v, idx + 1)]))
                 sma200 = float(np.mean(adj_closes[max(0, idx - 199) : idx + 1]))

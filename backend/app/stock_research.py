@@ -22,7 +22,7 @@ STOCK_DOSSIERS: dict[str, dict[str, Any]] = {
     "NVDA": {
         "business": "全球 AI 加速運算與 GPU 晶片絕對霸主，提供資料中心 AI 訓練／推論晶片（Blackwell / Hopper）、高速網絡（InfiniBand / NVLink）及 CUDA 軟件平台。",
         "moat_rating": "WIDE",
-        "moat_sources": ["CUDA 開發者生態鎖定效應", "軟硬體與高速互連全棧整合", "領先一代製程與架構研發壁壘"],
+        "moat_sources": ["CUDA 開發者生態鎖定效應", "軟硬體與高速互連全棧整合", "GPU 架構與加速運算函式庫"],
         "catalysts": ["主權 AI 與超大規模雲端廠 Blackwell 集群放量", "企業級推論與機器人邊緣運算新市場"],
         "risks": ["雲端巨頭自研 ASIC 晶片分流", "高估值對資本開支見頂高度敏感", "出口管制政策風險"],
     },
@@ -34,9 +34,9 @@ STOCK_DOSSIERS: dict[str, dict[str, Any]] = {
         "risks": ["單一大客戶集中度風險", "併購後高槓桿對利率敏感"],
     },
     "KLAC": {
-        "business": "全球半導體製程控制（Process Control）與晶圓檢測設備絕對龍頭，市佔率超過 50%，先進製程微縮越複雜對其光學與電子束檢測需求越剛性。",
+        "business": "全球半導體製程控制（Process Control）與晶圓檢測設備供應商，先進製程微縮越複雜對其光學與電子束檢測需求越剛性。",
         "moat_rating": "WIDE",
-        "moat_sources": ["50%+ 壟斷級市佔與技術壁壘", "晶圓廠認證極高轉換成本", "龐大裝機量帶來高毛利維護服務"],
+        "moat_sources": ["光學與電子束缺陷檢測技術", "晶圓廠認證極高轉換成本", "龐大裝機量帶來高毛利維護服務"],
         "catalysts": ["2nm / GAA 與 HBM 先進封裝推升檢測步驟倍增", "長期高 ROIC 與穩定回購分紅"],
         "risks": ["晶圓廠資本開支週期性波動", "半導體設備出口限制"],
     },
@@ -360,34 +360,31 @@ def build_stock_research_dossier(
         risks = list(base["risks"])
     else:
         sd = SECTOR_DEFAULTS.get(sector, SECTOR_DEFAULTS["Industrials"])
-        business = sd["biz_tpl"].format(name=name)
-        moat_sources = list(sd["moat_sources"])
-        catalysts = list(sd["catalysts"])
+        business = f"{name} 屬於 {sector}。公司產品、收入來源及客戶結構有待核實。"
+        moat_sources = ["行業研究方向：" + source for source in sd["moat_sources"]]
+        catalysts = ["行業假設：" + item for item in sd["catalysts"]]
         risks = list(sd["risks"])
-        if gate == "REJECTED_TRAP":
-            moat_rating = "NONE"
-        elif roic is not None and float(roic) >= 0.16 and f_score >= 6:
-            moat_rating = "WIDE"
-        elif roic is not None and float(roic) >= 0.10:
-            moat_rating = "NARROW"
-        else:
-            moat_rating = "NARROW" if gate in ("PASS", "SECTOR_ROUTED") else "NONE"
+        moat_rating = "UNVERIFIED"
 
-    if gate == "REJECTED_TRAP":
-        moat_rating = "NONE"
 
     roic_spread_pct = round((float(roic) - float(wacc)) * 100.0, 1) if roic is not None else None
     moat_label_map = {
         "WIDE": "寬護城河 (WIDE MOAT)",
         "NARROW": "窄護城河 (NARROW MOAT)",
-        "NONE": "無護城河 / 風險警示 (NONE)",
+        "NONE": "財務風險警示",
+        "UNVERIFIED": "待公司資料核實",
     }
     moat_quant_note = (
-        f"5 年中位 ROIC {float(roic)*100:.1f}% vs 資金成本 WACC {float(wacc)*100:.1f}%（超額資本回報 {roic_spread_pct:+.1f}%），Piotroski 財務健檢 {f_score}/9 分。"
+        f"可用財年中位 ROIC {float(roic)*100:.1f}% vs 資金成本 WACC {float(wacc)*100:.1f}%（超額資本回報 {roic_spread_pct:+.1f}%），Piotroski 財務健檢 {f_score}/9 分。"
         if roic is not None
         else f"已啟用 {sector} 行業專用評估模型，Piotroski 財務健檢 {f_score}/9 分。"
     )
 
+    evidence = {
+        "AAPL": ("0000320193", "追蹤服務收入及毛利率，並對照 iPhone 收入。若服務毛利率持續下滑，需重估生態系定價力。"),
+        "NVDA": ("0001045810", "核對資料中心收入、毛利率及客戶集中度。大型客戶轉用自研晶片會削弱 CUDA 與互連平台的優勢。"),
+        "KLAC": ("0000319201", "對照製程控制設備與服務收入。裝機後的維護需求有助驗證轉換成本，設備銷售則受晶圓廠資本開支影響。"),
+    }.get(ticker)
     # 2. Recommended Holding Horizon & Strategy Playbook
     entry_px = float(trade_plan.get("entry_price") or trade_plan.get("pivot") or 0.0)
     bz_lo = float(trade_plan.get("buy_zone_low") or entry_px)
@@ -469,6 +466,8 @@ def build_stock_research_dossier(
         "business_overview": business,
         "moat": {
             "rating": moat_rating,
+            "filings_url": f"https://www.sec.gov/edgar/browse/?CIK={evidence[0]}&owner=exclude" if evidence else None,
+            "verification_question": evidence[1] if evidence else None,
             "label": moat_label_map[moat_rating],
             "sources": moat_sources,
             "roic_spread_pct": roic_spread_pct,

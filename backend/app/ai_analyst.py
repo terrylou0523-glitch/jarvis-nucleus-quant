@@ -66,6 +66,45 @@ def _call_gemini(prompt: str, api_key: str) -> tuple[str, str] | None:
     return None
 
 
+def _research_model(task: str) -> tuple[str, str, str]:
+    provider = os.getenv(f"{task}_AI_PROVIDER", os.getenv("RESEARCH_AI_PROVIDER", "gemini")).lower()
+    keys = {"gemini": "GEMINI_API_KEY", "openai": "OPENAI_API_KEY",
+            "anthropic": "ANTHROPIC_API_KEY", "xai": "XAI_API_KEY"}
+    model = os.getenv(f"{provider.upper()}_MODEL", "").strip()
+    return provider, os.getenv(keys.get(provider, "UNCONFIGURED_PROVIDER"), "").strip(), model
+
+
+def _research_call(prompt: str, provider: str, key: str, model: str) -> tuple[str, str] | None:
+    if provider == "gemini":
+        return _call_gemini(prompt, key)
+    if not model:
+        return None
+    messages = [{"role": "user", "content": prompt}]
+    headers = {"Content-Type": "application/json"}
+    payload = {"model": model, "messages": messages}
+    if provider == "anthropic":
+        url = "https://api.anthropic.com/v1/messages"
+        headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
+        payload["max_tokens"] = 1500
+    elif provider in ("openai", "xai"):
+        url = ("https://api.openai.com" if provider == "openai" else "https://api.x.ai") + "/v1/chat/completions"
+        headers["Authorization"] = f"Bearer {key}"
+        payload["max_completion_tokens" if provider == "openai" else "max_tokens"] = 1500
+    else:
+        return None
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            result = json.load(response)
+        if provider == "anthropic":
+            text = "\n".join(part["text"] for part in result["content"] if part["type"] == "text")
+        else:
+            text = result["choices"][0]["message"]["content"]
+        return (text.strip(), model) if isinstance(text, str) and text.strip() else None
+    except (OSError, ValueError, IndexError, KeyError, TypeError):
+        return None
+
+
 def generate_stock_ai_memo(
     security: dict[str, Any],
     valuation: dict[str, Any],
@@ -79,7 +118,7 @@ def generate_stock_ai_memo(
     Uses Gemini API (`GEMINI_API_KEY`) when configured; otherwise synthesizes a rich
     deterministic research brief grounded in the quantitative valuation & moat dossier.
     """
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    provider, api_key, model = _research_model("STOCK")
     ticker = security.get("ticker", "")
     name = security.get("company_name", ticker)
 
@@ -87,7 +126,7 @@ def generate_stock_ai_memo(
         prompt = (
             f"你是一位資深美股對沖基金研究總監（J.A.R.V.I.S. 量化助手）。請用簡潔、專業、條理分明的繁體中文（港台金融術語），"
             f"為美股 {ticker} ({name}, 行業: {security.get('gics_sector')}) 撰寫一份精煉的投資備忘錄（約 280 字），涵蓋：\n"
-            f"1. 核心商業模式與經濟護城河評價（評級：{dossier['moat']['label']}，ROIC 驗證：{dossier['moat']['quant_verification']}）\n"
+            f"資料不足請標示待核實。業務摘要：{dossier['business_overview']}。研究假設：{dossier['moat']['sources']}。1. 核心商業模式與經濟護城河評價（評級：{dossier['moat']['label']}，ROIC 驗證：{dossier['moat']['quant_verification']}）\n"
             f"2. 雙引擎量化診斷（象限：{resonance.get('quadrant')}，法證：{valuation.get('gate_status')}，"
             f"P/IV：{valuation.get('price_to_iv_ratio')}x，IV_Base：${valuation.get('iv_base')}，"
             f"RS：{(mm_signal or {}).get('rs_rank')}，VCP：{(mm_signal or {}).get('vcp_score_100')}）\n"
@@ -95,13 +134,13 @@ def generate_stock_ai_memo(
             f"（買入區 {dossier['playbook']['entry_zone']}、停損 ${dossier['playbook']['stop_loss']}、"
             f"當前市況：{(risk_summary or {}).get('regime', {}).get('regime', 'UNKNOWN')}）。"
         )
-        res = _call_gemini(prompt, api_key)
+        res = _research_call(prompt, provider, api_key, model)
         if res is not None:
             text, used_model = res
             return {
                 "ticker": ticker,
-                "ai_source": f"GEMINI_LIVE:{used_model}",
-                "gemini_available": True,
+                "ai_source": f"{provider.upper()}_LIVE:{used_model}",
+                "gemini_available": provider == "gemini",
                 "memo_markdown": text,
             }
 
@@ -133,7 +172,7 @@ def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
     and live news headlines into an actionable Cantonese/Traditional Chinese daily macro briefing.
     Uses Gemini Flash models if GEMINI_API_KEY is present; otherwise builds a structured quantitative brief.
     """
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    provider, api_key, model = _research_model("MACRO")
     yc = macro_data.get("yield_curve") or {}
     br = macro_data.get("full_market_breadth") or {}
     ns = macro_data.get("news_summary") or {}
@@ -151,12 +190,12 @@ def generate_macro_ai_brief(macro_data: dict[str, Any]) -> dict[str, Any]:
             f"- 最新頭條：{' | '.join(top_news)}\n"
             f"請分三點輸出：1) 大市與流動性診斷 2) 全球新聞核心衝擊 3) 具體倉位與風控執行建議。"
         )
-        res = _call_gemini(prompt, api_key)
+        res = _research_call(prompt, provider, api_key, model)
         if res is not None:
             text, used_model = res
             return {
-                "ai_source": f"GEMINI_LIVE:{used_model}",
-                "gemini_available": True,
+                "ai_source": f"{provider.upper()}_LIVE:{used_model}",
+                "gemini_available": provider == "gemini",
                 "brief_markdown": text,
             }
 

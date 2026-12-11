@@ -10,33 +10,40 @@
     html, body {
       margin: 0;
       padding: 0;
-      background-color: #02060d;
+      width: 100%;
+      height: 100%;
+      min-height: -webkit-fill-available;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background-color: #030812;
       color: #e6f4ff;
       font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-    /* PWA app-shell: body never scrolls, only #jarvis-scroll does -> header + dock stay fixed */
-    html, body {
-      height: 100%;
-      overflow: hidden;
-      overscroll-behavior: none;
-    }
 
+    /* Full-bleed edge-to-edge native fit on iOS Safari & iOS Home-Screen Standalone PWA */
     #jarvis-shell {
-      height: 100vh;
-      height: 100dvh;
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
       overflow: hidden;
       background:
         radial-gradient(circle at 50% 8%, rgba(0, 229, 255, 0.14) 0%, transparent 46%),
         radial-gradient(circle at 50% 0%, rgba(255, 176, 32, 0.08) 0%, transparent 34%),
-        #02060d;
+        #030812;
       color: #e6f4ff;
     }
 
     #jarvis-device {
+      flex: 1 1 auto;
       width: 100%;
-      height: 100vh;
-      height: 100dvh;
+      height: 100%;
       min-height: 0;
       overflow: hidden;
       background: #040b16;
@@ -46,15 +53,21 @@
       margin: 0 auto;
     }
 
-    @media (min-width: 481px) {
+    .desktop-only-flex {
+      display: none;
+    }
+
+    @media (min-width: 640px) and (hover: hover) and (pointer: fine) {
+      .desktop-only-flex {
+        display: flex;
+      }
       #jarvis-shell.pro-mode {
         padding: 14px 12px;
-        display: flex;
-        flex-direction: column;
         align-items: center;
         justify-content: center;
       }
       #jarvis-shell.pro-mode #jarvis-device {
+        flex: 0 1 auto;
         width: 402px;
         height: 874px;
         min-height: 0;
@@ -69,7 +82,7 @@
       }
       #jarvis-shell.wide-mode #jarvis-device {
         max-width: 1120px;
-        height: 100dvh;
+        height: 100%;
         min-height: 0;
       }
       #jarvis-shell.pro-mode .jarvis-header { padding-top: 8px; }
@@ -83,23 +96,27 @@
       overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
-      padding: 12px 12px 20px 12px;
+      padding: 12px max(12px, env(safe-area-inset-right, 0px)) 20px max(12px, env(safe-area-inset-left, 0px));
       scrollbar-width: thin;
       scrollbar-color: rgba(0, 229, 255, 0.28) transparent;
     }
 
-    /* iOS safe-area: keep header below status bar / Dynamic Island, dock above home indicator */
+    /* iOS safe-area: header clears Dynamic Island, dock sits flush at bottom above Home Indicator */
     .jarvis-header {
       flex-shrink: 0;
       position: relative;
       z-index: 30;
-      padding-top: calc(env(safe-area-inset-top, 0px) + 8px);
+      padding-top: max(env(safe-area-inset-top, 0px), 10px);
+      padding-left: max(12px, env(safe-area-inset-left, 0px));
+      padding-right: max(12px, env(safe-area-inset-right, 0px));
     }
     .jarvis-dock {
       flex-shrink: 0;
       position: relative;
       z-index: 30;
-      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
+      padding-bottom: max(env(safe-area-inset-bottom, 0px), 8px);
+      padding-left: max(8px, env(safe-area-inset-left, 0px));
+      padding-right: max(8px, env(safe-area-inset-right, 0px));
     }
 
     .hud-card {
@@ -194,14 +211,14 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="J.A.R.V.I.S." />
-  <meta name="theme-color" content="#02060d" />
+  <meta name="theme-color" content="#030812" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
 </head>
 <body>
   <div id="jarvis-shell" class="pro-mode">
-    <div class="hidden sm:flex items-center justify-between w-full max-w-[402px] mb-2 text-xs font-mono text-[#84a9c9]">
+    <div class="desktop-only-flex items-center justify-between w-full max-w-[402px] mb-2 text-xs font-mono text-[#84a9c9]">
       <span>J.A.R.V.I.S. // iPHONE 16 PRO (402×874)</span>
       <button id="btn-frame-toggle" type="button" class="px-2.5 py-1 rounded-full border border-[#00e5ff]/40 bg-[#071426] text-[#00e5ff] font-semibold">
         402×874 PRO ⇄ WIDE
@@ -210,8 +227,8 @@
 
     <div id="jarvis-device">
       <!-- Minimal, Clean Top Bar (Zero Truncation) -->
-      <header class="jarvis-header shrink-0 px-3 pb-2 border-b border-[#00e5ff]/20 bg-[#030914]/95">
-        <div class="hidden sm:flex justify-center mb-1.5">
+      <header class="jarvis-header shrink-0 pb-2 border-b border-[#00e5ff]/20 bg-[#030914]/95">
+        <div class="desktop-only-flex justify-center mb-1.5">
           <div class="px-4 py-0.5 rounded-full bg-black border border-[#00e5ff]/25 flex items-center gap-2 text-xs font-mono">
             <span class="w-2 h-2 rounded-full bg-[#ffb020]"></span>
             <span class="text-[#e6f4ff] tracking-wider">J.A.R.V.I.S.</span>
@@ -241,7 +258,7 @@
       <main id="jarvis-scroll" class="space-y-3"></main>
 
       <!-- Clean 5-Tab iPhone 16 Pro Bottom Thumb Dock -->
-      <nav class="jarvis-dock shrink-0 grid grid-cols-5 gap-1 px-2 pt-1.5 border-t border-[#00e5ff]/25 bg-[#030812]/95" aria-label="主導覽">
+      <nav class="jarvis-dock shrink-0 grid grid-cols-5 gap-1 pt-1.5 border-t border-[#00e5ff]/25 bg-[#030812]/95" aria-label="主導覽">
         <button id="nav-core" type="button" data-tab="core" class="dock-btn flex flex-col items-center justify-center py-1 rounded-lg text-xs transition-colors">
           <svg class="w-4 h-4 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
           <span>核心</span>
@@ -465,8 +482,23 @@
 
       function badge(text, tone) {
         const m = { success: 'badge-emerald', primary: 'badge-cyan', warning: 'badge-gold', error: 'badge-crimson', muted: 'badge-muted' };
-        return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono font-semibold ${m[tone] || m.muted}">${esc(text)}</span>`;
+        return `<span class="inline-flex items-center whitespace-nowrap px-2 py-0.5 rounded-md text-xs font-mono font-semibold ${m[tone] || m.muted}">${esc(text)}</span>`;
       }
+
+      function fmtAiSourceLabel(brief) {
+        if (!brief || !brief.gemini_available) return 'J.A.R.V.I.S. 量化宏觀引擎';
+        const src = String(brief.ai_source || '');
+        if (src.startsWith('GEMINI_LIVE:')) {
+          const mdl = src.slice('GEMINI_LIVE:'.length).replace(/-/g, ' ').toUpperCase();
+          return `${mdl} 實時解讀`;
+        }
+        return 'GEMINI AI 實時解讀';
+      }
+
+      function fmtBriefHtml(md) {
+        return esc(md || '暫無宏觀日報').replace(/\*\*(.+?)\*\*/g, '<strong class="text-[#ffffff] font-semibold">$1</strong>');
+      }
+      window.__fmtBriefHtml = fmtBriefHtml;
 
       function moatBadge(mr) {
         if (mr === 'WIDE') return badge('寬護城河', 'success');
@@ -1103,11 +1135,11 @@
               </button>
               ${STATE.macroBriefOpen ? `
                 <div id="macro-brief-box" class="hud-sub p-3 space-y-2 text-xs leading-relaxed text-[#e6f4ff]">
-                  <div class="flex items-center justify-between">
-                    ${badge(brief.gemini_available ? 'GEMINI 2.5 FLASH 實時解讀' : 'J.A.R.V.I.S. 量化宏觀引擎', brief.gemini_available ? 'success' : 'primary')}
-                    <span class="font-mono text-[#84a9c9]">${esc((macro.updated_at || '').slice(0, 16).replace('T', ' '))} UTC</span>
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    ${badge(fmtAiSourceLabel(brief), brief.gemini_available ? 'success' : 'primary')}
+                    <span class="font-mono text-[11px] text-[#84a9c9] whitespace-nowrap">${esc((macro.updated_at || '').slice(0, 16).replace('T', ' '))} UTC</span>
                   </div>
-                  <div class="whitespace-pre-line text-[#d8ecff]">${esc(brief.brief_markdown || '暫無宏觀日報')}</div>
+                  <div class="whitespace-pre-line text-[#d8ecff]">${fmtBriefHtml(brief.brief_markdown || '暫無宏觀日報')}</div>
                 </div>
               ` : ''}
             </section>
@@ -2546,7 +2578,7 @@
               const box = document.getElementById("macro-brief-box");
               if (box) {
                 const body = box.querySelector(".whitespace-pre-line");
-                if (body && b.brief_markdown) body.textContent = b.brief_markdown;
+                if (body && b.brief_markdown) body.innerHTML = window.__fmtBriefHtml ? window.__fmtBriefHtml(b.brief_markdown) : b.brief_markdown;
               }
             }
           } catch {}

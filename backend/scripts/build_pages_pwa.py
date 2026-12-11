@@ -293,6 +293,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             growth=annual[0]["net_income"]/annual[1]["net_income"]-1
             cashflow_growing=annual[0]["cfo"]>annual[1]["cfo"]>0
         fields=scan_res["ingestion"].get("research_fields",{}).get(tk,{})
+        marks[tk].update(split=fields.get("split_ratio"),dividend=fields.get("dividend"))
         event=fields.get("event")
         drift=None
         if event:
@@ -356,6 +357,8 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 "dte": m.get("days_to_earnings") if m.get("days_to_earnings") is not None else row.get("days_to_earnings"),
             },
             "dcfInputs": {
+                "gross_margin":stmt["gross_profit"]/stmt["revenue"] if stmt.get("gross_profit") and (stmt.get("revenue") or 0)>0 else None,
+                "revenue_ps":stmt["revenue"]/shares_dil if (stmt.get("revenue") or 0)>0 else None,
                 "oe_ps": oe_ps,
                 "net_cash_ps": net_cash_ps,
                 "cagr": cagr,
@@ -430,7 +433,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
 
     if live_network:
         audit=scan_res["full_market_audit"]
-        audit["entry_ready"]=bool(audit.get("ranking_ready") and scan_res["regime"].get("new_entries_allowed")
+        audit["entry_ready"]=bool(audit.get("entry_ready") and scan_res["regime"].get("new_entries_allowed")
                                   and scan_res["regime"].get("source")=="YAHOO_FINANCE_LIVE")
         for stock in stocks_payload.values():
             r=stock["row"]

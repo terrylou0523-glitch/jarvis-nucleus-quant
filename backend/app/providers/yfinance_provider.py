@@ -295,6 +295,8 @@ class YFinanceProvider(MarketDataProvider):
             sec["spread_bps"] = round(20000*(ask-bid)/(ask+bid),2) if bid and ask and 0<bid<=ask<1.1*bid else None
             sec["eps_forward"]=info.get("forwardEps")
             sec["eps_period"]=info.get("nextFiscalYearEnd")
+            sec["split_ratio"]=float(splits.iloc[-1]) if splits.iloc[-1]>0 else None
+            sec["dividend"]=float(hist["Dividends"].iloc[-1]) if "Dividends" in hist and hist["Dividends"].iloc[-1]>0 else None
             sec["event"]=None
             earnings=info.get("earningsTimestamp")
             if earnings:

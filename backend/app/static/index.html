@@ -728,6 +728,8 @@
           <div class="text-[#c5ddf2]">深度評分進度 · ${esc(a.quote_reference_session)} · 最長等候次數</div>
           <div class="grid grid-cols-3 gap-1">${Object.entries(a.groups).map(([k,v])=>`<div>${labels[k]} ${v.scored}/${v.count}<br>${v.fraction==null?'—':(100*v.fraction).toFixed(1)+'%'} · ${v.max_wait} 次</div>`).join('')}</div>
           ${!a.ranking_ready?'<p class="text-[#ffb020]">暫停新買點。待確認收市及各組至少完成 90% 評分。現有結果只供研究。</p>':''}
+          ${a.ranking_ready && a.entry_ready===false?'<p>市況未核實或禁止開新倉。</p>':''}
+          ${a.observation_archive?`<a class="text-[#00e5ff]" href="./${esc(a.observation_archive)}">查閱紙上組合採用嘅掃描版本</a>`:''}
           ${a.daily_observation?`<p>紙上觀察時間 ${esc(a.daily_observation)}</p>`:''}
         </div>`;
       }
@@ -1605,6 +1607,8 @@
                           <span class="font-mono font-bold text-sm text-[#ffb020]">${esc(r.ticker)}</span>
                           ${quadLabel(r.quad)}
                           ${moatBadge(res.mr)}
+                          ${r.quote_hold ? badge('報價待核','warning') : ''}
+                          ${r.financial_hold && r.quad!=='DATA_PENDING' ? badge('財報待核','warning') : ''}
                         </div>
                         <div class="text-xs text-[#84a9c9] truncate mt-0.5">${esc(r.name)}</div>
                       </div>
@@ -1692,6 +1696,11 @@
         const ivBase = STATE.hurdle === null || r.routed_name ? Number(r.iv_base ?? 0) : Number((0.45 * ivDcf + 0.35 * Number(r.iv_mult || ivDcf) + 0.20 * Number(r.iv_fcf || ivDcf)).toFixed(2));
         const buyCeil = Number((ivBase * (1 - mos)).toFixed(2));
         const revDcf = solveReverseDcf(r.price, oePs, ncPs, hurdle, STATE.termG);
+        // Hold revenue and non-production costs fixed. Convert the cash-flow
+        // gap to an illustrative change in gross margin at 21% marginal tax.
+        const factor=twoStageDcf(1,g1,hurdle,STATE.termG);
+        const neededMargin=di.revenue_ps>0 && di.gross_margin!=null && factor>0 && oePs>0 && !r.routed_name ?
+          di.gross_margin+((r.price-ncPs)/factor-oePs)/(.79*di.revenue_ps) : null;
         const pIv = ivBase > 0 ? r.price / ivBase : 0;
         const pinPct = Math.max(2, Math.min(98, (r.price / Math.max(ivBase * 1.5, 0.01)) * 100));
 
@@ -1823,6 +1832,7 @@
           `;
         } else {
           subHtml = `
+            ${r.iv_base==null ? '<section class="hud-card p-3 text-xs text-[#ffb020]">未有可靠估值，暫停顯示買入區間。</section>' : `
             <!-- Valuation Band & Reverse DCF -->
             <section class="hud-card p-3.5 space-y-2.5">
               <div class="flex items-center justify-between">
@@ -1849,6 +1859,8 @@
               </div>
             </section>
 
+            ${neededMargin==null?'':`<div class="hud-sub p-2 text-xs">毛利率壓力試算 · 財報 ${(di.gross_margin*100).toFixed(1)}% · 支持收市價需要 ${(neededMargin*100).toFixed(1)}%<br>沿用模型增長，固定基期收入及其他成本，以 21% 邊際稅率推算。超過 100% 代表單靠毛利改善無法支持。</div>`}
+            `}
             <!-- VCP Chart & Stage 2 -->
             <section class="hud-card p-3.5 space-y-2.5">
               <div class="flex items-center justify-between">
@@ -2617,9 +2629,17 @@
         } else {
           const bt = STATE.backtest;
           const keys = Object.keys(bt.strategies);
+          const bench=META.full_market_audit?.benchmarks;
+          const benchmarkPct=x=>x==null?'資料收集中':x.toFixed(2)+'%';
           subHtml = `
             <section class="hud-card p-3 space-y-2.5 text-xs font-mono">
               <a class="text-[#00e5ff]" href="./research/prior-momentum-ledger.csv" download>下載舊版動能逐筆對帳（2026-09-10 至 12-10）</a>
+              ${bench?`<div class="hud-sub p-2 space-y-1">
+                <div>SPY 含息回報 · ${benchmarkPct(bench.spy_total_return_pct)} · 已核對 ${bench.spy_sessions} 段</div>
+                <div>全體合資格股動能 · ${benchmarkPct(bench.universe_momentum_pct)} · 52 週升幅資料 ${bench.universe.measured ?? 0}/${bench.universe.eligible ?? 0}</div>
+                <p class="text-[#84a9c9]">按 52 週升幅排頭一成，等權重，翌日開市至收市，每邊 10 基點。與 12–2 個月動能分開計算。缺價不補算。</p>
+                <a class="text-[#00e5ff]" href="./history/benchmarks.json">查看基準成員及缺價紀錄</a>
+              </div>`:''}
               ${sp.version ? `<a class="block text-[#00e5ff]" href="./history/strategy-review.json">前瞻研究門檻及基準比較</a>` : ''}
               <div class="font-bold text-[#00e5ff]">策略對照 · ${sp.version ? `前瞻紙上組合 · ${sp.sessions} 個觀察日 · 每邊 10 基點另加價差及市場衝擊` : '歷史示範'}</div>
               <div class="overflow-x-auto hud-sub">

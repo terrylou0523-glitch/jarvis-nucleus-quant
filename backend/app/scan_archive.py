@@ -6,6 +6,8 @@ from collections import Counter
 from datetime import datetime
 from app.public_sources import exchange_close, saved_source, persist_source
 from app.strategy_review import paired_review
+from app.benchmarks import compare, market_momentum
+from app.market_policy import MIN_COVERAGE, coverage
 from app.research_signals import enrich_signals
 import statistics, math
 
@@ -40,6 +42,12 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     audit["deep_counts"] = dict(
         Counter(r["deep_status"] for r in records.values() if r.get("deep_status"))
     )
+
+    if audit.get("groups"):
+        audit["groups"] = coverage(audit)
+        audit["deep_failed"] = audit["deep_attempted"] - audit["deep_scored"]
+        if any((g["fraction"] or 0) < MIN_COVERAGE for g in audit["groups"].values()):
+            audit.update(ranking_ready=False, entry_ready=False)
     day = scan["as_of_date"]
     daily = out / "history" / "observations"
     history = []
@@ -132,6 +140,8 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     regime = scan.get("regime", {})
     obs = dict(
         ready=ready,
+        universe_momentum=market_momentum(audit.get("discovered_candidates", [])),
+        spy_total=audit.get("spy_total"),
         archive=filename,
         version=2,
         gross_limit=regime.get("max_gross_exposure_pct", 0) / 100,
@@ -155,6 +165,7 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         deep_scored=audit["deep_scored"],
         deep_attempted=audit["deep_attempted"],
         allow_entries=ready
+        and audit.get("entry_ready", False)
         and bool(scan.get("regime", {}).get("new_entries_allowed", False))
         and scan.get("regime", {}).get("source") == "YAHOO_FINANCE_LIVE",
     )
@@ -171,6 +182,41 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     if not history:
         # Render a provisional cash balance without adding an intraday observation to history.
         history = [dict(obs, targets={}, allow_entries=False, ready=False)]
+    # Add benchmark metadata to an earlier same-day observation from its own published input only.
+    supplements = out / "history" / "benchmarks"
+    for h in history:
+        sidecar = supplements / (h["date"] + ".json")
+        if sidecar.exists():
+            meta = json.loads(sidecar.read_text())
+            if meta["archive"] == h.get("archive"):
+                h.update(meta)
+        elif (
+            h["date"] == day
+            and h.get("archive")
+            and not h.get("universe_momentum")
+            and audit.get("session_confirmed")
+        ):
+            with gzip.open(out / h["archive"], "rt") as f:
+                original = json.load(f)["audit"]
+            if original.get("session_confirmed"):
+                info = dict(
+                    archive=h["archive"],
+                    universe_momentum=market_momentum(
+                        original["discovered_candidates"]
+                    ),
+                    spy_total=audit.get("spy_total"),
+                )
+                supplements.mkdir(exist_ok=True, parents=True)
+                sidecar.write_text(json.dumps(info))
+                h.update(info)
+    audit["benchmarks"] = compare(history)
+    audit["observation_archive"] = history[-1].get("archive")
+    audit["observation_day"] = (
+        history[-1]["date"] if audit["observation_archive"] else None
+    )
+    (out / "history" / "benchmarks.json").write_text(
+        json.dumps(audit["benchmarks"], allow_nan=False)
+    )
     ports = {mode: replay(history, mode) for mode in MODES}
     for mode, port in ports.items():
         cost_test = replay(history, mode, cost_bps=20)

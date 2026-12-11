@@ -130,3 +130,61 @@ def test_memo_and_roles_only_accept_exact_citation():
     )
     body, matched = _filing_memo(json.dumps(msg), [dict(url="a", excerpt=quote)])
     assert len(matched) == 1 and all(msg[k] in body for k in msg if k != "citations")
+
+
+def test_full_cohort_and_adjusted_spy():
+    from app.benchmarks import market_momentum, compare, total_return_pair
+    import pandas as pd
+
+    cohort = market_momentum([dict(ticker=str(t), chg_52w_pct=t) for t in range(10)])
+    assert cohort["top"] == ["9"]
+    frame = pd.DataFrame(
+        {"Adj Close": [100, 101]}, index=pd.to_datetime(["2026-12-10", "2026-12-11"])
+    )
+    history = [
+        dict(
+            date="2026-12-10",
+            captured_at="2026-12-10T22:00:00Z",
+            universe_momentum=cohort,
+        ),
+        dict(
+            date="2026-12-11",
+            spy_total=total_return_pair(frame),
+            bars={"9": {"open": 100, "close": 110}},
+        ),
+    ]
+    result = compare(history)
+    assert (
+        result["spy_total_return_pct"] == 1 and 9 < result["universe_momentum_pct"] < 10
+    )
+    history[-1]["bars"]["9"]["hold"] = True
+    assert compare(history)["universe_momentum_pct"] is None
+
+
+def test_verified_split_and_dividend_replay():
+    from app.forward_research import replay
+
+    history = [
+        dict(
+            date=f"2026-12-0{d}",
+            captured_at=f"2026-12-0{d}T22:00:00Z",
+            ready=True,
+            allow_entries=True,
+            bars={"A": dict(open=100, low=99, close=100)},
+            targets={"VALUE": [dict(ticker="A", stop=90, sector="X")]},
+            scored=["A"],
+        )
+        for d in (7, 8, 9)
+    ]
+    history[-1]["bars"]["A"] = dict(open=50, low=48, close=50, split=2, dividend=1)
+    port = replay(history, "VALUE")
+    assert not port["closed_count"]
+    assert (
+        port["open_positions"][0]["shares_held"]
+        == 2 * port["trade_ledger"][0]["shares"]
+        == port["dividends_usd"]
+    )
+    history[-1]["bars"]["A"] = dict(open=50, low=48, close=50)
+    port = replay(history, "VALUE")
+    assert port["rejected"][-1][-1] == "POSSIBLE_CORPORATE_ACTION"
+    assert port["open_positions"][0]["mark_date"] == "2026-12-08"

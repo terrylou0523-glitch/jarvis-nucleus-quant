@@ -80,9 +80,36 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
     pending = None
     tier = 0.01
     max_dd = 0.0
+    dividends = 0.0
+    actions = []
+    frozen = set()
     for obs in observations:
         day, bars = obs["date"], obs["bars"]
         opening = datetime.combine(datetime.fromisoformat(day).date(), time(9, 30), ET)
+
+        for sym, h in holdings.items():
+            b = bars.get(sym, {})
+            if sym in frozen:
+                continue
+            if b.get("split"):
+                ratio = b["split"]
+                if ratio <= 0 or b.get("hold"):
+                    frozen.add(sym)
+                    rejected.append([day, sym, "UNVERIFIED_SPLIT"])
+                    continue
+                h["qty"] *= ratio
+                for k in ["entry", "stop", "mark"]:
+                    h[k] /= ratio
+                actions.append([day, sym, "SPLIT", ratio])
+            elif b.get("open") and h["mark"] and abs(b["open"] / h["mark"] - 1) > 0.45:
+                frozen.add(sym)
+                rejected.append([day, sym, "POSSIBLE_CORPORATE_ACTION"])
+                continue
+            if b.get("dividend") and not b.get("hold"):
+                credit = h["qty"] * b["dividend"]
+                cash += credit
+                dividends += credit
+                actions.append([day, sym, "DIVIDEND", credit])
 
         def record(symbol, action, qty, px, reason, signal, pnl=None):
             ledger.append(
@@ -107,7 +134,7 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
             for sym in list(holdings):
                 b, h = bars.get(sym, {}), holdings[sym]
                 op = b.get("open")
-                if not op or b.get("hold"):
+                if sym in frozen or not op or b.get("hold"):
                     continue
                 if (
                     pending.get("ready", True)
@@ -130,11 +157,15 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                     )
                     del holdings[sym]
             for sym, r in wanted.items():
-                if sym in holdings or not pending.get("allow_entries", True):
+                if (
+                    sym in holdings
+                    or not pending.get("ready", True)
+                    or not pending.get("allow_entries", True)
+                ):
                     continue
                 b = bars.get(sym, {})
                 op = b.get("open")
-                if not op or b.get("hold") or len(holdings) >= 6:
+                if not op or b.get("hold") or b.get("split") or len(holdings) >= 6:
                     rejected.append([day, sym, "MISSING_OR_QUARANTINED_OPEN_OR_FULL"])
                     continue
                 px = op * (1 + trading_cost(r, min(cash, equity / 6), cost_bps))
@@ -206,7 +237,7 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                 )
         for sym, h in list(holdings.items()):
             b = bars.get(sym, {})
-            if b.get("hold"):
+            if sym in frozen or b.get("hold"):
                 continue
             if b.get("low") and b.get("open") and b["low"] <= h["stop"]:
                 px = min(b["open"], h["stop"]) * (
@@ -270,8 +301,10 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
         equity_mtm=round(equity, 2),
         invested_value=round(equity - cash, 2),
         total_return_pct=round((equity / capital - 1) * 100, 3),
-        realized_pnl_usd=round(sum(closed), 2),
-        unrealized_pnl_usd=round(equity - capital - sum(closed), 2),
+        corporate_actions=actions,
+        dividends_usd=round(dividends, 2),
+        realized_pnl_usd=round(sum(closed) + dividends, 2),
+        unrealized_pnl_usd=round(equity - capital - sum(closed) - dividends, 2),
         max_drawdown_pct=round(max_dd, 3),
         win_rate_pct=round(100 * sum(x > 0 for x in closed) / len(closed), 1)
         if closed

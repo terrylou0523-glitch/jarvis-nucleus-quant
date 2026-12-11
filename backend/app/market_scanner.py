@@ -135,7 +135,11 @@ def evaluate_market_regime(
                     qqq_sma50 = float(qqq_df["Close"].rolling(min(50, len(qqq_df))).mean().iloc[-1]) if not qqq_df.empty else qqq_close
                     iwm_close = float(iwm_df["Close"].iloc[-1]) if not iwm_df.empty else round(spy_close * 0.39, 2)
                     vix_close = float(vix_df["Close"].iloc[-1]) if not vix_df.empty else 16.2
+                    from app.benchmarks import total_return_pair
                     data = {
+                        "spy_total":total_return_pair(spy_df),
+                        "macro_day":spy_df.index[-1].date().isoformat(),
+                        "regime_verified":not vix_df.empty and vix_df.index[-1].date()==spy_df.index[-1].date(),
                         "source": "YAHOO_FINANCE_LIVE",
                         "spy_close": round(spy_close, 2),
                         "spy_sma50": round(spy_sma50, 2),
@@ -433,7 +437,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
                 "price": round(float(item.get("regularMarketPrice") or 0), 2),
                 "market_cap": round(float(item.get("marketCap") or 0), 0),
                 "pe": round(float(item.get("trailingPE") or 0), 2) if item.get("trailingPE") else None,
-                "chg_52w_pct": round(float(item.get("fiftyTwoWeekChangePercent") or 0), 1),
+                "chg_52w_pct": float(item["fiftyTwoWeekChangePercent"]) if item.get("fiftyTwoWeekChangePercent") is not None else None,
                 "tag": tag,
                 "sector": item.get("sector") or item.get("sectorKey"),
             })
@@ -517,6 +521,18 @@ def _ingest_live_market_batch(
     """Pass 2: Download 2y OHLCV + PIT financials for dynamic full-market discoveries + core leaders."""
     core = ["KLAC", "AAPL", "NVDA"]
     waiting = waiting_counts()
+    if history_dir():
+        sector_file=history_dir()/"sector-map.json"
+        sectors=json.loads(sector_file.read_text()) if sector_file.exists() else {}
+        if not sectors:
+            import gzip
+            for file in sorted((history_dir()/"scans").glob("*.json.gz"),reverse=True)[:10]:
+                with gzip.open(file,"rt") as f:
+                    for ticker,score in json.load(f)["scores"].items():
+                        if score.get("sector") and score["sector"]!="Unknown":
+                            sectors.setdefault(ticker,score["sector"])
+        for row in extra_discovered or []:
+            row["sector"]=row.get("sector") or sectors.get(row["ticker"])
     discovered = list(fair_queue(extra_discovered or [],waiting))
     held = [r[0] for r in conn.execute("SELECT DISTINCT ticker FROM portfolio_positions WHERE is_open=1")] if conn is not None else []
     tickers = list(dict.fromkeys(core + held + discovered))
@@ -616,9 +632,15 @@ def _ingest_live_market_batch(
         supplement_filing(result,result.daily_bars[-1]["trade_date"])
         _upsert_provider_result(conn,result)
         if t not in reused: cache.save(result,_now_utc())
+    if history_dir():
+        for t,res in accepted.items():
+            sector=(getattr(res,"security",None) or {}).get("gics_sector")
+            if sector and sector!="Unknown":sectors[t]=sector
+        sector_file.parent.mkdir(parents=True,exist_ok=True)
+        sector_file.write_text(json.dumps(sectors))
     return {
         "official":official,"quote_holds":quote_holds,"provider_prices":provider_prices,
-        "research_fields":{t:{k:(getattr(r,"security",None) or {}).get(k) for k in ("spread_bps","eps_forward","eps_period","event")} for t,r in accepted.items()},
+        "research_fields":{t:{k:(getattr(r,"security",None) or {}).get(k) for k in ("spread_bps","eps_forward","eps_period","event","split_ratio","dividend")} for t,r in accepted.items()},
         "cached_inputs": reused,
         "latest_periods":latest_periods,"sources":sources,
         "batch_tickers_attempted": len(tickers),
@@ -658,6 +680,7 @@ def run_full_market_scan(
     sec_info = fetch_sec_exchange_universe(live_network=live_network)
     full_audit = scan_all_us_exchange_equities(live_network=live_network)
     regime = evaluate_market_regime(conn, live_network=live_network, override=override)
+    full_audit["spy_total"]=regime.get("spy_total")
 
     ingest_stats = {
         "batch_tickers_attempted": 0,
@@ -793,8 +816,9 @@ def run_full_market_scan(
         approved=[t for t,rec in full_audit["decisions"].items() if rec.get("deep_status")=="SCORED"
                   and t not in ingest_stats["quote_holds"]]
         allow_entries=full_audit["ranking_ready"] and regime["new_entries_allowed"] and regime["source"]=="YAHOO_FINANCE_LIVE"
-        conn.execute("INSERT OR REPLACE INTO session_entry_policy VALUES (?,?,?)",(as_of_date,int(allow_entries),json.dumps(approved)))
+        allow_entries=allow_entries and regime.get("regime_verified",False) and regime.get("macro_day")==session
         full_audit["entry_ready"]=bool(allow_entries)
+        conn.execute("INSERT OR REPLACE INTO session_entry_policy VALUES (?,?,?)",(as_of_date,int(allow_entries),json.dumps(approved)))
         if not allow_entries:
             top_candidates=[]
             value_buy_cnt=prime_cnt=0

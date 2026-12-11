@@ -324,6 +324,35 @@
     </form>
   </div>
 
+  <!-- Modal 1b: Futubull Screenshot AI Import (zero-server: phone -> Gemini API directly) -->
+  <div id="futu-import-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3">
+    <div class="hud-card max-w-sm w-full p-4 space-y-3 max-h-[88vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-[#00e5ff]/25 pb-2">
+        <h2 class="text-sm font-bold text-[#ffb020]">📸 富途牛牛持倉截圖 AI 匯入</h2>
+        <button type="button" id="btn-close-futu" class="text-xs px-2.5 py-1 rounded border border-[#00e5ff]/35 text-[#84a9c9]">關閉</button>
+      </div>
+      <div class="text-xs text-[#84a9c9] leading-relaxed">喺富途牛牛「持倉」頁截圖（可揀多張），Gemini AI 會自動讀出代號、股數同成本價；你核對確認後先會寫入「我的倉」。</div>
+      <label class="block space-y-1 text-xs">
+        <span class="text-[#84a9c9]">Gemini API Key（只儲存喺你部手機）</span>
+        <input id="futu-api-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" class="w-full px-2.5 py-2 rounded-lg font-mono" placeholder="AIza..." />
+      </label>
+      <label class="block space-y-1 text-xs">
+        <span class="text-[#84a9c9]">持倉截圖（最多 6 張）</span>
+        <input id="futu-files" type="file" accept="image/*" multiple class="w-full text-xs text-[#e6f4ff]" />
+      </label>
+      <label class="block space-y-1 text-xs">
+        <span class="text-[#84a9c9]">匯入方式</span>
+        <select id="futu-mode" class="w-full px-2 py-2 rounded-lg">
+          <option value="replace">以截圖為準：取代全部現有持倉</option>
+          <option value="merge">合併：同代號更新，其餘保留</option>
+        </select>
+      </label>
+      <button type="button" id="btn-futu-scan" class="w-full py-2.5 rounded-xl text-xs font-bold btn-cyan">🤖 開始 AI 辨識</button>
+      <div id="futu-status" class="hidden p-2 rounded-lg text-xs"></div>
+      <div id="futu-preview" class="space-y-2"></div>
+    </div>
+  </div>
+
   <!-- Modal 2: Custom US Stock Evaluator -->
   <div id="custom-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3">
     <form id="custom-form" class="hud-card max-w-sm w-full p-4 space-y-3 max-h-[88vh] overflow-y-auto">
@@ -588,7 +617,12 @@
         const rm = STATE.userPortfolio.risk_manager;
         const pol = STATE.riskPolicy;
         const eq = Math.max(1, Number(rm.account_equity || 100000));
-        STATE.peakEquity = Math.max(STATE.peakEquity, eq);
+        if (rm.peak_equity) {
+          STATE.peakEquity = Math.max(Number(rm.peak_equity), eq);
+          rm.peak_equity = STATE.peakEquity;
+        } else {
+          STATE.peakEquity = Math.max(STATE.peakEquity, eq);
+        }
         const ddPct = Number(Math.max(0, ((STATE.peakEquity - eq) / STATE.peakEquity) * 100).toFixed(2));
         const regime = getEffectiveRegime();
         const openPos = STATE.userPortfolio.positions.filter((p) => p.is_open === 1 && Number(p.shares_held) > 0);
@@ -1888,6 +1922,229 @@
         render();
       }
 
+      // ==========================================
+      // 富途牛牛截圖 AI 匯入 (zero-server: iPhone -> Gemini API directly)
+      // ==========================================
+      const FUTU_KEY_STORE = 'jarvis_gemini_key_v1';
+      const FUTU_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3-flash-preview', 'gemini-2.5-flash'];
+      let futuParsed = [];
+      let futuEquity = null;
+
+      function setFutuStatus(msg, tone) {
+        const el = document.getElementById('futu-status');
+        if (!el) return;
+        if (!msg) { el.classList.add('hidden'); el.textContent = ''; return; }
+        el.className = `p-2 rounded-lg text-xs ${tone === 'error' ? 'badge-crimson' : tone === 'success' ? 'badge-emerald' : 'badge-cyan'}`;
+        el.textContent = msg;
+      }
+
+      function openFutuImportModal() {
+        let k = '';
+        try { k = localStorage.getItem(FUTU_KEY_STORE) || ''; } catch {}
+        document.getElementById('futu-api-key').value = k;
+        document.getElementById('futu-files').value = '';
+        document.getElementById('futu-preview').innerHTML = '';
+        futuParsed = [];
+        futuEquity = null;
+        setFutuStatus('', '');
+        document.getElementById('futu-import-modal').classList.remove('hidden');
+      }
+
+      function futuImageToBase64(file, maxDim = 2400) {
+        return new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => {
+            const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+            const w = Math.max(1, Math.round(img.naturalWidth * scale));
+            const h = Math.max(1, Math.round(img.naturalHeight * scale));
+            const cv = document.createElement('canvas');
+            cv.width = w; cv.height = h;
+            cv.getContext('2d').drawImage(img, 0, 0, w, h);
+            URL.revokeObjectURL(url);
+            resolve(cv.toDataURL('image/jpeg', 0.88).split(',')[1]);
+          };
+          img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('無法讀取圖片：' + file.name)); };
+          img.src = url;
+        });
+      }
+
+      function parseFutuJson(text) {
+        let s = String(text || '').trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+        try { return JSON.parse(s); } catch {}
+        const a = s.indexOf('{'), b = s.lastIndexOf('}');
+        if (a >= 0 && b > a) { try { return JSON.parse(s.slice(a, b + 1)); } catch {} }
+        return null;
+      }
+
+      function normalizeFutuRows(obj) {
+        const rows = Array.isArray(obj?.positions) ? obj.positions : (Array.isArray(obj) ? obj : []);
+        const byTicker = {};
+        rows.forEach((r) => {
+          let t = String(r.ticker || r.symbol || '').toUpperCase().trim().replace(/^US[.:]/, '').replace(/\s+/g, '');
+          const shares = Number(String(r.shares ?? r.quantity ?? '').replace(/,/g, ''));
+          const cost = Number(String(r.avg_cost ?? r.cost ?? '').replace(/,/g, ''));
+          const px = Number(String(r.current_price ?? r.price ?? '').replace(/,/g, ''));
+          if (!t || !(shares > 0) || !(cost > 0)) return;
+          const mkt = String(r.market || 'US').toUpperCase();
+          byTicker[t] = { ticker: t, name: String(r.name || ''), shares, cost, px: px > 0 ? px : null, market: mkt, include: mkt === 'US' };
+        });
+        return Object.values(byTicker);
+      }
+
+      async function callGeminiVision(apiKey, b64Images) {
+        const prompt =
+          '你係券商截圖資料擷取器。以下係「富途牛牛 / moomoo」App 嘅持倉頁截圖（可能多張、可能重疊）。\n' +
+          '請擷取每一隻持倉股票，輸出純 JSON（唔好任何解釋）：\n' +
+          '{"account_equity":250000,"positions":[{"ticker":"AAPL","name":"蘋果","shares":100,"avg_cost":185.32,"current_price":201.5,"market":"US"}]}\n' +
+          '規則：\n' +
+          '0. account_equity = 截圖頂部嘅「總資產」或「資產淨值」（美元帳戶數字）；如果見唔到或者唔係美元，填 null。\n' +
+          '1. 富途持倉列表通常係三欄：「名稱/代碼」、「市值/數量」（上市值、下數量）、「現價/成本」（上現價、下成本）。shares 用「數量」，avg_cost 用「成本」，current_price 用「現價」，切勿將市值當數量。\n' +
+          '2. ticker 只寫代號（例如 NVDA、BRK.B、00700），market 填 US / HK / CN / OTHER。\n' +
+          '3. 多張截圖重複出現嘅同一隻股票只輸出一次。數字去除逗號同貨幣符號。\n' +
+          '4. 只擷取截圖中清楚見到嘅數字，見唔清楚就略過該股，絕對唔好估。期權、現金、基金唔好輸出。';
+        const parts = [{ text: prompt }, ...b64Images.map((d) => ({ inline_data: { mime_type: 'image/jpeg', data: d } }))];
+        const body = JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: { temperature: 0, maxOutputTokens: 4096, responseMimeType: 'application/json' },
+        });
+        let lastErr = '';
+        for (const model of FUTU_MODELS) {
+          let resp;
+          try {
+            resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+              body,
+            });
+          } catch (e) { lastErr = '網絡連線失敗'; continue; }
+          if (!resp.ok) {
+            let msg = '';
+            try { msg = (await resp.json())?.error?.message || ''; } catch {}
+            if (resp.status === 400 && /api key/i.test(msg)) throw new Error('API Key 無效，請檢查後再試。');
+            if (resp.status === 401 || resp.status === 403) throw new Error('API Key 冇權限（HTTP ' + resp.status + '）：' + msg.slice(0, 120));
+            lastErr = `${model} HTTP ${resp.status}`;
+            continue;
+          }
+          const data = await resp.json();
+          const p = data?.candidates?.[0]?.content?.parts || [];
+          const text = p.filter((x) => x && !x.thought && x.text).map((x) => x.text).join('\n');
+          const obj = parseFutuJson(text);
+          if (obj) {
+            const eqv = Number(String(obj.account_equity ?? '').replace(/,/g, ''));
+            return { rows: normalizeFutuRows(obj), model, equity: eqv > 0 ? eqv : null };
+          }
+          lastErr = `${model} 回傳格式無法解析`;
+        }
+        throw new Error('AI 辨識失敗：' + (lastErr || '未知錯誤'));
+      }
+
+      function renderFutuPreview(model) {
+        const box = document.getElementById('futu-preview');
+        if (!box) return;
+        if (futuParsed.length === 0) { box.innerHTML = ''; return; }
+        box.innerHTML = `
+          <div class="text-xs font-mono text-[#84a9c9]">辨識到 ${futuParsed.length} 隻（${esc(String(model || '').replace(/-/g, ' ').toUpperCase())}）· 請核對數字，可直接修改</div>
+          ${futuParsed.map((r, i) => `
+            <div class="hud-sub p-2 space-y-1.5 text-xs">
+              <div class="flex items-center justify-between gap-2">
+                <label class="flex items-center gap-1.5">
+                  <input type="checkbox" class="futu-inc" data-i="${i}" ${r.include ? 'checked' : ''} />
+                  <input class="futu-tk w-24 px-1.5 py-1 rounded font-mono font-bold uppercase text-[#ffb020]" data-i="${i}" value="${esc(r.ticker)}" />
+                </label>
+                <span class="text-[#84a9c9] truncate max-w-[120px]">${esc(r.name)}${r.market !== 'US' ? ' · 非美股' : ''}</span>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <label class="space-y-0.5"><span class="text-[#84a9c9]">股數</span><input type="number" step="any" class="futu-sh w-full px-1.5 py-1 rounded font-mono" data-i="${i}" value="${r.shares}" /></label>
+                <label class="space-y-0.5"><span class="text-[#84a9c9]">平均成本 ($)</span><input type="number" step="any" class="futu-cost w-full px-1.5 py-1 rounded font-mono" data-i="${i}" value="${r.cost}" /></label>
+              </div>
+            </div>
+          `).join('')}
+          <div class="hud-sub p-2 space-y-1.5 text-xs">
+            <label class="flex items-center gap-1.5 text-[#e6f4ff]">
+              <input type="checkbox" id="futu-eq-inc" ${futuEquity ? 'checked' : ''} />
+              <span>同步帳戶總資產作為風控本金 (USD)</span>
+            </label>
+            <input type="number" step="any" id="futu-eq" class="w-full px-1.5 py-1 rounded font-mono" value="${futuEquity || ''}" placeholder="截圖未見總資產，可手動輸入" />
+          </div>
+          <button type="button" id="btn-futu-confirm" class="w-full py-2.5 rounded-xl text-xs font-bold btn-gold">✅ 確認匯入「我的倉」</button>
+        `;
+        box.querySelectorAll('.futu-inc').forEach((el) => el.addEventListener('change', () => { futuParsed[Number(el.dataset.i)].include = el.checked; }));
+        box.querySelectorAll('.futu-tk').forEach((el) => el.addEventListener('input', () => { futuParsed[Number(el.dataset.i)].ticker = el.value.toUpperCase().trim(); }));
+        box.querySelectorAll('.futu-sh').forEach((el) => el.addEventListener('input', () => { futuParsed[Number(el.dataset.i)].shares = Number(el.value); }));
+        box.querySelectorAll('.futu-cost').forEach((el) => el.addEventListener('input', () => { futuParsed[Number(el.dataset.i)].cost = Number(el.value); }));
+        document.getElementById('futu-eq')?.addEventListener('input', (e) => { if (Number(e.target.value) > 0) document.getElementById('futu-eq-inc').checked = true; });
+        document.getElementById('btn-futu-confirm')?.addEventListener('click', applyFutuImport);
+      }
+
+      async function runFutuScan() {
+        const key = document.getElementById('futu-api-key').value.trim();
+        const files = Array.from(document.getElementById('futu-files').files || []).slice(0, 6);
+        if (!key) { setFutuStatus('請先輸入 Gemini API Key（可喺 aistudio.google.com 免費申請）。', 'error'); return; }
+        if (files.length === 0) { setFutuStatus('請揀選最少一張富途持倉截圖。', 'error'); return; }
+        try { localStorage.setItem(FUTU_KEY_STORE, key); } catch {}
+        const btn = document.getElementById('btn-futu-scan');
+        btn.disabled = true;
+        document.getElementById('futu-preview').innerHTML = '';
+        try {
+          setFutuStatus(`正在壓縮 ${files.length} 張截圖…`, 'info');
+          const imgs = [];
+          for (const f of files) imgs.push(await futuImageToBase64(f));
+          setFutuStatus('Gemini AI 辨識中（約 5–20 秒）…', 'info');
+          const { rows, model, equity } = await callGeminiVision(key, imgs);
+          futuParsed = rows;
+          futuEquity = equity;
+          if (rows.length === 0) { setFutuStatus('截圖入面搵唔到可辨識嘅持倉，請確認係富途「持倉」頁並且數字清晰。', 'error'); return; }
+          setFutuStatus(`辨識完成：${rows.length} 隻持倉${equity ? ` · 總資產 $${Math.round(equity).toLocaleString()}` : ''}。請核對後按「確認匯入」。`, 'success');
+          renderFutuPreview(model);
+        } catch (e) {
+          setFutuStatus(String(e?.message || e), 'error');
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      function applyFutuImport() {
+        const picks = futuParsed.filter((r) => r.include && r.ticker && r.shares > 0 && r.cost > 0);
+        if (picks.length === 0) { setFutuStatus('未有剔選任何有效持倉。', 'error'); return; }
+        const mode = document.getElementById('futu-mode').value;
+        const pf = STATE.userPortfolio;
+        const eqVal = Number(document.getElementById('futu-eq')?.value);
+        const syncEq = Boolean(document.getElementById('futu-eq-inc')?.checked) && eqVal > 0;
+        if (syncEq) {
+          pf.risk_manager.account_equity = Number(eqVal.toFixed(2));
+          pf.risk_manager.peak_equity = Number(eqVal.toFixed(2));
+          STATE.peakEquity = Number(eqVal.toFixed(2));
+        }
+        if (mode === 'replace') { pf.positions = []; pf.alerts = []; }
+        let added = 0, updated = 0;
+        picks.forEach((r) => {
+          const stk = STOCKS[r.ticker]?.row;
+          const stop = Number((r.cost * 0.92).toFixed(2));
+          const exist = pf.positions.find((p) => p.ticker === r.ticker && p.is_open === 1);
+          if (exist) {
+            exist.shares_held = r.shares; exist.shares_initial = r.shares; exist.avg_cost_basis = r.cost;
+            if (r.px) exist.current_price = r.px;
+            updated++;
+            return;
+          }
+          const newId = Math.max(0, ...pf.positions.map((p) => p.position_id)) + 1;
+          pf.positions.unshift({
+            position_id: newId, ticker: r.ticker, company_name: stk?.name || r.name || (r.ticker + ' (富途匯入)'),
+            gics_sector: stk?.sector || 'Information Technology', engine_type: 'RESONANCE', strategy_tag: 'FUTU_IMPORT',
+            entry_date: localTodayStr(), shares_initial: r.shares, shares_held: r.shares, avg_cost_basis: r.cost,
+            current_price: stk?.price || r.px || r.cost, initial_stop_loss: stop, current_stop_loss: stop,
+            free_roll_active: 0, partial_sold_2r: 0, is_open: 1,
+          });
+          added++;
+        });
+        saveUserPortfolio();
+        document.getElementById('futu-import-modal').classList.add('hidden');
+        STATE.tab = 'my'; STATE.mySubTab = 'holdings';
+        STATE.banner = `富途截圖匯入完成：新增 ${added} 隻 · 更新 ${updated} 隻（${mode === 'replace' ? '已取代舊持倉' : '合併模式'}）${syncEq ? ` · 風控本金 $${Math.round(eqVal).toLocaleString()}` : ''}。預設停損為成本 -8%，可按「編輯」調整。`;
+        render();
+      }
+
       function renderMy() {
         const rk = computeUserRisk();
         const pol = STATE.riskPolicy;
@@ -1905,6 +2162,7 @@
                   <button id="btn-add-my-pos" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold btn-gold">+ 新增持倉</button>
                 </div>
               </div>
+              <button id="btn-futu-import" type="button" class="w-full py-2 rounded-xl text-xs font-bold btn-cyan">📸 富途牛牛截圖一鍵匯入（AI 自動辨識）</button>
               <div class="grid grid-cols-3 gap-1.5 text-xs font-mono tabular-nums">
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">持倉市值</div><strong>$${Math.round(rk.invested).toLocaleString()}</strong></div>
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">浮動損益</div><strong class="${rk.unrealizedUsd >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${rk.unrealizedUsd >= 0 ? '+' : ''}$${Math.round(rk.unrealizedUsd).toLocaleString()}</strong></div>
@@ -1917,7 +2175,7 @@
               ${rk.posList.length === 0 ? `
                 <div class="hud-card p-6 text-center space-y-2">
                   <div class="text-sm font-semibold text-[#e6f4ff]">尚未輸入個人持倉</div>
-                  <div class="text-xs text-[#84a9c9]">點擊上方「+ 新增持倉」登記你目前持有的美股，系統將即時套用 5 層風控監測。</div>
+                  <div class="text-xs text-[#84a9c9]">點擊「📸 富途牛牛截圖一鍵匯入」上載持倉截圖，或者用「+ 新增持倉」手動登記，系統將即時套用 5 層風控監測。</div>
                 </div>
               ` : rk.posList.map((p) => `
                 <div class="hud-card p-3 space-y-2 text-xs">
@@ -1934,13 +2192,13 @@
                       <div class="text-[#84a9c9]">${p.pnlUsd >= 0 ? '+' : ''}$${Math.round(p.pnlUsd).toLocaleString()}</div>
                     </div>
                   </div>
-                  <div class="flex items-center justify-between font-mono text-[#84a9c9] pt-1 border-t border-[#00e5ff]/15">
+                  <div class="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[#84a9c9] pt-1 border-t border-[#00e5ff]/15">
                     <span>停損 <strong class="text-[#ff6b84]">$${p.stopPx.toFixed(2)}</strong> · R值 <strong>${p.rMult.toFixed(1)}R</strong></span>
-                    <div class="flex items-center gap-1">
-                      <button type="button" data-my-act="edit" data-pid="${p.position_id}" class="my-pos-btn px-2 py-1 rounded hud-sub text-[#00e5ff]">編輯</button>
-                      <button type="button" data-my-act="trim" data-pid="${p.position_id}" class="my-pos-btn px-2 py-1 rounded hud-sub text-[#ffb020]">減半</button>
-                      <button type="button" data-my-act="close" data-pid="${p.position_id}" class="my-pos-btn px-2 py-1 rounded hud-sub text-[#ff6b84]">平倉</button>
-                      <button type="button" data-my-act="view" data-ticker="${esc(p.ticker)}" class="my-pos-btn px-2 py-1 rounded hud-sub text-[#e6f4ff]">詳情</button>
+                    <div class="flex items-center gap-1 shrink-0">
+                      <button type="button" data-my-act="edit" data-pid="${p.position_id}" class="my-pos-btn whitespace-nowrap px-2 py-1 rounded hud-sub text-[#00e5ff]">編輯</button>
+                      <button type="button" data-my-act="trim" data-pid="${p.position_id}" class="my-pos-btn whitespace-nowrap px-2 py-1 rounded hud-sub text-[#ffb020]">減半</button>
+                      <button type="button" data-my-act="close" data-pid="${p.position_id}" class="my-pos-btn whitespace-nowrap px-2 py-1 rounded hud-sub text-[#ff6b84]">平倉</button>
+                      ${STOCKS[p.ticker] ? `<button type="button" data-my-act="view" data-ticker="${esc(p.ticker)}" class="my-pos-btn whitespace-nowrap px-2 py-1 rounded hud-sub text-[#e6f4ff]">詳情</button>` : ''}
                     </div>
                   </div>
                 </div>
@@ -2056,6 +2314,7 @@
         document.getElementById('jarvis-scroll').innerHTML = html;
         document.querySelectorAll('.my-sub-btn').forEach((b) => b.addEventListener('click', () => { STATE.mySubTab = b.dataset.mysub; renderMy(); }));
         document.getElementById('btn-add-my-pos')?.addEventListener('click', () => openMyPosModal(null));
+        document.getElementById('btn-futu-import')?.addEventListener('click', openFutuImportModal);
         document.getElementById('btn-clear-my-pos')?.addEventListener('click', () => {
           STATE.userPortfolio.positions = [];
           STATE.userPortfolio.alerts = [];
@@ -2453,6 +2712,8 @@
       });
 
       // Personal Holding Modal handlers
+      document.getElementById('btn-close-futu')?.addEventListener('click', () => document.getElementById('futu-import-modal').classList.add('hidden'));
+      document.getElementById('btn-futu-scan')?.addEventListener('click', runFutuScan);
       document.getElementById('btn-close-my-pos')?.addEventListener('click', () => document.getElementById('my-pos-modal').classList.add('hidden'));
       document.getElementById('mp-ticker')?.addEventListener('change', (e) => {
         const t = e.target.value.toUpperCase().trim();

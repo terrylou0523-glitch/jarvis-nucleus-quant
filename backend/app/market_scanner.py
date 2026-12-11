@@ -334,8 +334,18 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
     offset = 0
     pages = 0
     total_reported = 0
+    recovery=None
     while True:
-        res = yf.screen(query, size=250, offset=offset, sortField="intradaymarketcap", sortAsc=False)
+        try:
+            res = yf.screen(query, size=250, offset=offset, sortField="intradaymarketcap", sortAsc=False)
+        except Exception as error:
+            from app.session_quotes import recover_quotes
+            restored=recover_quotes(roster,_now_utc())
+            if not restored:raise
+            quotes,recovery=restored
+            recovery["error"]=type(error).__name__
+            logging.warning("Screener unavailable. Refiltering %d records from %s",len(quotes),recovery["archive"])
+            break
         if pages == 0:
             total_reported = int(res.get("total") or 0)
         batch = res.get("quotes") or []
@@ -362,7 +372,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
     missing = sorted((roster.keys() - quotes.keys()) | {
         t for t,q in quotes.items() if not q.get("regularMarketPrice") or not session_date(q)
         or session_date(q)<current_day})
-    if missing:
+    if missing and not recovery:
         from yfinance.data import YfData
         client = YfData()
         for start in range(0, len(missing), 80):
@@ -385,7 +395,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
     observed_days = Counter(quote_days.values())
     if not observed_days:
         raise RuntimeError("Market data provider returned no dated quotes")
-    reference_day = observed_days.most_common(1)[0][0]
+    reference_day = recovery["day"] if recovery else observed_days.most_common(1)[0][0]
     valid = [q for q in all_quotes if (q.get("regularMarketPrice") or 0)>0 and quote_days.get(q.get("symbol"),"")>=reference_day]
     adv = sum(1 for x in valid if (x.get("regularMarketChangePercent") or 0) > 0)
     dec = sum(1 for x in valid if (x.get("regularMarketChangePercent") or 0) < 0)
@@ -464,6 +474,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
         decisions[ticker] = {"status": status, "in_directory": ticker in roster,
                              "listing": roster.get(ticker),
                              "price": q.get("regularMarketPrice"), "quote_time": q.get("regularMarketTime"),
+                             "change_pct": q.get("regularMarketChangePercent"),"year_pct":q.get("fiftyTwoWeekChangePercent"),
                              "market_cap": q.get("marketCap"), "volume_3m": q.get("averageDailyVolume3Month"),
                              "sma50": q.get("fiftyDayAverage"), "sma200": q.get("twoHundredDayAverage"),
                              "low52": q.get("fiftyTwoWeekLow"), "high52": q.get("fiftyTwoWeekHigh"),
@@ -472,6 +483,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
                              "currency": q.get("currency"), "prev_close": q.get("regularMarketPreviousClose")}
     return {
         "mode": "FULL_MARKET_DIRECTORY_RECONCILED",
+        "quote_recovery":recovery,
         "decisions": decisions,
         "pages_fetched": pages,
         "duration_sec": elapsed,
@@ -826,7 +838,7 @@ def run_full_market_scan(
         full_audit["official"]=ingest_stats["official"]
         full_audit["groups"]=coverage(full_audit)
         full_audit["deep_scored"] = sum(r.get("deep_status") == "SCORED" for r in full_audit["decisions"].values())
-        full_audit["ranking_ready"]=full_audit["session_confirmed"] and all(
+        full_audit["ranking_ready"]=not full_audit.get("quote_recovery") and full_audit["session_confirmed"] and all(
             r["fraction"] is not None and r["fraction"]>=MIN_COVERAGE for r in full_audit["groups"].values())
         approved=[t for t,rec in full_audit["decisions"].items() if rec.get("deep_status")=="SCORED"
                   and t not in ingest_stats["quote_holds"]]

@@ -124,3 +124,57 @@ def test_gemini_retries_invalid_json_once_and_counts_usage(monkeypatch):
             candidates=[dict(content=dict(parts=[dict(thought=True, text="ignored")]))]
         )
     )
+
+
+def test_same_session_recovery_rechecks_fresh_roster(monkeypatch, tmp_path):
+    from app import market_scanner as scanner
+    from app.session_quotes import recover_quotes
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 11, 22, 50, tzinfo=timezone.utc)
+    monkeypatch.setenv("SCAN_PENDING_PATH", str(tmp_path / "pending.json"))
+    (tmp_path / "scans").mkdir()
+
+    def quote():
+        return dict(
+            status="NO_SIGNAL",
+            price=25,
+            market_cap=400000000,
+            volume_3m=100000,
+            pe=10,
+            eps=1,
+            in_directory=True,
+            quote_time=now.timestamp(),
+        )
+
+    records = {str(i): quote() for i in range(25)}
+    roster = {t: {} for t in records if t != "7"}
+    roster["NEW"] = {}
+    records["2"]["quote_time"] -= 86400
+    panel = dict(
+        date="2026-12-11",
+        captured_at="2026-12-11T22:30:00Z",
+        audit=dict(
+            quote_reference_session="2026-12-11",
+            session_confirmed=True,
+            decisions=records,
+            total_exchange_equities=len(records),
+        ),
+    )
+    with gzip.open(tmp_path / "scans/a.json.gz", "wt") as f:
+        json.dump(panel, f)
+    monkeypatch.setattr(scanner, "listed_equities", lambda: roster)
+    monkeypatch.setattr(scanner, "_now_utc", lambda: now)
+
+    def fail(*args, **kwargs):
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(scanner.yf, "screen", fail)
+    result = scanner.scan_all_us_exchange_equities()
+    assert result["quote_recovery"]["day"] == "2026-12-11"
+    assert result["decisions"]["NEW"]["status"] == "MISSING_QUOTE"
+    assert result["decisions"]["2"]["status"] == "STALE_QUOTE"
+    assert result["decisions"]["3"]["status"] == "QUALIFIED"
+    assert "7" not in result["decisions"]
+    assert not recover_quotes(roster, now.replace(day=12))
+    assert not recover_quotes(roster, now.replace(hour=15))

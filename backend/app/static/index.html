@@ -732,6 +732,7 @@
               <p class="text-[#84a9c9]">供應商失敗 ${a.qualified_outcomes.PROVIDER_FAILED || 0} · 缺財報 ${a.qualified_outcomes.MISSING_FINANCIALS || 0} · 缺當日評分 ${a.qualified_outcomes.NO_CURRENT_SCORE || 0}</p>
               <p>全輪重用同日數據 ${a.cache_hits || 0} 隻 · 補回年報 ${a.annual_recoveries || 0} 份</p>
             </div></details>` : ''}
+          ${a.quote_recovery?`<p class="text-[#ffb020]">即時來源暫時無法使用，已按最新名冊重新篩選同日收市資料。<a href="./${esc(a.quote_recovery.archive)}">查閱 ${esc(a.quote_recovery.observed_at)} 原始紀錄</a></p>`:''}
           ${!a.ranking_ready?'<p class="text-[#ffb020]">暫停新買點。待確認收市及各組至少完成 90% 評分。現有結果只供研究。</p>':''}
           ${a.ranking_ready && a.entry_ready===false?'<p>市況未核實或禁止開新倉。</p>':''}
           ${a.observation_archive?`<a class="text-[#00e5ff]" href="./${esc(a.observation_archive)}">查閱紙上組合採用嘅掃描版本</a>`:''}

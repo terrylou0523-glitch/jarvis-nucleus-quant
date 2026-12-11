@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jarvis-nucleus-v3-pages';
+const CACHE_NAME = 'jarvis-nucleus-v3-pages-2';
 const SHELL_ASSETS = ['./', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (event) => {

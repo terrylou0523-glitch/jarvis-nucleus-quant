@@ -15,9 +15,17 @@
       font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       -webkit-font-smoothing: antialiased;
     }
+    /* PWA app-shell: body never scrolls, only #jarvis-scroll does -> header + dock stay fixed */
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
 
     #jarvis-shell {
-      min-height: 100dvh;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
       background:
         radial-gradient(circle at 50% 8%, rgba(0, 229, 255, 0.14) 0%, transparent 46%),
         radial-gradient(circle at 50% 0%, rgba(255, 176, 32, 0.08) 0%, transparent 34%),
@@ -27,7 +35,10 @@
 
     #jarvis-device {
       width: 100%;
-      min-height: 100dvh;
+      height: 100vh;
+      height: 100dvh;
+      min-height: 0;
+      overflow: hidden;
       background: #040b16;
       display: flex;
       flex-direction: column;
@@ -46,8 +57,8 @@
       #jarvis-shell.pro-mode #jarvis-device {
         width: 402px;
         height: 874px;
-        min-height: 874px;
-        max-height: 94vh;
+        min-height: 0;
+        max-height: calc(100dvh - 60px);
         border-radius: 44px;
         border: 3px solid rgba(148, 179, 206, 0.36);
         box-shadow:
@@ -58,17 +69,37 @@
       }
       #jarvis-shell.wide-mode #jarvis-device {
         max-width: 1120px;
-        min-height: 100dvh;
+        height: 100dvh;
+        min-height: 0;
       }
+      #jarvis-shell.pro-mode .jarvis-header { padding-top: 8px; }
+      #jarvis-shell.pro-mode .jarvis-dock { padding-bottom: 8px; }
     }
 
     #jarvis-scroll {
       flex: 1 1 auto;
+      min-height: 0;
       overflow-y: auto;
       overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
       padding: 12px 12px 20px 12px;
       scrollbar-width: thin;
       scrollbar-color: rgba(0, 229, 255, 0.28) transparent;
+    }
+
+    /* iOS safe-area: keep header below status bar / Dynamic Island, dock above home indicator */
+    .jarvis-header {
+      flex-shrink: 0;
+      position: relative;
+      z-index: 30;
+      padding-top: calc(env(safe-area-inset-top, 0px) + 8px);
+    }
+    .jarvis-dock {
+      flex-shrink: 0;
+      position: relative;
+      z-index: 30;
+      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px);
     }
 
     .hud-card {
@@ -179,7 +210,7 @@
 
     <div id="jarvis-device">
       <!-- Minimal, Clean Top Bar (Zero Truncation) -->
-      <header class="shrink-0 px-3 pt-2 pb-2 border-b border-[#00e5ff]/20 bg-[#030914]/95">
+      <header class="jarvis-header shrink-0 px-3 pb-2 border-b border-[#00e5ff]/20 bg-[#030914]/95">
         <div class="hidden sm:flex justify-center mb-1.5">
           <div class="px-4 py-0.5 rounded-full bg-black border border-[#00e5ff]/25 flex items-center gap-2 text-xs font-mono">
             <span class="w-2 h-2 rounded-full bg-[#ffb020]"></span>
@@ -210,7 +241,7 @@
       <main id="jarvis-scroll" class="space-y-3"></main>
 
       <!-- Clean 5-Tab iPhone 16 Pro Bottom Thumb Dock -->
-      <nav class="shrink-0 grid grid-cols-5 gap-1 px-2 py-1.5 border-t border-[#00e5ff]/25 bg-[#030812]/95" aria-label="主導覽">
+      <nav class="jarvis-dock shrink-0 grid grid-cols-5 gap-1 px-2 pt-1.5 border-t border-[#00e5ff]/25 bg-[#030812]/95" aria-label="主導覽">
         <button id="nav-core" type="button" data-tab="core" class="dock-btn flex flex-col items-center justify-center py-1 rounded-lg text-xs transition-colors">
           <svg class="w-4 h-4 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
           <span>核心</span>

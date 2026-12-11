@@ -155,7 +155,32 @@ def test_timeout_fallback_is_bound_to_ticker_session_and_trade_date(tmp_path):
 def test_research_quotes_must_match_source_and_document():
     import json
     from app.ai_analyst import _filing_memo
-    quote="Our intellectual property is important to our business."
-    memo={"analysis":"待核實","countercase":"競爭加劇","citations":[{"url":"a","quote":quote},{"url":"b","quote":quote},{"url":"a","quote":"An entirely unsupported quotation"}]}
-    body,verified=_filing_memo(json.dumps(memo),[{"url":"a","excerpt":quote}])
-    assert verified==[{"url":"a","quote":quote}] and "反方觀點" in body
+
+    quote = "Our intellectual property is important to our business."
+    memo = {
+        "analysis": "待核實",
+        "countercase": "競爭加劇",
+        "citations": [
+            {"url": "a", "quote": quote},
+            {"url": "b", "quote": quote},
+            {"url": "a", "quote": "An entirely unsupported quotation"},
+        ],
+    }
+    body, verified = _filing_memo(json.dumps(memo), [{"url": "a", "excerpt": quote}])
+    assert verified == [{"url": "a", "quote": quote}] and "反方觀點" in body
+
+
+def test_archived_independent_evidence_keeps_dates_and_literals(tmp_path):
+    from app.public_sources import saved_source, reconcile_filings
+
+    assert not saved_source(tmp_path, "KLAC", "2026-12-09")
+    source = saved_source(tmp_path, "KLAC", "2026-12-10")
+    assert source["nasdaq_close"] == 136.25 and all(
+        doc["date"] <= source["day"] for doc in source["filings"]
+    )
+    older = source["filings"]
+    latest = [{**older[0], "excerpt": None}]
+    assert (
+        reconcile_filings(latest, older, source["day"])[0]["excerpt"]
+        == older[0]["excerpt"]
+    )

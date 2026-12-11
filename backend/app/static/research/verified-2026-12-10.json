@@ -1,0 +1,75 @@
+{
+  "AAPL": {
+    "day": "2026-12-10",
+    "nasdaq_close": 341.43,
+    "observed_at": "2026-12-11T17:03:58.254184+00:00",
+    "filings": [
+      {
+        "form": "10-K",
+        "date": "2026-11-03",
+        "period": "2026-09-26",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+        "excerpt": "Many of the Company’s competitors seek to compete primarily through aggressive pricing and very low cost structures, and by imitating the Company’s products and infringing on its intellectual property."
+      },
+      {
+        "form": "10-Q",
+        "date": "2026-07-31",
+        "period": "2026-06-27",
+        "url": "https://www.sec.gov/Archives/edgar/data/320193/000032019326000020/aapl-20260627.htm",
+        "excerpt": "The Company’s unconditional purchase obligations primarily consist of supplier arrangements, licensed intellectual property and content, and distribution rights."
+      }
+    ],
+    "quote_url": "https://api.nasdaq.com/api/quote/AAPL/historical?assetclass=stocks&fromdate=2026-12-06&todate=2026-12-10"
+  },
+  "NVDA": {
+    "day": "2026-12-10",
+    "nasdaq_close": 125.57,
+    "observed_at": "2026-12-11T17:03:57.756067+00:00",
+    "filings": [
+      {
+        "form": "10-Q",
+        "date": "2026-12-09",
+        "period": "2026-10-25",
+        "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000101/nvda-20261025.htm",
+        "excerpt": "We have included intellectual property indemnification provisions in our technology-related agreements with third parties."
+      },
+      {
+        "form": "10-Q",
+        "date": "2026-08-26",
+        "period": "2026-07-26",
+        "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/nvda-20260726.htm",
+        "excerpt": "We have included intellectual property indemnification provisions in our technology-related agreements with third parties."
+      }
+    ],
+    "quote_url": "https://api.nasdaq.com/api/quote/NVDA/historical?assetclass=stocks&fromdate=2026-12-06&todate=2026-12-10"
+  },
+  "KLAC": {
+    "day": "2026-12-10",
+    "nasdaq_close": 136.25,
+    "observed_at": "2026-12-11T17:03:59.049835+00:00",
+    "filings": [
+      {
+        "form": "10-Q",
+        "date": "2026-10-29",
+        "period": "2026-09-30",
+        "url": "https://www.sec.gov/Archives/edgar/data/319201/000031920126000034/klac-20260930.htm",
+        "excerpt": "Actions filed against us include commercial, intellectual property (“IP”), customer, and labor and employment related claims, including complaints of alleged wrongful termination and potential class action lawsuits regarding alleged violations of federal and state wage and hour and other laws."
+      },
+      {
+        "form": "10-K",
+        "date": "2026-08-06",
+        "period": "2026-06-30",
+        "url": "https://www.sec.gov/Archives/edgar/data/319201/000031920126000027/klac-20260630.htm",
+        "excerpt": "•Costly intellectual property (“IP”) disputes that could result in our inability to sell or use the challenged technology;"
+      }
+    ],
+    "quote_url": "https://api.nasdaq.com/api/quote/KLAC/historical?assetclass=stocks&fromdate=2026-12-06&todate=2026-12-10"
+  },
+  "SPY": {
+    "day": "2026-12-10",
+    "nasdaq_close": 703.5,
+    "observed_at": "2026-12-11T17:03:58.551145+00:00",
+    "filings": [],
+    "quote_url": "https://api.nasdaq.com/api/quote/SPY/historical?assetclass=etf&fromdate=2026-12-06&todate=2026-12-10"
+  }
+}

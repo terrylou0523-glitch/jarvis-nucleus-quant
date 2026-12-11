@@ -18,9 +18,10 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 import yfinance as yf  # noqa: E402
 
+from datetime import date
 import hashlib
 import os
-from app.public_sources import exchange_close, filing_evidence
+from app.public_sources import exchange_close, filing_evidence, saved_source, reconcile_filings, persist_source
 from app.scan_archive import publish_observations
 from app.value_core import dcf_cash_flow
 from app.ai_analyst import generate_macro_ai_brief, generate_stock_ai_memo  # noqa: E402
@@ -238,8 +239,14 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         previous = hist[-2]["close_price"] if len(hist)>1 else None
         hold = not previous or abs(last["close_price"]/previous-1) > .25
         independent = None
+        prior = saved_source(out_dir,tk,as_of) if live_network and tk in {"AAPL","NVDA","KLAC"} else {}
+        comparison_source = None
         if live_network and (hold or tk in {"KLAC","AAPL","NVDA"}):
             independent = exchange_close(tk,last["trade_date"])
+            comparison_source = "NASDAQ_HISTORICAL" if independent is not None else None
+            if independent is None and prior.get("day")==last["trade_date"] and prior.get("nasdaq_close"):
+                independent=prior["nasdaq_close"]
+                comparison_source="NASDAQ_ARCHIVED_SAME_DATE"
             hold = independent is None or abs(independent-last["close_price"])/max(independent,.01) > .01
         marks[tk] = dict(open=last["open_price"], low=last["low_price"], close=last["close_price"], hold=hold)
         dated_returns = {b["trade_date"]:round(b["adj_close"]/a["adj_close"]-1,7)
@@ -278,6 +285,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 "name": row["company_name"],
                 "quote_hold": hold,
                 "exchange_close": independent,
+                "exchange_close_source": comparison_source,
                 "mom_12_2": round(hist[-22]["adj_close"]/hist[-252]["adj_close"]-1,5) if len(hist)>=252 and hist[-252]["adj_close"] else None,
                 "sector": row["gics_sector"],
                 "price": row["price"],
@@ -360,7 +368,15 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
 
         # Bound scheduled memo generation to the three focus companies.
         if live_network and tk in {"AAPL", "NVDA", "KLAC"}:
-            evidence = filing_evidence(tk,as_of)
+            latest_docs = filing_evidence(tk,as_of)
+            evidence = reconcile_filings(latest_docs, prior.get("filings",[]),as_of)
+            persist_source(out_dir,tk,as_of,independent,evidence)
+            doc_period = max((r.get("period") or "" for r in evidence),default="")
+            financial_period = stmt.get("period_end_date")
+            lag = bool(doc_period and financial_period and (date.fromisoformat(doc_period)-date.fromisoformat(financial_period)).days>7)
+            stocks_payload[tk]["row"].update(financial_hold=lag,latest_filing_period=doc_period)
+            stocks_payload[tk]["res"]["filing_source"] = "SEC_LIVE" if latest_docs else "SEC_ARCHIVED"
+            res_full["financial_comparison"] = {"model_period":financial_period,"filing_period":doc_period,"model_update_pending":lag}
             res_full["filing_evidence"] = evidence
             sig = hashlib.sha256(json.dumps(["cited-v1",os.getenv("STOCK_AI_PROVIDER","gemini"),os.getenv("GEMINI_MODEL"),v,m,res_full],sort_keys=True,default=str).encode()).hexdigest()
             cache_file = out_dir/"history"/"research"/(tk+".json")

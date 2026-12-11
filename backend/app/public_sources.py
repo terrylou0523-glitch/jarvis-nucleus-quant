@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from html.parser import HTMLParser
 import json
 import re
+from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.parse import quote
 
@@ -24,7 +25,8 @@ def download(url, limit):
 
 def exchange_close(symbol, day):
     start = (date.fromisoformat(day) - timedelta(days=4)).isoformat()
-    url = f"https://api.nasdaq.com/api/quote/{quote(symbol, safe='')}/historical?assetclass=stocks&fromdate={start}&todate={day}"
+    asset_class = "etf" if symbol == "SPY" else "stocks"
+    url = f"https://api.nasdaq.com/api/quote/{quote(symbol, safe='')}/historical?assetclass={asset_class}&fromdate={start}&todate={day}"
     try:
         rows = json.loads(download(url, 150000))["data"]["tradesTable"]["rows"]
         target = date.fromisoformat(day).strftime("%m/%d/%Y")
@@ -65,16 +67,22 @@ def filing_evidence(ticker, as_of):
         recent = json.loads(
             download(f"https://data.sec.gov/submissions/CIK{cik}.json", 6000000)
         )["filings"]["recent"]
-        for form, day, accession, doc in zip(
+        for form, day, accession, doc, period in zip(
             *(
                 recent[k]
-                for k in ("form", "filingDate", "accessionNumber", "primaryDocument")
+                for k in (
+                    "form",
+                    "filingDate",
+                    "accessionNumber",
+                    "primaryDocument",
+                    "reportDate",
+                )
             )
         ):
             if form not in {"10-K", "10-Q"} or day > as_of:
                 continue
             url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/{quote(doc)}"
-            item = dict(form=form, date=day, url=url, excerpt=None)
+            item = dict(form=form, date=day, period=period, url=url, excerpt=None)
             docs.append(item)
             try:
                 parser = FilingText()
@@ -108,3 +116,37 @@ def filing_evidence(ticker, as_of):
     except (OSError, ValueError, KeyError, TypeError):
         pass
     return docs
+
+
+def saved_source(out, ticker, day):
+    # Publish a dated source record once verified. Exact-day closes never roll forward.
+    directory = out / "history" / "sources" / ticker
+    seed = Path(__file__).parent / "static" / "research" / "verified-2026-12-10.json"
+    seed_data = json.loads(seed.read_text()).get(ticker, {}) if seed.exists() else {}
+    paths = sorted(p for p in directory.glob("*.json") if p.stem <= day)
+    previous = json.loads(paths[-1].read_text()) if paths else seed_data
+    if previous.get("day", "") > day:
+        return {}
+    return previous
+
+
+def reconcile_filings(latest, previous, day):
+    prior = {r["url"]: r for r in previous if r["date"] <= day}
+    if not latest:
+        return list(prior.values())[:2]
+    return [
+        {**r, "excerpt": r.get("excerpt") or prior.get(r["url"], {}).get("excerpt")}
+        for r in latest
+    ]
+
+
+def persist_source(out, ticker, day, close, filings):
+    if not close and not filings:
+        return
+    path = out / "history" / "sources" / ticker / (day + ".json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {"day": day, "nasdaq_close": close, "filings": filings}, ensure_ascii=False
+        )
+    )

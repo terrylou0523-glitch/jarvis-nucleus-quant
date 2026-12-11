@@ -161,7 +161,7 @@ def generate_stock_ai_memo(
             f"你是一位資深美股對沖基金研究總監（J.A.R.V.I.S. 量化助手）。請用簡潔、專業、條理分明的繁體中文（港台金融術語），"
             f"為美股 {ticker} ({name}, 行業: {security.get('gics_sector')}) 撰寫一份精煉的投資備忘錄（約 280 字），涵蓋：\n"
             f"以待核實標示未有申報原文支持的主張，切勿虛構引文。列出護城河失效的反證、對應估值假設與下次申報要核查的指標。業務摘要：{dossier['business_overview']}。研究假設：{dossier['moat']['sources']}。1. 核心商業模式與經濟護城河評價（評級：{dossier['moat']['label']}，ROIC 驗證：{dossier['moat']['quant_verification']}）\n"
-            f"申報資料（引文只可來自 excerpt，否則寫待核實）：{dossier.get('filing_evidence', [])}。\n"
+            f"先核對模型與申報期：{dossier.get('financial_comparison',{})}，更新待處理時清楚標明。申報資料（引文只可來自 excerpt，否則寫待核實）：{dossier.get('filing_evidence', [])}。\n"
             f"2. 雙引擎量化診斷（象限：{resonance.get('quadrant')}，法證：{valuation.get('gate_status')}，"
             f"P/IV：{valuation.get('price_to_iv_ratio')}x，IV_Base：${valuation.get('iv_base')}，"
             f"RS：{(mm_signal or {}).get('rs_rank')}，VCP：{(mm_signal or {}).get('vcp_score_100')}）\n"

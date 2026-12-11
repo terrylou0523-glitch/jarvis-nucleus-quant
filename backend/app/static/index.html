@@ -731,6 +731,7 @@
         const secVal = r.sectors.find((s) => s.sector === sector)?.val || 0;
         const stressCap=Math.max(0,Math.floor((eq*pol.maxHeatPct/100-secVal*.15)/(entry*.15)));
         if (stressCap<shares) { shares=stressCap; reasons.push('行業下跌 15% 超出壓力預算'); }
+        if (STOCKS[ticker]?.row.financial_hold) { shares=0; reasons.push('最新已披露財報尚未進入估值'); }
         if (STOCKS[ticker]?.row.quote_hold) { shares=0; reasons.push('收市價待獨立核實'); }
         const secCap = Math.max(0, Math.floor(Math.max(0, (pol.maxSectorPct / 100) * eq - secVal) / entry));
         if (secCap < shares) { shares = secCap; reasons.push(`${sector} 行業上限限 ${secCap} 股`); }
@@ -1674,7 +1675,9 @@
               <p class="text-xs leading-relaxed text-[#e6f4ff]">${esc(res.biz || '暫無商業摘要。')}</p>
             </section>
 
-            ${(res.filings || []).map(doc=>`<details class="hud-card p-3.5"><summary>${esc(doc.form)} · ${esc(doc.date)} · 申報證據</summary><p>${esc(doc.excerpt || '相關引文待核實')}</p><a class="text-[#00e5ff]" href="${esc(doc.url)}" target="_blank" rel="noopener">閱讀 SEC 原文</a></details>`).join('')}
+            ${r.financial_hold ? `<p class="hud-sub p-2 text-[#ffb020]">估值沿用 ${esc(di.period_end)} 財務數字。已披露更新一期 ${esc(r.latest_filing_period)}，暫停新增倉位。</p>` : ''}
+            ${r.exchange_close_source ? `<p class="text-xs text-[#84a9c9]">Nasdaq 歷史收市價核對 · ${esc(r.quote_date)} · $${formatMetric(r.exchange_close,2)}</p>` : (r.quote_hold ? '<p class="text-xs text-[#ffb020]">收市價待獨立核實</p>' : '')}
+            ${(res.filings || []).map(doc=>`<details class="hud-card p-3.5"><summary>${esc(doc.form)} · ${esc(doc.date)} · ${res.filing_source === 'SEC_ARCHIVED' ? '已保存申報原文' : '申報原文'}</summary><p>${esc(doc.excerpt || '相關引文待核實')}</p><a class="text-[#00e5ff]" href="${esc(doc.url)}" target="_blank" rel="noopener">閱讀 SEC 原文</a></details>`).join('')}
             ${res.memo ? `<details class="hud-card p-3.5"><summary>個股研究簡報 · ${esc(res.memo_source)} · ${esc(res.memo_status || '')} · ${esc(res.memo_at || '')}</summary><p class="whitespace-pre-line text-xs">${esc(res.memo)}</p></details>` : ''}
             <!-- Economic Moat Analysis -->
             <section class="hud-card-gold p-3.5 space-y-2.5">

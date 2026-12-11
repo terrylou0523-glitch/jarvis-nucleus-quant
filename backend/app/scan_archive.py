@@ -4,7 +4,7 @@ import gzip
 import json
 from collections import Counter
 from datetime import datetime
-from app.public_sources import exchange_close
+from app.public_sources import exchange_close, saved_source, persist_source
 from app.strategy_review import paired_review
 
 from app.forward_research import ET, MODES, ranked_candidates, replay
@@ -84,13 +84,19 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         ]
         for mode in MODES
     }
+    spy_close = exchange_close("SPY", day)
+    if spy_close is None:
+        previous = saved_source(out, "SPY", day)
+        spy_close = previous.get("nasdaq_close") if previous.get("day") == day else None
+    if spy_close is not None:
+        persist_source(out, "SPY", day, spy_close, [])
     obs = dict(
         date=day,
         captured_at=scan["completed_at"],
         bars=bars,
         targets=targets,
         scored=sorted(stocks),
-        spy_close=exchange_close("SPY", day),
+        spy_close=spy_close,
         deep_scored=audit["deep_scored"],
         deep_attempted=audit["deep_attempted"],
         allow_entries=bool(scan.get("regime", {}).get("new_entries_allowed", False))
@@ -102,7 +108,12 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     history = []
     for path in sorted(daily.glob("*.json.gz")):
         with gzip.open(path, "rt") as stream:
-            history.append(json.load(stream))
+            observed = json.load(stream)
+            if not observed.get("spy_close"):
+                reference = saved_source(out, "SPY", observed["date"])
+                if reference.get("day") == observed["date"]:
+                    observed["spy_close"] = reference.get("nasdaq_close")
+            history.append(observed)
     ports = {mode: replay(history, mode) for mode in MODES}
     for mode, port in ports.items():
         cost_test = replay(history, mode, cost_bps=20)

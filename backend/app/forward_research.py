@@ -12,7 +12,9 @@ def ranked_candidates(rows, mode):
     usable = [
         r
         for r in rows
-        if r["gate"] in {"PASS", "SECTOR_ROUTED"} and not r.get("quote_hold")
+        if r["gate"] in {"PASS", "SECTOR_ROUTED"}
+        and not r.get("quote_hold")
+        and not r.get("financial_hold")
     ]
     value = sorted(
         (r for r in usable if r["action"] in {"STRONG_BUY", "ACTIONABLE_BUY"}),

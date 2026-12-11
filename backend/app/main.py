@@ -1253,6 +1253,21 @@ def serve_pwa_icon():
     return FileResponse(STATIC_DIR / "icon.svg", media_type="image/svg+xml")
 
 
+@app.get("/apple-touch-icon.png", include_in_schema=False)
+def serve_pwa_apple_icon():
+    return FileResponse(STATIC_DIR / "apple-touch-icon.png", media_type="image/png")
+
+
+@app.get("/icon-192.png", include_in_schema=False)
+def serve_pwa_icon_192():
+    return FileResponse(STATIC_DIR / "icon-192.png", media_type="image/png")
+
+
+@app.get("/icon-512.png", include_in_schema=False)
+def serve_pwa_icon_512():
+    return FileResponse(STATIC_DIR / "icon-512.png", media_type="image/png")
+
+
 @app.get("/sw.js", include_in_schema=False)
 def serve_pwa_sw():
     return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")

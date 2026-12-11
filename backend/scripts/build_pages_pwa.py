@@ -333,7 +333,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
 
     static_dir = BACKEND_DIR / "app" / "static"
     out_dir.mkdir(parents=True, exist_ok=True)
-    for asset in ("manifest.json", "icon.svg", "sw.js"):
+    for asset in ("manifest.json", "icon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "sw.js"):
         shutil.copy2(static_dir / asset, out_dir / asset)
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 

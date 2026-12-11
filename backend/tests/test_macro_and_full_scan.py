@@ -59,6 +59,9 @@ def test_macro_overview_news_impact_and_full_market_audit(tmp_path: Path, monkey
         assert "J.A.R.V.I.S. NUCLEUS" in idx.text
         assert client.get("/manifest.json").status_code == 200
         assert client.get("/icon.svg").status_code == 200
+        assert client.get("/apple-touch-icon.png").status_code == 200
+        assert client.get("/icon-192.png").status_code == 200
+        assert client.get("/icon-512.png").status_code == 200
         assert client.get("/sw.js").status_code == 200
 
 
@@ -88,7 +91,7 @@ def test_build_pages_pwa_bundle_and_patch_missing_quotes(tmp_path: Path, monkeyp
 
     build_pages_pwa.build_pages_bundle(out_dir, live_network=False, batch_limit=4)
 
-    for fname in ("index.html", "manifest.json", "icon.svg", "sw.js", ".nojekyll"):
+    for fname in ("index.html", "manifest.json", "icon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "sw.js", ".nojekyll"):
         assert (out_dir / fname).exists()
 
     html_lines = (out_dir / "index.html").read_text(encoding="utf-8").splitlines()

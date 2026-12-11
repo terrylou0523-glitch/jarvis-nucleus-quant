@@ -416,7 +416,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 stocks_payload[tk]["row"].update(gate="DATA_PENDING",action="HOLD_MONITOR",quad="DATA_PENDING")
             res_full["numerical_evidence"]={k:stmt.get(k) for k in ("revenue","net_income","cfo","capex","stock_based_comp","period_end_date","filing_date")}
             res_full["valuation_context"]={"ranking_incomplete":not audit.get("ranking_ready"),"reference":reference,"data_hold":pending or lag or hold,"price":row["price"],"price_date":as_of}
-            sig = hashlib.sha256(json.dumps(["roles-v2",os.getenv("STOCK_AI_PROVIDER","gemini"),os.getenv("GEMINI_MODEL"),v,m,res_full],sort_keys=True,default=str).encode()).hexdigest()
+            sig = hashlib.sha256(json.dumps(["roles-v3",os.getenv("STOCK_AI_PROVIDER","gemini"),os.getenv("GEMINI_MODEL"),v,m,res_full],sort_keys=True,default=str).encode()).hexdigest()
             cache_file = out_dir/"history"/"research"/(tk+".json")
             cached = json.loads(cache_file.read_text()) if cache_file.exists() else {}
             if cached.get("signature")==sig and cached["memo"].get("status")=="LIVE_RESPONSE":

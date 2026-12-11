@@ -188,3 +188,38 @@ def test_verified_split_and_dividend_replay():
     port = replay(history, "VALUE")
     assert port["rejected"][-1][-1] == "POSSIBLE_CORPORATE_ACTION"
     assert port["open_positions"][0]["mark_date"] == "2026-12-08"
+
+
+def test_model_amounts_and_malformed_responses_do_not_reach_readers(monkeypatch):
+    from app import ai_analyst as ai
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-only")
+
+    def memo(text):
+        monkeypatch.setattr(ai, "_research_call", lambda *args: (text, "test"))
+        return ai.generate_stock_ai_memo(
+            {"ticker": "AAPL"},
+            {},
+            None,
+            {},
+            {
+                "business_overview": "Apple",
+                "moat": {"sources": ["生態系統"]},
+                "numerical_evidence": {"revenue": 478834000000},
+            },
+        )
+
+    bad = memo("not-json $4788.34B")
+    assert (
+        bad["status"] == "INVALID_PROVIDER_RESPONSE"
+        and "$4788" not in bad["memo_markdown"]
+    )
+    live = memo(
+        json.dumps(dict(analysis="營收 $4788.34B", audit="現金流穩定", moat={"a": "b"}))
+    )
+    assert live["status"] == "LIVE_RESPONSE"
+    assert (
+        "營收 4,788.34" in live["memo_markdown"]
+        and "4788.34B" not in live["memo_markdown"]
+    )
+    assert "財報審核：現金流穩定" in live["memo_markdown"]

@@ -331,7 +331,7 @@
         <h2 class="text-sm font-bold text-[#ffb020]">📸 富途牛牛持倉截圖 AI 匯入</h2>
         <button type="button" id="btn-close-futu" class="text-xs px-2.5 py-1 rounded border border-[#00e5ff]/35 text-[#84a9c9]">關閉</button>
       </div>
-      <div class="text-xs text-[#84a9c9] leading-relaxed">喺富途牛牛「持倉」頁截圖（可揀多張），Gemini AI 會自動讀出代號、股數同成本價；你核對確認後先會寫入「我的倉」。</div>
+      <div class="text-xs text-[#84a9c9] leading-relaxed">喺富途牛牛「持倉」頁截圖（可揀多張，亦支援「暫無持倉」空倉截圖），Gemini AI 會自動讀出代號、股數同成本價；你核對確認後先會寫入「我的倉」。</div>
       <label class="block space-y-1 text-xs">
         <span class="text-[#84a9c9]">Gemini API Key（只儲存喺你部手機）</span>
         <input id="futu-api-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" class="w-full px-2.5 py-2 rounded-lg font-mono" placeholder="AIza..." />
@@ -347,6 +347,13 @@
           <option value="merge">合併：同代號更新，其餘保留</option>
         </select>
       </label>
+      <details class="text-xs">
+        <summary class="cursor-pointer text-[#84a9c9]">⚙️ 進階設定（香港免 VPN 自訂 Gemini Proxy）</summary>
+        <div class="pt-1.5 space-y-1">
+          <input id="futu-api-base" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" class="w-full px-2.5 py-1.5 rounded-lg font-mono" placeholder="留空直連 Google；或填 https://your-proxy.workers.dev" />
+          <div class="text-[11px] text-[#84a9c9]">香港 IP 直連 Google Gemini API 需開 VPN（美/日/星/台）；如填寫自訂反代網址則可免 VPN。</div>
+        </div>
+      </details>
       <button type="button" id="btn-futu-scan" class="w-full py-2.5 rounded-xl text-xs font-bold btn-cyan">🤖 開始 AI 辨識</button>
       <div id="futu-status" class="hidden p-2 rounded-lg text-xs"></div>
       <div id="futu-preview" class="space-y-2"></div>
@@ -1926,9 +1933,12 @@
       // 富途牛牛截圖 AI 匯入 (zero-server: iPhone -> Gemini API directly)
       // ==========================================
       const FUTU_KEY_STORE = 'jarvis_gemini_key_v1';
-      const FUTU_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3-flash-preview', 'gemini-2.5-flash'];
+      const FUTU_BASE_STORE = 'jarvis_gemini_base_v1';
+      const FUTU_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
       let futuParsed = [];
       let futuEquity = null;
+      let futuCurrency = 'UNKNOWN';
+      let futuEmptyHoldings = false;
 
       function setFutuStatus(msg, tone) {
         const el = document.getElementById('futu-status');
@@ -1939,13 +1949,20 @@
       }
 
       function openFutuImportModal() {
-        let k = '';
-        try { k = localStorage.getItem(FUTU_KEY_STORE) || ''; } catch {}
+        let k = '', base = '';
+        try {
+          k = localStorage.getItem(FUTU_KEY_STORE) || '';
+          base = localStorage.getItem(FUTU_BASE_STORE) || '';
+        } catch {}
         document.getElementById('futu-api-key').value = k;
+        const baseEl = document.getElementById('futu-api-base');
+        if (baseEl) baseEl.value = base;
         document.getElementById('futu-files').value = '';
         document.getElementById('futu-preview').innerHTML = '';
         futuParsed = [];
         futuEquity = null;
+        futuCurrency = 'UNKNOWN';
+        futuEmptyHoldings = false;
         setFutuStatus('', '');
         document.getElementById('futu-import-modal').classList.remove('hidden');
       }
@@ -1992,38 +2009,43 @@
         return Object.values(byTicker);
       }
 
-      async function callGeminiVision(apiKey, b64Images) {
+      async function callGeminiVision(apiKey, b64Images, apiBase) {
         const prompt =
-          '你係券商截圖資料擷取器。以下係「富途牛牛 / moomoo」App 嘅持倉頁截圖（可能多張、可能重疊）。\n' +
-          '請擷取每一隻持倉股票，輸出純 JSON（唔好任何解釋）：\n' +
-          '{"account_equity":250000,"positions":[{"ticker":"AAPL","name":"蘋果","shares":100,"avg_cost":185.32,"current_price":201.5,"market":"US"}]}\n' +
+          '你係券商截圖資料擷取器。以下係「富途牛牛 / moomoo」App 嘅持倉或帳戶資產頁截圖（可能多張、可能重疊）。\n' +
+          '請擷取持倉與帳戶摘要，輸出純 JSON（唔好任何解釋）：\n' +
+          '{"empty_holdings":false,"account_equity":250000,"currency":"USD","positions":[{"ticker":"AAPL","name":"蘋果","shares":100,"avg_cost":185.32,"current_price":201.5,"market":"US"}]}\n' +
           '規則：\n' +
-          '0. account_equity = 截圖頂部嘅「總資產」或「資產淨值」（美元帳戶數字）；如果見唔到或者唔係美元，填 null。\n' +
-          '1. 富途持倉列表通常係三欄：「名稱/代碼」、「市值/數量」（上市值、下數量）、「現價/成本」（上現價、下成本）。shares 用「數量」，avg_cost 用「成本」，current_price 用「現價」，切勿將市值當數量。\n' +
-          '2. ticker 只寫代號（例如 NVDA、BRK.B、00700），market 填 US / HK / CN / OTHER。\n' +
-          '3. 多張截圖重複出現嘅同一隻股票只輸出一次。數字去除逗號同貨幣符號。\n' +
-          '4. 只擷取截圖中清楚見到嘅數字，見唔清楚就略過該股，絕對唔好估。期權、現金、基金唔好輸出。';
-        const parts = [{ text: prompt }, ...b64Images.map((d) => ({ inline_data: { mime_type: 'image/jpeg', data: d } }))];
+          '0. 如果截圖清楚顯示「暫無持倉」、「暂无持仓」或 "No positions" 且無股票持倉行，請設 "empty_holdings": true 同 "positions": []。\n' +
+          '1. account_equity = 截圖頂部嘅「總資產」、「資產淨值」或「現金總值」數字（見唔到填 null）；currency 填 "USD" / "HKD" / "CNY" / "UNKNOWN"（只有清楚標明美元/USD 先填 "USD"）。\n' +
+          '2. 富途持倉列表通常係三欄：「名稱/代碼」、「市值/數量」（上市值、下數量）、「現價/成本」（上現價、下成本）。shares 用「數量」，avg_cost 用「成本」，current_price 用「現價」，切勿將市值當數量。\n' +
+          '3. ticker 只寫代號（例如 NVDA、BRK.B、00700），market 填 US / HK / CN / OTHER。\n' +
+          '4. 多張截圖重複出現嘅同一隻股票只輸出一次。數字去除逗號同貨幣符號。\n' +
+          '5. 只擷取截圖中清楚見到嘅數字，見唔清楚就略過該股，絕對唔好估。期權、現金、基金唔好輸出到 positions。';
+        const parts = [{ text: prompt }, ...b64Images.map((d) => ({ inlineData: { mimeType: 'image/jpeg', data: d } }))];
         const body = JSON.stringify({
           contents: [{ parts }],
-          generationConfig: { temperature: 0, maxOutputTokens: 4096, responseMimeType: 'application/json' },
+          generationConfig: { maxOutputTokens: 4096, responseMimeType: 'application/json' },
         });
-        let lastErr = '';
+        const base = String(apiBase || '').trim().replace(/\/+$/, '').replace(/\/v1beta(?:\/models)?$/i, '') || 'https://generativelanguage.googleapis.com';
+        const triedErrors = [];
         for (const model of FUTU_MODELS) {
           let resp;
           try {
-            resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+            resp = await fetch(`${base}/v1beta/models/${model}:generateContent`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
               body,
             });
-          } catch (e) { lastErr = '網絡連線失敗'; continue; }
+          } catch (e) { triedErrors.push(`${model} 網絡連線失敗`); continue; }
           if (!resp.ok) {
             let msg = '';
             try { msg = (await resp.json())?.error?.message || ''; } catch {}
-            if (resp.status === 400 && /api key/i.test(msg)) throw new Error('API Key 無效，請檢查後再試。');
+            if (resp.status === 400 && /api key/i.test(msg)) throw new Error('API Key 無效，請檢查有冇多餘空格或貼錯 Key。');
+            if ((resp.status === 400 || resp.status === 403) && /location is not supported/i.test(msg)) {
+              throw new Error('Google Gemini API 唔支援香港 IP 直連（User location is not supported）。請喺手機開 VPN（美/日/星/台）再按辨識，或展開上方「進階設定」填寫自訂 Proxy 網址。');
+            }
             if (resp.status === 401 || resp.status === 403) throw new Error('API Key 冇權限（HTTP ' + resp.status + '）：' + msg.slice(0, 120));
-            lastErr = `${model} HTTP ${resp.status}`;
+            triedErrors.push(`${model} HTTP ${resp.status}${msg ? '（' + msg.slice(0, 90) + '）' : ''}`);
             continue;
           }
           const data = await resp.json();
@@ -2032,42 +2054,57 @@
           const obj = parseFutuJson(text);
           if (obj) {
             const eqv = Number(String(obj.account_equity ?? '').replace(/,/g, ''));
-            return { rows: normalizeFutuRows(obj), model, equity: eqv > 0 ? eqv : null };
+            return {
+              rows: normalizeFutuRows(obj),
+              model,
+              equity: eqv > 0 ? eqv : null,
+              currency: String(obj.currency || 'UNKNOWN').toUpperCase(),
+              emptyHoldings: Boolean(obj.empty_holdings),
+            };
           }
-          lastErr = `${model} 回傳格式無法解析`;
+          triedErrors.push(`${model} 回傳格式無法解析`);
         }
-        throw new Error('AI 辨識失敗：' + (lastErr || '未知錯誤'));
+        throw new Error('AI 辨識失敗：' + (triedErrors[0] || '未知錯誤'));
       }
 
       function renderFutuPreview(model) {
         const box = document.getElementById('futu-preview');
         if (!box) return;
-        if (futuParsed.length === 0) { box.innerHTML = ''; return; }
+        if (futuParsed.length === 0 && !futuEmptyHoldings) { box.innerHTML = ''; return; }
+        const isEmptySync = futuParsed.length === 0 && futuEmptyHoldings;
+        const eqChecked = Boolean(futuEquity && futuCurrency === 'USD');
+        const curLabel = futuCurrency === 'UNKNOWN' ? '未標明' : futuCurrency;
+        const headerAndRows = isEmptySync
+          ? `<div class="hud-sub p-2.5 text-xs text-[#e6f4ff]">📭 富途截圖確認目前為空倉（暫無持倉）</div>`
+          : `
+            <div class="text-xs font-mono text-[#84a9c9]">辨識到 ${futuParsed.length} 隻（${esc(String(model || '').replace(/-/g, ' ').toUpperCase())}）· 請核對數字，可直接修改</div>
+            ${futuParsed.map((r, i) => `
+              <div class="hud-sub p-2 space-y-1.5 text-xs">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="flex items-center gap-1.5">
+                    <input type="checkbox" class="futu-inc" data-i="${i}" ${r.include ? 'checked' : ''} />
+                    <input class="futu-tk w-24 px-1.5 py-1 rounded font-mono font-bold uppercase text-[#ffb020]" data-i="${i}" value="${esc(r.ticker)}" />
+                  </label>
+                  <span class="text-[#84a9c9] truncate max-w-[120px]">${esc(r.name)}${r.market !== 'US' ? ' · 非美股' : ''}</span>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                  <label class="space-y-0.5"><span class="text-[#84a9c9]">股數</span><input type="number" step="any" class="futu-sh w-full px-1.5 py-1 rounded font-mono" data-i="${i}" value="${r.shares}" /></label>
+                  <label class="space-y-0.5"><span class="text-[#84a9c9]">平均成本 ($)</span><input type="number" step="any" class="futu-cost w-full px-1.5 py-1 rounded font-mono" data-i="${i}" value="${r.cost}" /></label>
+                </div>
+              </div>
+            `).join('')}
+          `;
         box.innerHTML = `
-          <div class="text-xs font-mono text-[#84a9c9]">辨識到 ${futuParsed.length} 隻（${esc(String(model || '').replace(/-/g, ' ').toUpperCase())}）· 請核對數字，可直接修改</div>
-          ${futuParsed.map((r, i) => `
-            <div class="hud-sub p-2 space-y-1.5 text-xs">
-              <div class="flex items-center justify-between gap-2">
-                <label class="flex items-center gap-1.5">
-                  <input type="checkbox" class="futu-inc" data-i="${i}" ${r.include ? 'checked' : ''} />
-                  <input class="futu-tk w-24 px-1.5 py-1 rounded font-mono font-bold uppercase text-[#ffb020]" data-i="${i}" value="${esc(r.ticker)}" />
-                </label>
-                <span class="text-[#84a9c9] truncate max-w-[120px]">${esc(r.name)}${r.market !== 'US' ? ' · 非美股' : ''}</span>
-              </div>
-              <div class="grid grid-cols-2 gap-1.5">
-                <label class="space-y-0.5"><span class="text-[#84a9c9]">股數</span><input type="number" step="any" class="futu-sh w-full px-1.5 py-1 rounded font-mono" data-i="${i}" value="${r.shares}" /></label>
-                <label class="space-y-0.5"><span class="text-[#84a9c9]">平均成本 ($)</span><input type="number" step="any" class="futu-cost w-full px-1.5 py-1 rounded font-mono" data-i="${i}" value="${r.cost}" /></label>
-              </div>
-            </div>
-          `).join('')}
+          ${headerAndRows}
           <div class="hud-sub p-2 space-y-1.5 text-xs">
             <label class="flex items-center gap-1.5 text-[#e6f4ff]">
-              <input type="checkbox" id="futu-eq-inc" ${futuEquity ? 'checked' : ''} />
+              <input type="checkbox" id="futu-eq-inc" ${eqChecked ? 'checked' : ''} />
               <span>同步帳戶總資產作為風控本金 (USD)</span>
             </label>
             <input type="number" step="any" id="futu-eq" class="w-full px-1.5 py-1 rounded font-mono" value="${futuEquity || ''}" placeholder="截圖未見總資產，可手動輸入" />
+            ${futuEquity && futuCurrency !== 'USD' ? `<div class="text-[11px] text-[#ffb020]">截圖讀到餘額 ${futuEquity}（幣種：${esc(curLabel)}），確認為美元風控本金先再剔選。</div>` : ''}
           </div>
-          <button type="button" id="btn-futu-confirm" class="w-full py-2.5 rounded-xl text-xs font-bold btn-gold">✅ 確認匯入「我的倉」</button>
+          <button type="button" id="btn-futu-confirm" class="w-full py-2.5 rounded-xl text-xs font-bold btn-gold">${isEmptySync ? '✅ 確認同步空倉狀態' : '✅ 確認匯入「我的倉」'}</button>
         `;
         box.querySelectorAll('.futu-inc').forEach((el) => el.addEventListener('change', () => { futuParsed[Number(el.dataset.i)].include = el.checked; }));
         box.querySelectorAll('.futu-tk').forEach((el) => el.addEventListener('input', () => { futuParsed[Number(el.dataset.i)].ticker = el.value.toUpperCase().trim(); }));
@@ -2079,10 +2116,15 @@
 
       async function runFutuScan() {
         const key = document.getElementById('futu-api-key').value.trim();
+        const apiBase = (document.getElementById('futu-api-base')?.value || '').trim();
         const files = Array.from(document.getElementById('futu-files').files || []).slice(0, 6);
         if (!key) { setFutuStatus('請先輸入 Gemini API Key（可喺 aistudio.google.com 免費申請）。', 'error'); return; }
         if (files.length === 0) { setFutuStatus('請揀選最少一張富途持倉截圖。', 'error'); return; }
-        try { localStorage.setItem(FUTU_KEY_STORE, key); } catch {}
+        try {
+          localStorage.setItem(FUTU_KEY_STORE, key);
+          if (apiBase) localStorage.setItem(FUTU_BASE_STORE, apiBase);
+          else localStorage.removeItem(FUTU_BASE_STORE);
+        } catch {}
         const btn = document.getElementById('btn-futu-scan');
         btn.disabled = true;
         document.getElementById('futu-preview').innerHTML = '';
@@ -2091,10 +2133,20 @@
           const imgs = [];
           for (const f of files) imgs.push(await futuImageToBase64(f));
           setFutuStatus('Gemini AI 辨識中（約 5–20 秒）…', 'info');
-          const { rows, model, equity } = await callGeminiVision(key, imgs);
+          const { rows, model, equity, currency, emptyHoldings } = await callGeminiVision(key, imgs, apiBase);
           futuParsed = rows;
           futuEquity = equity;
-          if (rows.length === 0) { setFutuStatus('截圖入面搵唔到可辨識嘅持倉，請確認係富途「持倉」頁並且數字清晰。', 'error'); return; }
+          futuCurrency = currency;
+          futuEmptyHoldings = emptyHoldings;
+          if (rows.length === 0 && !emptyHoldings) {
+            setFutuStatus('截圖入面搵唔到持倉資料。如果你目前係空倉（無持倉），請確認截圖包含「暫無持倉」字樣，或者直接關閉視窗（你嘅「我的倉」已經可以保持 0 持倉）。', 'error');
+            return;
+          }
+          if (rows.length === 0 && emptyHoldings) {
+            setFutuStatus(`辨識完成：截圖顯示目前為空倉（暫無持倉）${equity ? ` · 截圖餘額 ${equity.toLocaleString()}` : ''}。請確認後按下方按鈕。`, 'success');
+            renderFutuPreview(model);
+            return;
+          }
           setFutuStatus(`辨識完成：${rows.length} 隻持倉${equity ? ` · 總資產 $${Math.round(equity).toLocaleString()}` : ''}。請核對後按「確認匯入」。`, 'success');
           renderFutuPreview(model);
         } catch (e) {
@@ -2106,11 +2158,25 @@
 
       function applyFutuImport() {
         const picks = futuParsed.filter((r) => r.include && r.ticker && r.shares > 0 && r.cost > 0);
-        if (picks.length === 0) { setFutuStatus('未有剔選任何有效持倉。', 'error'); return; }
         const mode = document.getElementById('futu-mode').value;
         const pf = STATE.userPortfolio;
         const eqVal = Number(document.getElementById('futu-eq')?.value);
         const syncEq = Boolean(document.getElementById('futu-eq-inc')?.checked) && eqVal > 0;
+        if (picks.length === 0 && futuEmptyHoldings) {
+          if (syncEq) {
+            pf.risk_manager.account_equity = Number(eqVal.toFixed(2));
+            pf.risk_manager.peak_equity = Number(eqVal.toFixed(2));
+            STATE.peakEquity = Number(eqVal.toFixed(2));
+          }
+          if (mode === 'replace') { pf.positions = []; pf.alerts = []; }
+          saveUserPortfolio();
+          document.getElementById('futu-import-modal').classList.add('hidden');
+          STATE.tab = 'my'; STATE.mySubTab = 'holdings';
+          STATE.banner = `富途截圖同步完成：已確認目前為空倉（0 隻持倉，本金風險熱度 0%）${syncEq ? ` · 風控本金 $${Math.round(eqVal).toLocaleString()}` : ''}。`;
+          render();
+          return;
+        }
+        if (picks.length === 0) { setFutuStatus('未有剔選任何有效持倉。', 'error'); return; }
         if (syncEq) {
           pf.risk_manager.account_equity = Number(eqVal.toFixed(2));
           pf.risk_manager.peak_equity = Number(eqVal.toFixed(2));

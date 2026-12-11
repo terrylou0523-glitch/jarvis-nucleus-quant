@@ -98,7 +98,9 @@ def test_build_pages_pwa_bundle_and_patch_missing_quotes(tmp_path: Path, monkeyp
     built_sw = (out_dir / "sw.js").read_text(encoding="utf-8")
     assert 'id="futu-import-modal"' in built_html
     assert 'id="btn-futu-import"' in built_html
-    assert "jarvis-nucleus-v3-pages-6" in built_sw
+    assert 'id="futu-api-base"' in built_html
+    assert "empty_holdings" in built_html
+    assert "jarvis-nucleus-v3-pages-7" in built_sw
     assert "url.origin !== self.location.origin" in built_sw
 
     html_lines = built_html.splitlines()

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-HK">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#081623">
+<link rel="icon" href="./icon.svg">
+<title>數據供應商狀態 · J.A.R.V.I.S.</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:980px;background:#07121e;color:#e7f1fe;padding:28px 18px 60px;font:15px/1.65 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+nav,header,article>div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+nav{letter-spacing:.09em;border-bottom:1px solid #244054;padding-bottom:14px}a,.good{color:#4ee5d4}h1{font-size:clamp(24px,4vw,36px);margin:24px 0 4px}h2{font-size:18px;margin:30px 0 10px}p{margin:6px 0;color:#a9bfd4}.warn{color:#ffca7c}
+section{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}article{background:#102132;border:1px solid #203a51;padding:15px;border-radius:12px}
+#metrics{grid-template-columns:repeat(4,1fr);margin-top:20px}strong{display:block;font-size:26px}b{font-size:17px}
+progress{width:100%;height:12px;accent-color:#35cfbf}small{color:#adc3d7;font-size:13px}
+@media(max-width:640px){#metrics{grid-template-columns:1fr 1fr}article{padding:12px}nav{font-size:13px}}
+</style>
+<nav>J.A.R.V.I.S. <a href="./">返回市場掃描</a></nav>
+<h1>數據供應商狀態</h1>
+<p id="time" role="status">正在讀取最近一次發佈紀錄…</p>
+<section id="metrics"></section>
+<h2>合資格股評分進度</h2>
+<progress id="track" aria-label="已評分比例"></progress>
+<header><b id="percent"></b><span id="gate"></span></header>
+<p id="queue"></p><p id="pauses"></p><p id="reuse"></p>
+<h2>本輪數據來源</h2>
+<section id="sources"></section>
+<p>Yahoo 統計深度查詢，Nasdaq 包括已核實存檔。SEC XBRL 統計新增財報請求。成功及失敗按查詢次數計，重試會重複計算。</p>
+<p>每日預算按 UTC 日及已發佈輪次累計，FMP 每次預留 5 個請求。上限由系統設定，供應商實際餘額以其帳戶為準。</p>
+<h2>補掃安排 · 香港時間</h2>
+<p>周二至六 06:30 掃描全市場，08:00、12:00、17:00 重新篩選及補掃。周一至五 21:00 更新盤前風險及新聞。GitHub 排程可能延遲。</p>
+<p>缺價或財報待核嘅股票會保留紀錄。每組至少完成 90% 評分，並通過收市價核對同市況檢查，先會開放新買點。</p>
+<a id="ledger" hidden>下載當日市場紀錄（SQLite，gzip）</a>
+<script>
+const el=id=>document.getElementById(id)
+function add(parent,tag,text,cls=''){const n=document.createElement(tag);n.textContent=text;n.className=cls;parent.append(n);return n}
+const fmt=n=>Number(n||0).toLocaleString('en-US')
+async function render(){
+ const response=await fetch('./history/providers.json',{cache:'no-store'})
+ if(!response.ok)throw Error()
+ const d=await response.json(),q=d.outcomes,done=q.SCORED||0,s=d.stats
+ el('time').textContent='美股交易日 '+d.session+' · 最後發佈資料 '+new Date(d.updated).toLocaleString('zh-HK',{timeZone:'Asia/Hong_Kong',hour12:false})+' 香港時間'+(d.recovery?' · 同日存檔重新篩選':'')
+ for(const [k,v] of Object.entries({'逐股檢查':d.total,'有效報價':d.valid,'符合初篩':d.qualified,'待完成評分':d.qualified-done})){
+ const card=add(el('metrics'),'article','');add(card,'small',k);add(card,'strong',fmt(v))}
+ el('track').max=d.qualified||1;el('track').value=done
+ el('percent').textContent=fmt(done)+' / '+fmt(d.qualified)+' · '+(100*done/(d.qualified||1)).toFixed(1)+'%'
+ el('gate').textContent=d.ready?'已通過市場門檻':'暫停新買點';el('gate').className=d.ready?'good':'warn'
+ el('queue').textContent='限流待補 '+fmt(q.RATE_LIMITED_RETRY)+' · 財報待核 '+fmt(q.DATA_PENDING)+' · 缺財報 '+fmt(q.MISSING_FINANCIALS)+' · 供應商失敗 '+fmt(q.PROVIDER_FAILED)+' · 缺當日評分 '+fmt(q.NO_CURRENT_SCORE)
+ el('pauses').textContent='本輪冷卻後試連 '+fmt(s.probes)+' 次 · 暫緩請求 '+fmt(s.deferred)+' 次（包括其後已補回）'
+ el('reuse').textContent='全輪重用同日資料 '+fmt(d.cache)+' 隻 · 跨日增量更新 '+fmt(s.incremental)+' 隻 · SEC 申報日期已核 '+fmt(s.filing_checks)+' 隻 · 採用 SEC 財報欄位 '+fmt(s.sec_equities)+' 隻'
+ for(const [name,r] of Object.entries(d.services)){
+ const box=add(el('sources'),'article',''),head=add(box,'div','')
+ const status=!r.enabled?'未設定':r.limited?'曾限流':r.failed?'有失敗':r.ok?'正常':'本輪未用'
+ add(head,'b',name);add(head,'span',status,r.limited||r.failed?'warn':r.ok?'good':'')
+ add(box,'p','成功 '+fmt(r.ok)+' · 失敗 '+fmt(r.failed)+' · 限流 '+fmt(r.limited))
+ if(r.cap&&r.enabled)add(box,'small','當日已預留 '+fmt(r.used)+' / '+fmt(r.cap))
+ }
+ if(d.partition){el('ledger').href='./'+d.partition;el('ledger').hidden=false}
+}
+render().catch(()=>{el('time').textContent='未能讀取已發佈紀錄，請稍後重新載入。'})
+</script>
+</html>

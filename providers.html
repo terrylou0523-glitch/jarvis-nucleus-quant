@@ -22,6 +22,10 @@ progress{width:100%;height:12px;accent-color:#35cfbf}small{color:#adc3d7;font-si
 <progress id="track" aria-label="已評分比例"></progress>
 <header><b id="percent"></b><span id="gate"></span></header>
 <p id="queue"></p><p id="pauses"></p><p id="reuse"></p>
+<h2>各組完成率</h2>
+<section id="cohorts"></section>
+<p id="evidence"></p>
+<a id="fundLink" href="./funds.html" hidden>查閱基金獨立風險評分 ↗</a>
 <h2>本輪數據來源</h2>
 <section id="sources"></section>
 <p>Yahoo 統計深度查詢，Nasdaq 包括已核實存檔。SEC XBRL 統計新增財報請求。成功及失敗按查詢次數計，重試會重複計算。</p>
@@ -47,6 +51,15 @@ async function render(){
  el('queue').textContent='限流待補 '+fmt(q.RATE_LIMITED_RETRY)+' · 財報待核 '+fmt(q.DATA_PENDING)+' · 缺財報 '+fmt(q.MISSING_FINANCIALS)+' · 供應商失敗 '+fmt(q.PROVIDER_FAILED)+' · 缺當日評分 '+fmt(q.NO_CURRENT_SCORE)
  el('pauses').textContent='本輪冷卻後試連 '+fmt(s.probes)+' 次 · 暫緩請求 '+fmt(s.deferred)+' 次（包括其後已補回）'
  el('reuse').textContent='全輪重用同日資料 '+fmt(d.cache)+' 隻 · 跨日增量更新 '+fmt(s.incremental)+' 隻 · SEC 申報日期已核 '+fmt(s.filing_checks)+' 隻 · 採用 SEC 財報欄位 '+fmt(s.sec_equities)+' 隻'
+ const labels={DUAL_DISCOVERY:'雙重',STAGE2_DISCOVERY:'動能',VALUE_DISCOVERY:'價值'}
+ for(const [k,g] of Object.entries(d.groups||{})){
+   const card=add(el('cohorts'),'article','')
+   add(card,'b',labels[k]+' · '+(100*g.fraction).toFixed(1)+'%',g.fraction>=.9&&g.company_fraction>=.9?'good':'warn')
+   add(card,'p','公司 '+fmt(g.company_scored)+' / '+fmt(g.companies)+' · '+(100*g.company_fraction).toFixed(1)+'%')
+   add(card,'small','基金 '+fmt(g.funds_scored)+' / '+fmt(g.count-g.companies))
+ }
+ el('evidence').textContent='已用補充財報 '+fmt(s.supplements)+' 隻 · 已完成獨立基金風險評分 '+fmt(s.funds)+' 隻。兩者只供研究。整組同純公司評分都要達到 90%。'
+ el('fundLink').hidden=!s.funds
  for(const [name,r] of Object.entries(d.services)){
  const box=add(el('sources'),'article',''),head=add(box,'div','')
  const status=!r.enabled?'未設定':r.limited?'曾限流':r.failed?'有失敗':r.ok?'正常':'本輪未用'

@@ -26,7 +26,16 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     audit = scan["full_market_audit"]
     records = audit["decisions"]
     for symbol, record in records.items():
-        if symbol in stocks:
+        fund = audit.get("fund_scores", {}).get(symbol)
+        if (
+            record.get("model") == "NPORT"
+            and fund
+            and fund["session"] == scan["as_of_date"]
+            and math.isfinite(fund["score"])
+            and fund["score"] == record.get("risk_score")
+        ):
+            record.update(deep_status="SCORED", action="HOLD_MONITOR")
+        elif symbol in stocks:
             record["deep_status"] = (
                 "DATA_PENDING"
                 if stocks[symbol]["row"].get("financial_hold")
@@ -58,7 +67,9 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
                 if r["tag"] == tag
             ]
             stats["remaining"] = max(
-                0, math.ceil(stats["count"] * MIN_COVERAGE) - stats["scored"]
+                0,
+                math.ceil(stats["count"] * MIN_COVERAGE) - stats["scored"],
+                math.ceil(stats["companies"] * MIN_COVERAGE) - stats["company_scored"],
             )
             stats["limited"] = sum(
                 r.get("deep_status") == "RATE_LIMITED_RETRY" for r in cohort
@@ -66,7 +77,11 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
             stats["pending"] = sum(
                 r.get("deep_status") == "DATA_PENDING" for r in cohort
             )
-        if any((g["fraction"] or 0) < MIN_COVERAGE for g in audit["groups"].values()):
+        if any(
+            (g["fraction"] or 0) < MIN_COVERAGE
+            or (g["company_fraction"] or 0) < MIN_COVERAGE
+            for g in audit["groups"].values()
+        ):
             audit.update(ranking_ready=False, entry_ready=False)
     day = scan["as_of_date"]
     daily = out / "history" / "observations"
@@ -97,6 +112,7 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
             audit=audit,
             scores={s: v["row"] for s, v in stocks.items()},
             financials=statements,
+            fund_scores=audit.get("fund_scores", {}),
         ),
     )
     pending = sorted(
@@ -185,7 +201,9 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         scored=sorted(
             r["ticker"]
             for r in rows
-            if not r.get("financial_hold") and not r.get("quote_hold")
+            if not r.get("financial_hold")
+            and not r.get("quote_hold")
+            and not r.get("supplement")
         ),
         spy_close=spy_close,
         deep_scored=audit["deep_scored"],

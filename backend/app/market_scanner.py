@@ -22,6 +22,7 @@ from app.providers.external_api_provider import FMPProvider
 from app.market_policy import fair_queue, history_dir, coverage, waiting_counts, reference_for_day, MIN_COVERAGE
 from app.filing_index import reconcile_dates, refresh_index, supplement_filing
 from app.market_input_cache import MarketInputCache
+from app.disclosures import eligible, load_pack, replace_statements, evidence as disclosure_evidence, fund_score
 from app.listing_directory import listed_equities
 from app.providers.yfinance_provider import YFinanceProvider
 from app.resonance_engine import classify_resonance, run_scoring_pipeline
@@ -530,7 +531,7 @@ def _ingest_live_market_batch(
     conn: sqlite3.Connection,
     batch_limit: int,
     extra_discovered: list[dict[str, Any]] | None = None,
-    session=None, ciks=None,
+    session=None, ciks=None, disclosures=None,
 ) -> dict[str, Any]:
     """Pass 2: Download up to 5y OHLCV + PIT financials for dynamic full-market discoveries + core leaders."""
     core = ["KLAC", "AAPL", "NVDA"]
@@ -562,6 +563,9 @@ def _ingest_live_market_batch(
     provider.previous=cache.previous
     provider.session=session
     services=Services(history_dir(),observed_at)
+    supplements={}
+    disclosures=disclosures or {}
+    directory={r["ticker"]:r for r in extra_discovered or []}
     comparisons={}
     reused = {}
     dates = {}
@@ -631,6 +635,17 @@ def _ingest_live_market_batch(
         filings=refresh_index(tickers,ciks or {},session)
         provider.filing_dates=filings
         provider.verified_statements=reusable_statements(session,filings,annual_repairs)
+        provider.disclosed={}
+        for t in tickers:
+            item=disclosures.get(t)
+            listing=directory.get(t,{})
+            if not item or not listing.get("market_cap") or not listing.get("price"):continue
+            issuer=filings.get(t,{})
+            if not eligible(item,issuer,session):continue
+            provider.disclosed[t]=listing
+            provider.verified_statements[t]=[dict(r) for r in item["rows"]]
+        uncached.sort(key=lambda t: 0 if t in core+held else 1 if t in provider.disclosed else 2)
+        request_order={t:i for i,t in enumerate(uncached,1)}
     services.stats["verified_statements"]=len(getattr(provider,"verified_statements",{}))
     services.stats["filing_checks"]=sum(filings.get(t,{}).get("checked")==session for t in tickers) if session else 0
     collect(uncached,6)
@@ -648,7 +663,19 @@ def _ingest_live_market_batch(
     for t,result in accepted.items():
         if session:
             latest_periods[t]=reconcile_dates(result,filings.get(t,{}),session)
-            if not exhausted and t in reused and latest_periods[t] and (date.fromisoformat(latest_periods[t])-date.fromisoformat(max(r["period_end_date"] for r in result.financials_pit))).days>7:
+            if t in provider.disclosed and replace_statements(result,disclosures[t],session):
+                item=disclosures[t]
+                supplements[t]=disclosure_evidence(item)
+                latest_periods[t]=item["end"]
+                listed=directory[t]
+                last=result.daily_bars[-1]
+                if abs(last["close_price"]/listed["price"]-1)>.01:
+                    quote_holds[t]=True
+                # ADR valuation uses the traded US line, not the issuer's ordinary share count.
+                last["market_cap"]=listed["market_cap"]
+                supplements[t]["listed_units"]=round(last["market_cap"]/last["close_price"])
+                supplements[t]["reported_diluted"]=item["rows"][0]["shares_diluted"]
+            if not exhausted and t in reused and t not in supplements and latest_periods[t] and (date.fromisoformat(latest_periods[t])-date.fromisoformat(max(r["period_end_date"] for r in result.financials_pit))).days>7:
                 updated,exhausted=fetch(t)
                 if (updated.success and updated.financials_pit and updated.daily_bars and updated.daily_bars[-1]["trade_date"]==session
                     and max(r["period_end_date"] for r in updated.financials_pit)>max(r["period_end_date"] for r in result.financials_pit)):
@@ -656,7 +683,7 @@ def _ingest_live_market_batch(
                     reconcile_dates(result,filings.get(t,{}),session)
                     reused.pop(t)
             from app.filing_index import restore_annual_rows
-            recovered=restore_annual_rows(result,annual_repairs.get(t,{}))
+            recovered=[] if t in supplements else restore_annual_rows(result,annual_repairs.get(t,{}))
             if recovered:restored[t]=recovered
             accepted[t]=result
         supplement_filing(result,result.daily_bars[-1]["trade_date"])
@@ -692,7 +719,7 @@ def _ingest_live_market_batch(
                     sources[t]=name
                 else:quote_holds[t]=True
         _upsert_provider_result(conn,result)
-        if t not in reused: cache.save(result,_now_utc())
+        if t not in reused and t not in supplements: cache.save(result,_now_utc())
     if history_dir():
         for t,res in accepted.items():
             sector=(getattr(res,"security",None) or {}).get("gics_sector")
@@ -701,6 +728,7 @@ def _ingest_live_market_batch(
         sector_file.write_text(json.dumps(sectors))
     return {
         "request_order":request_order,"restored":restored,
+        "supplements":supplements,
         "service_report":services.summary(),"sec_fields":evidence,"comparisons":comparisons,
         "official":official,"quote_holds":quote_holds,"provider_prices":provider_prices,
         "research_fields":{t:{k:(getattr(r,"security",None) or {}).get(k) for k in ("spread_bps","eps_forward","eps_period","event","split_ratio","dividend")} for t,r in accepted.items()},
@@ -754,13 +782,34 @@ def run_full_market_scan(
         "dynamic_discoveries_ingested": 0,
     }
     if live_network:
+        local=now.astimezone(ZoneInfo("America/New_York"))
+        session=full_audit["quote_reference_session"] if local.hour>=16 or full_audit["quote_reference_session"]<local.date().isoformat() else None
+        ciks=sec_info.get("ciks",{})
+        disclosures,funds=load_pack(session,ciks,history_dir())
+        # A registered fund has assets and liabilities, but no corporate owner earnings.
+        # Keep it in its original screening cohort and route it to the N-PORT risk model.
+        candidates=full_audit.get("discovered_candidates",[])
+        fund_scores={}
+        for item in candidates:
+            t=item["ticker"]
+            if t not in funds:continue
+            record=full_audit["decisions"][t]
+            record["model"]="NPORT"
+            score=fund_score(funds[t],record,session)
+            if score:
+                fund_scores[t]=dict(**score,name=item.get("company_name",t))
+                record.update(deep_status="SCORED",action="HOLD_MONITOR",risk_score=score["score"],close_date=session)
+            else:record["deep_status"]="DATA_PENDING"
+        full_audit["fund_scores"]=fund_scores
         ingest_stats = _ingest_live_market_batch(
-            conn,
-            batch_limit=batch_limit,
-            extra_discovered=full_audit.get("discovered_candidates", []),
-            session=full_audit["quote_reference_session"] if now.astimezone(ZoneInfo("America/New_York")).hour>=16 or full_audit["quote_reference_session"]<now.astimezone(ZoneInfo("America/New_York")).date().isoformat() else None,
-            ciks=sec_info.get("ciks",{}),
+            conn,batch_limit=batch_limit,extra_discovered=[r for r in candidates if r["ticker"] not in funds],
+            session=session,ciks=ciks,disclosures=disclosures,
         )
+        ingest_stats["batch_tickers_attempted"]+=sum(r["ticker"] in funds for r in candidates)
+        full_audit["supplements"]=ingest_stats["supplements"]
+        for ticker in ingest_stats["supplements"]:
+            full_audit["decisions"][ticker]["model"]="SUPPLEMENTAL"
+        ingest_stats["service_report"]["stats"].update(funds=len(fund_scores),supplements=len(ingest_stats["supplements"]))
 
         for ticker, record in full_audit["decisions"].items():
             if ticker in ingest_stats["request_order"]:
@@ -840,7 +889,7 @@ def run_full_market_scan(
             if record is not None:
                 record["deep_status"] = "DATA_PENDING" if rd["gate_status"]=="DATA_PENDING" else "SCORED"
                 record["action"] = rd["action_signal"]
-            if ticker in ingest_stats["quote_holds"]:continue
+            if ticker in ingest_stats["quote_holds"] or ticker in ingest_stats["supplements"]:continue
         if rd["gate_status"] != "EXCLUDED_LIQUIDITY":
             liquid_cnt += 1
         if rd["gate_status"] in ("PASS", "SECTOR_ROUTED"):
@@ -884,9 +933,9 @@ def run_full_market_scan(
         full_audit["groups"]=coverage(full_audit)
         full_audit["deep_scored"] = sum(r.get("deep_status") == "SCORED" for r in full_audit["decisions"].values())
         full_audit["ranking_ready"]=not full_audit.get("quote_recovery") and full_audit["session_confirmed"] and all(
-            r["fraction"] is not None and r["fraction"]>=MIN_COVERAGE for r in full_audit["groups"].values())
+            r["fraction"] is not None and r["fraction"]>=MIN_COVERAGE and (r["company_fraction"] or 0)>=MIN_COVERAGE for r in full_audit["groups"].values())
         approved=[t for t,rec in full_audit["decisions"].items() if rec.get("deep_status")=="SCORED"
-                  and t not in ingest_stats["quote_holds"]]
+                  and not rec.get("model") and t not in ingest_stats["quote_holds"]]
         allow_entries=full_audit["ranking_ready"] and regime["new_entries_allowed"] and regime["source"]=="YAHOO_FINANCE_LIVE"
         allow_entries=allow_entries and regime.get("regime_verified",False) and regime.get("macro_day")==session
         full_audit["entry_ready"]=bool(allow_entries)

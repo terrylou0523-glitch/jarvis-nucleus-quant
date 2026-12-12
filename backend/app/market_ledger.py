@@ -24,7 +24,7 @@ def publish_health(out, scan, stocks):
         try:
             db.execute("""CREATE TABLE market(ticker TEXT PRIMARY KEY,session TEXT,quote_time INTEGER,
              price REAL,source TEXT,screen TEXT,deep_status TEXT,filing_period TEXT,sec_fields TEXT,
-             captured_at TEXT) WITHOUT ROWID""")
+             captured_at TEXT,model TEXT, fund_risk REAL) WITHOUT ROWID""")
 
             def rows():
                 for t, record in sorted(records.items()):
@@ -54,16 +54,26 @@ def publish_health(out, scan, stocks):
                         audit.get("latest_periods", {}).get(t),
                         json.dumps(audit.get("sec_fields", {}).get(t)),
                         scan["completed_at"],
+                        record.get("model"),
+                        record.get("risk_score"),
                     )
 
-            db.executemany("INSERT INTO market VALUES (?,?,?,?,?,?,?,?,?,?)", rows())
+            db.executemany(
+                "INSERT INTO market VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", rows()
+            )
             db.commit()
             path.write_bytes(gzip.compress(db.serialize(), compresslevel=6, mtime=0))
             partition = path.relative_to(out).as_posix()
         finally:
             db.close()
+    (out / "funds.json").write_text(
+        json.dumps(
+            dict(session=day, funds=audit.get("fund_scores", {})), allow_nan=False
+        )
+    )
     report = dict(
         report,
+        groups=audit.get("groups", {}),
         session=day,
         updated=scan["completed_at"],
         total=len(records),

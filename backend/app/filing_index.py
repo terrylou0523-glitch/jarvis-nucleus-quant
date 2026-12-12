@@ -22,7 +22,7 @@ def pace():
         _next_request = time.monotonic() + 0.22
 
 
-def filing_dates(cik, ticker=None, stop=None):
+def filing_dates(cik, ticker=None, stop=None, events=None):
     pace()
     if stop and stop.is_set():
         return []
@@ -35,6 +35,12 @@ def filing_dates(cik, ticker=None, stop=None):
         if ticker and ticker not in payload.get("tickers", []):
             return []
         rows = payload["filings"]["recent"]
+        if events is not None:
+            events.extend(
+                [day, form]
+                for day, form in zip(rows["filingDate"], rows["form"])
+                if day and form in {"6-K", "10-Q/A", "10-K/A", "20-F/A", "40-F/A"}
+            )
         return [
             [end, day, form]
             for end, day, form in zip(
@@ -76,9 +82,15 @@ def refresh_index(tickers, ciks, day):
         if stop.is_set():
             return False
         cik = ciks.get(t) or data[t]["cik"]
-        entries = filing_dates(cik, None if t in ciks else t, stop)
+        events = []
+        entries = filing_dates(cik, None if t in ciks else t, stop, events)
         if entries:
-            data[t] = dict(checked=day, cik=cik, reports=entries)
+            data[t] = dict(
+                checked=day,
+                cik=cik,
+                reports=entries,
+                events=[e for e in events if e[0] <= day][:16],
+            )
         return bool(entries)
 
     # Avoid repeated requests if the SEC endpoint is unavailable on the runner.

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-HK">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#081623">
+<link rel="icon" href="./icon.svg">
+<title>封閉式基金風險 · J.A.R.V.I.S.</title>
+<style>
+body{background:#07121e;color:#e7f1fe;font:15px/1.6 system-ui,sans-serif;max-width:950px;margin:auto;padding:26px 16px 60px;font-variant-numeric:tabular-nums}
+a,summary{color:#4ee5d4}nav,header{display:flex;align-items:center;justify-content:space-between}
+h1{font-size:26px;margin-bottom:4px}h2{margin:0;color:#9ce2ff;font-size:18px}p,small{color:#a9bfd4}strong{color:#ffca7c}
+input,select,article,details{font:inherit;color:inherit;background:#102132;border:1px solid #274c66;padding:12px;border-radius:10px}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(285px,100%),1fr));gap:12px}
+label{display:grid;gap:6px;flex:1;min-width:0}input,select{min-width:0}#filters{display:flex;gap:10px;margin:18px 0}
+article{padding:16px}article p{margin:6px 0}summary{cursor:pointer}small{display:block}article a{display:inline-block;margin-top:12px}
+</style>
+<nav><a href="./">返回市場掃描</a><a href="./providers.html">數據供應商狀態</a></nav>
+<h1>封閉式基金風險</h1>
+<p>只供研究。分數越高，代表風險指標越多。基金唔會產生股票買點，亦唔會使用公司現金流估值。</p>
+<details><summary>風險分數點計？</summary>
+<p>滿分 100。按負債佔資產比例計最多 30 分（50% 封頂），最大十項長倉佔比乘 20，申報季度內最差單月虧損最多 20 分（跌 15% 封頂），距 52 周高位跌幅最多 20 分（跌 40% 封頂）。收市價低於 50 天線及 50 天線低於 200 天線各加 5 分。</p>
+<p>資產、負債、持倉及月度總回報採用 SEC N-PORT 申報期資料，持倉可能已變動。價格及均線按掃描日計。分數係篩查指標，未經回測，唔代表虧損概率。</p>
+</details>
+<div id="filters"><label>搜尋<input type="search" id="search" placeholder="代號或名稱"></label>
+<label>排序<select id="sort"><option value="score">風險由高至低</option><option value="ticker">代號 A – Z</option><option value="quarter">季度回報由高至低</option></select></label></div>
+<p id="status" role="status">讀取中…</p><section id="results"></section>
+<script>
+const el=id=>document.getElementById(id),pct=x=>(100*x).toFixed(1)+'%'
+function add(parent,tag,text){const child=document.createElement(tag);child.textContent=text;parent.append(child);return child}
+async function init(){
+ const resp=await fetch('./funds.json',{cache:'no-store'})
+ if(!resp.ok)throw Error()
+ const data=await resp.json()
+ el('search').value=new URLSearchParams(location.search).get('symbol')||''
+ function draw(){
+ const term=el('search').value.trim().toUpperCase(),k=el('sort').value
+ const entries=Object.entries(data.funds).filter(([t,v])=>!term||(t+' '+v.name).toUpperCase().includes(term))
+ entries.sort(([t,a],[u,b])=>k==='ticker'?t.localeCompare(u):b[k]-a[k])
+ el('status').textContent=data.session+' 收市 · '+entries.length+' 隻基金'
+ const box=el('results');box.replaceChildren()
+ for(const [t,v] of entries){
+ const card=add(box,'article',''),title=add(card,'header','')
+ add(title,'h2',t+' · $'+v.price.toFixed(2));add(title,'strong',v.score.toFixed(1)+' / 100')
+ add(card,'p',v.name)
+ add(card,'small','淨資產 $'+(v.net/1e6).toFixed(1)+'M · 負債佔 '+pct(v.liability))
+ add(card,'small',v.positions+' 項持倉 · 十大長倉 '+pct(v.top10))
+ add(card,'small','申報季度回報 '+pct(v.quarter)+' · 最差單月 '+pct(v.worst))
+ add(card,'small','距 52 周高位跌幅 '+pct(v.drawdown))
+ const link=add(card,'a','SEC N-PORT · '+v.end+' ↗')
+ link.href=v.url;link.target='_blank';link.rel='noopener'
+ add(card,'small','申報日 '+v.filed)
+ }}
+ el('search').oninput=el('sort').onchange=draw;draw()
+}
+init().catch(()=>el('status').textContent='未能取得基金報告，請稍後再試。')
+</script></html>

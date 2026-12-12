@@ -30,6 +30,7 @@ def ranked_candidates(rows, mode):
         if r["gate"] in {"PASS", "SECTOR_ROUTED"}
         and not r.get("quote_hold")
         and not r.get("financial_hold")
+        and not r.get("supplement")
     ]
     value = sorted(
         (

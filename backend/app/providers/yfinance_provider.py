@@ -115,9 +115,15 @@ class YFinanceProvider(MarketDataProvider):
             if hist.empty:
                 return ProviderFetchResult(t, False, self.name, "No completed daily bars")
 
+            disclosed=getattr(self,"disclosed",{}).get(t)
             info: dict[str, Any] = {}
             try:
-                info = yf_t.info or {}
+                if disclosed:
+                    # The screener already supplied the exchange, price and market cap.
+                    info=dict(shortName=disclosed.get("company_name"),exchange=disclosed.get("exchange"),
+                              currency="USD",sector=disclosed.get("sector"),
+                              sharesOutstanding=disclosed["market_cap"]/disclosed["price"])
+                else:info = yf_t.info or {}
             except Exception as exc:
                 from app.data_services import limited
                 if limited(exc):raise
@@ -149,7 +155,7 @@ class YFinanceProvider(MarketDataProvider):
             try:
                 when=info.get("earningsTimestampStart") or info.get("earningsTimestamp")
                 event_date=pd.Timestamp(when,unit="s",tz="America/New_York").date() if when else None
-                cal = {"Earnings Date":event_date} if event_date and event_date>=hist.index[-1].date() else yf_t.calendar
+                cal = {"Earnings Date":event_date} if event_date and event_date>=hist.index[-1].date() else ({} if disclosed else yf_t.calendar)
                 if isinstance(cal, dict) and cal.get("Earnings Date"):
                     ed_list = cal["Earnings Date"]
                     ed = ed_list[0] if isinstance(ed_list, list) and ed_list else ed_list

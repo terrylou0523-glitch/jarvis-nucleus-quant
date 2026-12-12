@@ -708,7 +708,7 @@
       }
 
       function eligible(row) {
-        return ['PASS','SECTOR_ROUTED'].includes(row?.gate) && !row.quote_hold && !row.financial_hold && META.full_market_audit?.ranking_ready !== false && META.full_market_audit?.entry_ready !== false;
+        return ['PASS','SECTOR_ROUTED'].includes(row?.gate) && !row.quote_hold && !row.financial_hold && !row.supplement && META.full_market_audit?.ranking_ready !== false && META.full_market_audit?.entry_ready !== false;
       }
 
       function linkedReturns(x={},y={}) {
@@ -728,8 +728,9 @@
           ${a.service_report && a.archive_url ? '<a class="text-[#00e5ff] underline" href="./providers.html">數據供應商狀態及補掃進度 ↗</a>' : ''}
           <div class="text-[#c5ddf2]">深度評分進度 · ${esc(a.quote_reference_session)} · 最長等候次數</div>
           <div class="grid grid-cols-3 gap-1">${Object.entries(a.groups).map(([k,v])=>`<div>${labels[k]} ${v.scored}/${v.count}<br>${v.fraction==null?'—':(100*v.fraction).toFixed(1)+'%'} · ${v.max_wait} 次</div>`).join('')}</div>
+          ${a.service_report?.stats?.funds ? `<div>當中 <a class="text-[#00e5ff] underline" href="./funds.html">${a.service_report.stats.funds} 隻封閉式基金獨立風險評分 ↗</a> · 補充財報 ${a.service_report.stats.supplements} 隻，兩者只供研究。</div>` : ''}
           ${a.qualified_outcomes ? `<details class="pt-1"><summary class="text-[#00e5ff]">合資格股 · 已評分 ${a.qualified_outcomes.SCORED || 0}／${a.status_counts.QUALIFIED} · 查看未完成原因</summary>
-            <div class="space-y-1 py-2">${Object.entries(a.groups).map(([k,v])=>`<p>${labels[k]} · 限流 ${v.limited} · 財報待核 ${v.pending} · 距門檻尚欠 ${v.remaining} 隻</p>`).join('')}
+            <div class="space-y-1 py-2">${Object.entries(a.groups).map(([k,v])=>`<p>${labels[k]} · 公司 ${v.company_scored ?? v.scored}/${v.companies ?? v.count} · 基金 ${v.funds_scored||0} · 限流 ${v.limited} · 財報待核 ${v.pending} · 距門檻尚欠 ${v.remaining} 隻</p>`).join('')}
               <p class="text-[#84a9c9]">供應商失敗 ${a.qualified_outcomes.PROVIDER_FAILED || 0} · 缺財報 ${a.qualified_outcomes.MISSING_FINANCIALS || 0} · 缺當日評分 ${a.qualified_outcomes.NO_CURRENT_SCORE || 0}</p>
               <p>全輪重用同日數據 ${a.cache_hits || 0} 隻 · 補回年報 ${a.annual_recoveries || 0} 份</p>
             </div></details>` : ''}
@@ -767,6 +768,7 @@
         const secVal = r.sectors.find((s) => s.sector === sector)?.val || 0;
         const stressCap=Math.max(0,Math.floor((eq*pol.maxHeatPct/100-secVal*.15)/(entry*.15)));
         if (stressCap<shares) { shares=stressCap; reasons.push('行業下跌 15% 超出壓力預算'); }
+        if (STOCKS[ticker]?.row.supplement || META.full_market_audit?.fund_scores?.[ticker]) { shares=0; reasons.push('補充財報或基金模型只供研究'); }
         if (STOCKS[ticker]?.row.financial_hold) { shares=0; reasons.push('財報資料待核實'); }
         if (STOCKS[ticker]?.row.quote_hold) { shares=0; reasons.push('收市價待獨立核實'); }
         const secCap = Math.max(0, Math.floor(Math.max(0, (pol.maxSectorPct / 100) * eq - secVal) / entry));
@@ -1614,6 +1616,7 @@
                           <span class="font-mono font-bold text-sm text-[#ffb020]">${esc(r.ticker)}</span>
                           ${quadLabel(r.quad)}
                           ${moatBadge(res.mr)}
+                          ${r.supplement ? badge('補充財報 · 只供研究','warning') : ''}
                           ${r.quote_hold ? badge('報價待核','warning') : ''}
                           ${r.financial_hold && r.quad!=='DATA_PENDING' ? badge('財報待核','warning') : ''}
                         </div>
@@ -1651,6 +1654,14 @@
               SCORED:'已完成評分',PROVIDER_FAILED:'數據供應商未能提供資料',RATE_LIMITED_RETRY:'供應商限流，待重試',MISSING_FINANCIALS:'缺財報',
               DATA_PENDING:'財報或披露日期待核實',NO_CURRENT_SCORE:'缺同一交易日評分',STALE_QUOTE:'行情日期過舊'};
             const hit = index?.[symbol];
+            if (META.full_market_audit?.fund_scores?.[symbol]) {
+                const link=document.createElement('a');
+                link.href='./funds.html?symbol='+encodeURIComponent(symbol);
+                link.textContent=symbol+' · 查看 SEC 基金風險評分 ↗';
+                link.className='text-[#00e5ff] underline';
+                box.replaceChildren(link);
+                return;
+            }
             box.textContent = !index ? '逐股紀錄暫時未能載入' : hit ? symbol+' · '+[hit[0],hit[1]].filter(Boolean).map(k=>labels[k]||k).join(' · ')+(hit[4]?' · 已等候 '+hit[4]+' 輪':'') : '本輪名冊沒有完全相符的代號';
           });
         }
@@ -1730,6 +1741,12 @@
               <p class="text-xs leading-relaxed text-[#e6f4ff]">${esc(res.biz || '暫無商業摘要。')}</p>
             </section>
 
+            ${r.supplement ? `<section class="hud-sub p-2 text-xs space-y-1"><p class="text-[#ffb020]">補充財報只供研究，暫停新增倉位。</p>
+              <a class="text-[#00e5ff] underline" target="_blank" rel="noopener" href="${esc(r.supplement.url)}">SEC ${esc(r.supplement.form)} · ${esc(r.supplement.filed)} 申報 ↗</a>
+              <p>報表期末 ${esc(r.supplement.end)} · <a class="underline" href="https://stockanalysis.com/stocks/${encodeURIComponent(r.ticker.toLowerCase())}/financials/" target="_blank" rel="noopener">Stock Analysis 財務數據 ↗</a></p>
+              <p>原幣 ${esc(r.supplement.currency)}，每股估值採用美股市值及收市價。</p>
+              ${r.supplement.currency!=='USD'?`<p>ECB 匯率換算至美元 · 損益及現金流年均 ${formatMetric(r.supplement.flow_fx,6)} · 資產負債期末 ${formatMetric(r.supplement.spot_fx,6)}</p>`:''}
+            </section>` : ''}
             ${r.financial_hold ? `<p class="hud-sub p-2 text-[#ffb020]">財報或披露日期待核實，暫停新增倉位。模型期末 ${esc(di.period_end || "—")} · 申報期末 ${esc(r.latest_filing_period || "—")}</p>` : ''}
             ${r.reference ? `<div class="hud-sub p-2 text-xs">估值依據 · ${esc(r.confidence)}<br>${esc(r.peer_group)} · 同業 ${r.reference.peers ?? 0} 間 · ${r.reference.median ? formatMetric(r.reference.median,2)+' 倍':'樣本不足，採用模型預設值'}<br>歷史 EV/EBIT · ${r.reference.historical ?? 0} 個年度 ${r.reference.historical_multiple ? formatMetric(r.reference.historical_multiple,2)+' 倍':''}</div>` : ''}
             ${r.annual_repairs?.length ? `<p class="text-xs text-[#84a9c9]">已按申報日核實並補回年報 · ${r.annual_repairs.map(item=>esc(item.period)).join('、')}</p>` : ''}

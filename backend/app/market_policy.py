@@ -86,7 +86,13 @@ def coverage(audit):
         ]
         n = len(members)
         complete = sum(r.get("deep_status") == "SCORED" for r in members)
+        companies = [r for r in members if r.get("model") != "NPORT"]
+        scored = sum(r.get("deep_status") == "SCORED" for r in companies)
         result[group] = {
+            "companies": len(companies),
+            "company_scored": scored,
+            "company_fraction": scored / len(companies) if companies else None,
+            "funds_scored": complete - scored,
             "count": n,
             "scored": complete,
             "fraction": complete / n if n else None,
@@ -140,7 +146,12 @@ def reference_for_day(day, history):
         if age <= 0:
             continue
         for t, row in snap["scores"].items():
-            if t in by_ticker or row.get("quote_hold") or row.get("financial_hold"):
+            if (
+                t in by_ticker
+                or row.get("quote_hold")
+                or row.get("financial_hold")
+                or row.get("supplement")
+            ):
                 continue
             group = row.get("peer_group") or peer_group(
                 {"ticker": t, "gics_sector": row["sector"]}
@@ -187,6 +198,8 @@ def reusable_statements(day, filings, annual_repairs=None):
         if saved["date"] > day:
             continue
         for t, statements in saved.get("financials", {}).items():
+            if t in saved.get("audit", {}).get("supplements", {}):
+                continue
             if not verified.get(t) or not statements:
                 continue
             current = []

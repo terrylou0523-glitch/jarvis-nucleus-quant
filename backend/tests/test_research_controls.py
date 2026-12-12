@@ -22,7 +22,7 @@ def test_groups_interleave_and_oldest_first():
     )
     audit["decisions"][queue[0]].update(deep_status="DATA_PENDING", wait_runs=5)
     assert coverage(audit)[GROUPS[0]] == dict(
-        count=5, scored=4, fraction=0.8, max_wait=5
+        count=5, scored=4, fraction=0.8, max_wait=5, companies=5, company_scored=4, company_fraction=0.8, funds_scored=0
     )
 
 

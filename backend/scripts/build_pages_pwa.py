@@ -314,6 +314,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 "name": row["company_name"],
                 "quote_hold": hold,
                 "annual_repairs":scan_res["ingestion"].get("restored",{}).get(tk,[]),
+                "supplement":audit.get("supplements",{}).get(tk),
                 "financial_hold":pending,"peer_group":peer_group(security),"reference":reference,
                 "confidence":confidence,"earnings_growth":growth,"cashflow_growing":cashflow_growing,
                 "eps_period":fields.get("eps_period") or (annual[0]["period_end_date"] if annual else None),
@@ -445,7 +446,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                                   and scan_res["regime"].get("source")=="YAHOO_FINANCE_LIVE")
         for stock in stocks_payload.values():
             r=stock["row"]
-            if not audit["entry_ready"] or r["quote_hold"] or r["financial_hold"]:
+            if not audit["entry_ready"] or r["quote_hold"] or r["financial_hold"] or r.get("supplement"):
                 if r["quad"] in {"PRIME_RESONANCE","VALUE_BUY_ZONE","MOMENTUM_VCP_READY"}:
                     r["research_quad"]=r["quad"]
                     r["quad"]="RESEARCH_ONLY"
@@ -486,7 +487,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
     out_dir.mkdir(parents=True, exist_ok=True)
     if static_dir.resolve() != out_dir.resolve():
         shutil.copytree(static_dir/"research",out_dir/"research",dirs_exist_ok=True)
-    for asset in ("providers.html", "manifest.json", "icon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "sw.js"):
+    for asset in ("funds.html","providers.html", "manifest.json", "icon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "sw.js"):
         shutil.copy2(static_dir / asset, out_dir / asset)
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 

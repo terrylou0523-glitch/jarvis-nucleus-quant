@@ -102,3 +102,17 @@ def test_non_period_6k_needs_period_and_results(tmp_path):
     assert find()["filed"] == "2026-11-02" and find()["end"] == "2026-09-30"
     with pytest.raises(ValueError):
         conversion({}, "2026-09-30", "JPY")
+
+
+def test_alternative_fx_direction_and_weekend():
+    from scripts.import_disclosures import add_secondary_rates
+
+    rows = [
+        dict(quote="TWD", base="USD", date="2026-12-11", rate=32),
+        dict(quote="TWD", base="USD", date="2026-12-12", rate=30),
+        dict(quote="EUR", base="USD", date="2026-12-11", rate=2),
+        dict(quote="PEN", base="EUR", date="2026-12-11", rate=3),
+    ]
+    table = {}
+    add_secondary_rates(table, rows)
+    assert table == {"2026-12-11": {"TWD": 1 / 32}}

@@ -51,6 +51,25 @@ def parse_statement(text, symbol):
     return end, updated, currency, result
 
 
+SECONDARY_CURRENCIES = {"CLP", "COP", "PEN", "TWD", "KZT"}
+
+
+def add_secondary_rates(table, quotes):
+    # The alternate feed uses local units per USD, not USD per local unit.
+    for row in quotes:
+        ccy = row["quote"]
+        rate = float(row["rate"])
+        d = DAY(row["date"])
+        if (
+            row["base"] == "USD"
+            and ccy in SECONDARY_CURRENCIES
+            and d.weekday() < 5
+            and math.isfinite(rate)
+            and rate > 0
+        ):
+            table.setdefault(d.isoformat(), {}).setdefault(ccy, 1 / rate)
+
+
 def fx_rates(path):
     table = {}
     for node in ET.parse(path).iter():
@@ -62,6 +81,9 @@ def fx_rates(path):
             table[node.get("time")] = {
                 k: values["USD"] / v for k, v in values.items() if v > 0
             }
+    extra = path.with_name("altfx")
+    if extra.exists():
+        add_secondary_rates(table, json.loads(extra.read_text()))
     return table
 
 
@@ -265,7 +287,15 @@ def company_rows(root, t, day, reports, rates):
         except ValueError:
             continue
     return dict(
-        **item, updated=updated, currency=ccy, flow_fx=flow, spot_fx=spot, rows=rows
+        **item,
+        updated=updated,
+        currency=ccy,
+        fx_source="Frankfurter"
+        if ccy in SECONDARY_CURRENCIES
+        else ("ECB" if ccy != "USD" else None),
+        flow_fx=flow,
+        spot_fx=spot,
+        rows=rows,
     )
 
 

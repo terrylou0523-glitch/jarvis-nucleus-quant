@@ -1745,7 +1745,7 @@
               <a class="text-[#00e5ff] underline" target="_blank" rel="noopener" href="${esc(r.supplement.url)}">SEC ${esc(r.supplement.form)} · ${esc(r.supplement.filed)} 申報 ↗</a>
               <p>報表期末 ${esc(r.supplement.end)} · <a class="underline" href="https://stockanalysis.com/stocks/${encodeURIComponent(r.ticker.toLowerCase())}/financials/" target="_blank" rel="noopener">Stock Analysis 財務數據 ↗</a></p>
               <p>原幣 ${esc(r.supplement.currency)}，每股估值採用美股市值及收市價。</p>
-              ${r.supplement.currency!=='USD'?`<p>ECB 匯率換算至美元 · 損益及現金流年均 ${formatMetric(r.supplement.flow_fx,6)} · 資產負債期末 ${formatMetric(r.supplement.spot_fx,6)}</p>`:''}
+              ${r.supplement.currency!=='USD'?`<p>${esc(r.supplement.fx_source || "ECB")} 匯率換算至美元 · 損益及現金流年均 ${formatMetric(r.supplement.flow_fx,6)} · 資產負債期末 ${formatMetric(r.supplement.spot_fx,6)}</p>`:''}
             </section>` : ''}
             ${r.financial_hold ? `<p class="hud-sub p-2 text-[#ffb020]">財報或披露日期待核實，暫停新增倉位。模型期末 ${esc(di.period_end || "—")} · 申報期末 ${esc(r.latest_filing_period || "—")}</p>` : ''}
             ${r.reference ? `<div class="hud-sub p-2 text-xs">估值依據 · ${esc(r.confidence)}<br>${esc(r.peer_group)} · 同業 ${r.reference.peers ?? 0} 間 · ${r.reference.median ? formatMetric(r.reference.median,2)+' 倍':'樣本不足，採用模型預設值'}<br>歷史 EV/EBIT · ${r.reference.historical ?? 0} 個年度 ${r.reference.historical_multiple ? formatMetric(r.reference.historical_multiple,2)+' 倍':''}</div>` : ''}

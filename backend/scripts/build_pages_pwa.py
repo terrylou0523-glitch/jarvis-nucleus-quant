@@ -245,8 +245,12 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         prior = saved_source(out_dir,tk,as_of) if live_network and tk in {"AAPL","NVDA","KLAC"} else {}
         comparison_source = None
         if live_network and (hold or tk in {"KLAC","AAPL","NVDA"}):
-            independent = scan_res["ingestion"].get("official",{}).get(tk) or exchange_close(tk,last["trade_date"])
+            independent = scan_res["ingestion"].get("official",{}).get(tk)
+            if not independent and tk not in scan_res["ingestion"].get("quote_holds",{}):
+                independent=exchange_close(tk,last["trade_date"])
             comparison_source = "NASDAQ_CLOSE" if independent is not None else None
+            checked_by=scan_res["ingestion"].get("comparisons",{}).get(tk)
+            if checked_by and checked_by!="Nasdaq":comparison_source=checked_by
             if independent is None and prior.get("day")==last["trade_date"] and prior.get("nasdaq_close"):
                 independent=prior["nasdaq_close"]
                 comparison_source="NASDAQ_ARCHIVED_SAME_DATE"
@@ -407,7 +411,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         if live_network and tk in FOCUS:
             latest_docs = filing_evidence(tk,as_of)
             evidence = reconcile_filings(latest_docs, prior.get("filings",[]),as_of)
-            persist_source(out_dir,tk,as_of,independent,evidence)
+            persist_source(out_dir,tk,as_of,independent if (comparison_source or "").startswith("NASDAQ") else None,evidence)
             doc_period = max((r.get("period") or "" for r in evidence),default="")
             financial_period = stmt.get("period_end_date")
             lag = bool(doc_period and financial_period and (date.fromisoformat(doc_period)-date.fromisoformat(financial_period)).days>7)
@@ -426,8 +430,9 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 memo = cached["memo"]
             else:
                 memo = generate_stock_ai_memo(dd["security"], v, m, dd["resonance"], res_full)
-                cache_file.parent.mkdir(parents=True,exist_ok=True)
-                cache_file.write_text(json.dumps(dict(signature=sig,memo=memo),ensure_ascii=False))
+                if memo.get("status")=="LIVE_RESPONSE":
+                    cache_file.parent.mkdir(parents=True,exist_ok=True)
+                    cache_file.write_text(json.dumps(dict(signature=sig,memo=memo),ensure_ascii=False))
             stocks_payload[tk]["res"].update(memo=memo["memo_markdown"],memo_source=memo["ai_source"],
                     memo_attempts=memo.get("attempts"),memo_at=memo.get("generated_at"),memo_status=memo.get("status"),usage=memo.get("usage"),verified_quotes=memo.get("verified_quotes",[]),filings=evidence)
 
@@ -448,6 +453,8 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 if r["action"] in ("STRONG_BUY","ACTIONABLE_BUY"):
                     r["action"]="HOLD_MONITOR"
         sys_ports, bt = publish_observations(out_dir,scan_res,stocks_payload,statements,marks,macro_overview)
+        from app.market_ledger import publish_health
+        publish_health(out_dir,scan_res,stocks_payload)
         scan_res["full_market_audit"].pop("decisions",None)
         for run in scanner_status.get("recent_runs",[]):
             run.get("regime_snapshot",{}).pop("full_market_audit",None)
@@ -479,7 +486,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
     out_dir.mkdir(parents=True, exist_ok=True)
     if static_dir.resolve() != out_dir.resolve():
         shutil.copytree(static_dir/"research",out_dir/"research",dirs_exist_ok=True)
-    for asset in ("manifest.json", "icon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "sw.js"):
+    for asset in ("providers.html", "manifest.json", "icon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "sw.js"):
         shutil.copy2(static_dir / asset, out_dir / asset)
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 

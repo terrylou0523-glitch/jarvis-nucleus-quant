@@ -1,0 +1,79 @@
+"""One compressed, indexed SQLite partition per completed trading day in Pages history."""
+
+import gzip
+import json
+import sqlite3
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+
+def publish_health(out, scan, stocks):
+    audit = scan["full_market_audit"]
+    report = audit.get("service_report")
+    if not report:
+        return
+    root = out / "history"
+    root.mkdir(exist_ok=True, parents=True)
+    day = scan["as_of_date"]
+    records = audit["decisions"]
+    partition = None
+    if audit["session_confirmed"]:
+        path = root / "market" / (day + ".sqlite.gz")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(":memory:")
+        try:
+            db.execute("""CREATE TABLE market(ticker TEXT PRIMARY KEY,session TEXT,quote_time INTEGER,
+             price REAL,source TEXT,screen TEXT,deep_status TEXT,filing_period TEXT,sec_fields TEXT,
+             captured_at TEXT) WITHOUT ROWID""")
+
+            def rows():
+                for t, record in sorted(records.items()):
+                    row = stocks.get(t, {}).get("row", {})
+                    stamp = record.get("quote_time")
+                    price = (
+                        record.get("price")
+                        if stamp
+                        and datetime.fromtimestamp(stamp, ZoneInfo("America/New_York"))
+                        .date()
+                        .isoformat()
+                        == day
+                        else None
+                    )
+                    source = "Yahoo" if price else None
+                    if row.get("quote_date") == day:
+                        price = row["price"]
+                        source = row.get("quote_source")
+                    yield (
+                        t,
+                        day,
+                        stamp,
+                        price,
+                        source,
+                        record["status"],
+                        record.get("deep_status"),
+                        audit.get("latest_periods", {}).get(t),
+                        json.dumps(audit.get("sec_fields", {}).get(t)),
+                        scan["completed_at"],
+                    )
+
+            db.executemany("INSERT INTO market VALUES (?,?,?,?,?,?,?,?,?,?)", rows())
+            db.commit()
+            path.write_bytes(gzip.compress(db.serialize(), compresslevel=6, mtime=0))
+            partition = path.relative_to(out).as_posix()
+        finally:
+            db.close()
+    report = dict(
+        report,
+        session=day,
+        updated=scan["completed_at"],
+        total=len(records),
+        valid=audit["full_market_funnel"]["total_evaluated"],
+        qualified=audit["status_counts"].get("QUALIFIED", 0),
+        outcomes=audit["qualified_outcomes"],
+        cache=audit.get("cache_hits", 0),
+        ready=audit["entry_ready"],
+        recovery=bool(audit.get("quote_recovery")),
+        confirmed=audit["session_confirmed"],
+        partition=partition,
+    )
+    (root / "providers.json").write_text(json.dumps(report, allow_nan=False))

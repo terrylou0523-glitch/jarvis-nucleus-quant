@@ -91,7 +91,7 @@ def test_build_pages_pwa_bundle_and_patch_missing_quotes(tmp_path: Path, monkeyp
 
     build_pages_pwa.build_pages_bundle(out_dir, live_network=False, batch_limit=4)
 
-    for fname in ("index.html", "manifest.json", "icon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "sw.js", ".nojekyll"):
+    for fname in ("index.html", "providers.html", "manifest.json", "icon.svg", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "sw.js", ".nojekyll"):
         assert (out_dir / fname).exists()
 
     built_html = (out_dir / "index.html").read_text(encoding="utf-8")
@@ -100,7 +100,7 @@ def test_build_pages_pwa_bundle_and_patch_missing_quotes(tmp_path: Path, monkeyp
     assert 'id="btn-futu-import"' in built_html
     assert 'id="futu-api-base"' in built_html
     assert "empty_holdings" in built_html
-    assert "jarvis-nucleus-v3-pages-7" in built_sw
+    assert "jarvis-nucleus-v3-pages-8" in built_sw
     assert "url.origin !== self.location.origin" in built_sw
 
     html_lines = built_html.splitlines()

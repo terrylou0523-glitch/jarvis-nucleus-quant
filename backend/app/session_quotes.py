@@ -1,6 +1,6 @@
 """Recover only a completed same-day quote panel. Reapply all selection rules."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import gzip
 import json
 from zoneinfo import ZoneInfo
@@ -32,9 +32,14 @@ FIELDS = {
 def recover_quotes(roster, now):
     root = history_dir()
     local = now.astimezone(ET)
-    if not root or local.hour < 16 or not roster:
+    if not root or 570 <= local.hour * 60 + local.minute < 960 or not roster:
         return None
-    day = local.date().isoformat()
+    closed = local.date()
+    if local.hour < 16:
+        closed -= timedelta(days=1)
+        while closed.weekday() >= 5:
+            closed -= timedelta(days=1)
+    day = closed.isoformat()
     for archive in sorted((root / "scans").glob("*.json.gz"), reverse=True)[:12]:
         with gzip.open(archive, "rt") as stream:
             panel = json.load(stream)

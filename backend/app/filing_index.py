@@ -15,17 +15,26 @@ _lock = threading.Lock()
 _next_request = 0.0
 
 
-def filing_dates(cik):
+def pace():
     global _next_request
     with _lock:
         time.sleep(max(0, _next_request - time.monotonic()))
         _next_request = time.monotonic() + 0.22
+
+
+def filing_dates(cik, ticker=None, stop=None):
+    pace()
+    if stop and stop.is_set():
+        return []
     try:
-        rows = json.loads(
+        payload = json.loads(
             download(
                 f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json", 6000000
             )
-        )["filings"]["recent"]
+        )
+        if ticker and ticker not in payload.get("tickers", []):
+            return []
+        rows = payload["filings"]["recent"]
         return [
             [end, day, form]
             for end, day, form in zip(
@@ -33,7 +42,9 @@ def filing_dates(cik):
             )
             if form in {"10-Q", "10-K", "20-F", "40-F"} and end and day
         ][:25]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        if stop and getattr(exc, "code", None) == 429:
+            stop.set()
         return []
 
 
@@ -56,20 +67,27 @@ def refresh_index(tickers, ciks, day):
     todo = [
         t
         for t in sorted(tickers)
-        if t in ciks and data.get(t, {}).get("checked") != day
+        if (t in ciks or t in data) and data.get(t, {}).get("checked") != day
     ]
 
+    stop = threading.Event()
+
     def update(t):
-        entries = filing_dates(ciks[t])
+        if stop.is_set():
+            return False
+        cik = ciks.get(t) or data[t]["cik"]
+        entries = filing_dates(cik, None if t in ciks else t, stop)
         if entries:
-            data[t] = dict(checked=day, cik=ciks[t], reports=entries)
+            data[t] = dict(checked=day, cik=cik, reports=entries)
         return bool(entries)
 
     # Avoid repeated requests if the SEC endpoint is unavailable on the runner.
     if any([update(t) for t in todo[:4]]):
         with ThreadPoolExecutor(max_workers=4) as pool:
-            for _ in pool.map(update, todo[4:]):
-                pass
+            for start in range(4, len(todo), 24):
+                successes = list(pool.map(update, todo[start : start + 24]))
+                if stop.is_set() or not any(successes):
+                    break
     if path and data:
         root.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, separators=(",", ":")))

@@ -9,7 +9,8 @@ import time
 import urllib.request
 from collections import Counter
 from zoneinfo import ZoneInfo
-from concurrent.futures import ThreadPoolExecutor
+from app.data_services import Services, collect_batches, limited as is_limited
+from app.public_sources import AGENT
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -63,7 +64,7 @@ def fetch_sec_exchange_universe(live_network: bool = True) -> dict[str, Any]:
     try:
         req = urllib.request.Request(
             "https://www.sec.gov/files/company_tickers_exchange.json",
-            headers={"User-Agent": "QuantDualEngine/2.0 (research@antigravity.dev)", "Accept": "application/json"},
+            headers={"User-Agent": AGENT, "Accept": "application/json"},
         )
         with urllib.request.urlopen(req, timeout=8) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
@@ -387,6 +388,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
                             quotes[item["symbol"]] = item
             except Exception as exc:
                 logging.warning("Directory quote lookup failed: %s", type(exc).__name__)
+                if is_limited(exc):break
     all_quotes = list(quotes.values())
     elapsed = round(time.time() - t0, 2)
     exchange_tz = ZoneInfo("America/New_York")
@@ -556,38 +558,62 @@ def _ingest_live_market_batch(
     accepted={}
     provider = YFinanceProvider()
     observed_at = _now_utc()
-    cache = MarketInputCache(os.environ.get("SCAN_INPUT_CACHE"),observed_at)
+    cache = MarketInputCache(os.environ.get("SCAN_INPUT_CACHE"),observed_at,session)
+    provider.previous=cache.previous
+    provider.session=session
+    services=Services(history_dir(),observed_at)
+    comparisons={}
     reused = {}
     dates = {}
     count = 0
     failures = {}
+    def usable(result):
+        return bool(result.success and result.financials_pit and result.daily_bars)
+
+    def yahoo(ticker):
+        services.reserve("Yahoo")
+        result=provider.fetch_ticker(ticker)
+        hit=is_limited(getattr(result,"message",""))
+        services.record("Yahoo",usable(result),hit)
+        return result,hit
+
+    def backup(ticker):
+        if not secondary or not session or not services.reserve("FMP",5):return None
+        result=secondary.fetch_ticker(ticker)
+        ok=usable(result) and result.daily_bars[-1]["trade_date"]==session
+        services.record("FMP",ok,is_limited(result.message))
+        return result if ok else None
+
     def fetch(ticker):
-        result = provider.fetch_ticker(ticker)
-        if not result.success and "rate limit" not in result.message.lower():
+        result,hit=yahoo(ticker)
+        if not result.success and not hit:
             time.sleep(1)
-            result = provider.fetch_ticker(ticker)
-        if secondary and (not result.success or not result.financials_pit):
-            backup=secondary.fetch_ticker(ticker)
-            if backup.success and backup.daily_bars and backup.financials_pit:
-                return backup
-        return result
+            result,hit=yahoo(ticker)
+        if not usable(result):
+            result=backup(ticker) or result
+        return result,hit
+
+    def accept(res):
+        nonlocal count
+        if not usable(res):
+            if is_limited(res.message):
+                failures[res.ticker]="RATE_LIMITED_RETRY"
+            else:
+                failures[res.ticker]="MISSING_FINANCIALS" if res.success else "PROVIDER_FAILED"
+            return
+        accepted[res.ticker]=res
+        dates[res.ticker]=res.daily_bars[-1]["trade_date"]
+        failures.pop(res.ticker,None)
+        count+=len(res.daily_bars)
+        if len(accepted)%max(1,batch_limit)==0:
+            logging.info("Deep scan %d/%d",len(accepted),len(tickers))
 
     def collect(symbols,workers):
-        nonlocal count
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            for idx, res in enumerate(pool.map(fetch,symbols),1):
-                if idx % max(1,batch_limit)==0:
-                    logging.info("Deep scan %d/%d",idx,len(symbols))
-                if not res.success or not res.financials_pit or not res.daily_bars:
-                    if "rate limit" in str(res.message).lower():
-                        failures[res.ticker] = "RATE_LIMITED_RETRY"
-                    else:
-                        failures[res.ticker] = "MISSING_FINANCIALS" if res.success else "PROVIDER_FAILED"
-                    continue
-                accepted[res.ticker]=res
-                dates[res.ticker] = res.daily_bars[-1]["trade_date"]
-                failures.pop(res.ticker,None)
-                count += len(res.daily_bars)
+        deferred=collect_batches(symbols,workers,fetch,accept,services)
+        for ticker in deferred:
+            other=backup(ticker)
+            if other:accept(other)
+            else:failures[ticker]="RATE_LIMITED_RETRY"
 
     for t in tickers:
         cached=cache.load(t,session)
@@ -605,21 +631,25 @@ def _ingest_live_market_batch(
         filings=refresh_index(tickers,ciks or {},session)
         provider.filing_dates=filings
         provider.verified_statements=reusable_statements(session,filings,annual_repairs)
+    services.stats["verified_statements"]=len(getattr(provider,"verified_statements",{}))
+    services.stats["filing_checks"]=sum(filings.get(t,{}).get("checked")==session for t in tickers) if session else 0
     collect(uncached,6)
     limited=[t for t,reason in failures.items() if reason=="RATE_LIMITED_RETRY"]
-    if limited:
-        # Probe once after cooldown. Persist the outstanding queue if quota is still exhausted.
-        time.sleep(60)
-        collect(limited[:1],1)
-        if limited[0] in dates:
-            collect(limited[1:],2)
+    for delay in (60,120):
+        if not limited:break
+        time.sleep(delay)
+        services.stats["probes"]+=1
+        probe,hit=yahoo(limited[0])
+        if hit:continue
+        accept(probe)
+        collect(limited[1:],2)
+        limited=[t for t,reason in failures.items() if reason=="RATE_LIMITED_RETRY"]
     exhausted=any(reason=="RATE_LIMITED_RETRY" for reason in failures.values())
     for t,result in accepted.items():
         if session:
             latest_periods[t]=reconcile_dates(result,filings.get(t,{}),session)
-            if (not exhausted or secondary) and t in reused and latest_periods[t] and (date.fromisoformat(latest_periods[t])-date.fromisoformat(max(r["period_end_date"] for r in result.financials_pit))).days>7:
-                updated=fetch(t)
-                if "rate limit" in str(updated.message).lower():exhausted=True
+            if not exhausted and t in reused and latest_periods[t] and (date.fromisoformat(latest_periods[t])-date.fromisoformat(max(r["period_end_date"] for r in result.financials_pit))).days>7:
+                updated,exhausted=fetch(t)
                 if (updated.success and updated.financials_pit and updated.daily_bars and updated.daily_bars[-1]["trade_date"]==session
                     and max(r["period_end_date"] for r in updated.financials_pit)>max(r["period_end_date"] for r in result.financials_pit)):
                     result=updated
@@ -629,6 +659,11 @@ def _ingest_live_market_batch(
             recovered=restore_annual_rows(result,annual_repairs.get(t,{}))
             if recovered:restored[t]=recovered
             accepted[t]=result
+        supplement_filing(result,result.daily_bars[-1]["trade_date"])
+    from app.sec_facts import enrich
+    evidence=enrich(accepted,filings,session,history_dir(),services) if session else {}
+    services.stats["incremental"]=sum(bool((getattr(r,"security",None) or {}).get("incremental")) for t,r in accepted.items() if t not in reused)
+    for t,result in accepted.items():
         sources[t]=getattr(result,"source","yfinance")
         bars=result.daily_bars
         last=bars[-1]
@@ -637,8 +672,15 @@ def _ingest_live_market_batch(
             from app.market_policy import FOCUS
             prev=bars[-2]["close_price"] if len(bars)>1 else None
             price=last["close_price"]
-            if t in FOCUS or not prev or abs(price/prev-1)>.25:
-                independent=exchange_close(t,session)
+            if sources[t]=="fmp" or t in FOCUS or not prev or abs(price/prev-1)>.25:
+                independent=None
+                name="Nasdaq"
+                if services.reserve(name):
+                    independent=exchange_close(t,session)
+                    services.record(name,bool(independent))
+                if not independent:
+                    independent,name=services.alternate_close(t,session)
+                if independent:comparisons[t]=name
                 provider_prices[t]=price
                 if independent:official[t]=independent
                 if not independent or abs(independent-price)/independent>.01:
@@ -647,9 +689,8 @@ def _ingest_live_market_batch(
                     for key in ("market_cap","adj_close"):
                         if last.get(key):last[key]*=independent/price
                     last["close_price"]=independent
-                    sources[t]="Nasdaq"
+                    sources[t]=name
                 else:quote_holds[t]=True
-        supplement_filing(result,result.daily_bars[-1]["trade_date"])
         _upsert_provider_result(conn,result)
         if t not in reused: cache.save(result,_now_utc())
     if history_dir():
@@ -660,6 +701,7 @@ def _ingest_live_market_batch(
         sector_file.write_text(json.dumps(sectors))
     return {
         "request_order":request_order,"restored":restored,
+        "service_report":services.summary(),"sec_fields":evidence,"comparisons":comparisons,
         "official":official,"quote_holds":quote_holds,"provider_prices":provider_prices,
         "research_fields":{t:{k:(getattr(r,"security",None) or {}).get(k) for k in ("spread_bps","eps_forward","eps_period","event","split_ratio","dividend")} for t,r in accepted.items()},
         "cached_inputs": reused,
@@ -732,6 +774,9 @@ def run_full_market_scan(
                     record["input_observed_at"] = ingest_stats["cached_inputs"][ticker]
             elif ticker in ingest_stats["failures"]:
                 record["deep_status"] = ingest_stats["failures"][ticker]
+        full_audit["service_report"]=ingest_stats["service_report"]
+        full_audit["sec_fields"]=ingest_stats["sec_fields"]
+        full_audit["comparisons"]=ingest_stats["comparisons"]
         full_audit["cache_hits"]=len(ingest_stats["cached_inputs"])
         full_audit["annual_recoveries"]=sum(map(len,ingest_stats["restored"].values()))
         full_audit["deep_attempted"] = ingest_stats["batch_tickers_attempted"]

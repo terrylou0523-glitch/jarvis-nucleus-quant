@@ -1,6 +1,8 @@
-"""Same-session fallback for verified inputs when the live provider rate-limits a retry."""
+"""Reuse only verified closes for the target session. Older bars are incremental inputs only."""
 
 from dataclasses import asdict
+from datetime import date, timedelta
+import re
 import gzip
 import hashlib
 import json
@@ -11,10 +13,37 @@ from app.providers.base import ProviderFetchResult
 
 
 class MarketInputCache:
-    def __init__(self, root, observed_at):
+    def __init__(self, root, observed_at, session=None):
         eastern = observed_at.astimezone(ZoneInfo("America/New_York"))
         phase = "after-close" if eastern.hour >= 16 else "before-close"
         self.root = Path(root) / f"{eastern.date()}-{phase}" if root else None
+
+        self.prior = []
+        if not self.root or not session:
+            return
+        target = date.fromisoformat(session)
+        if target > eastern.date():
+            raise ValueError("Future trading session")
+        # Retries after NY midnight still belong to the same completed session.
+        self.root = Path(root) / f"{session}-after-close"
+        for directory in sorted(
+            Path(root).glob("????-??-??-after-close"), reverse=True
+        ):
+            if not directory.is_dir() or directory.is_symlink():
+                continue
+            if directory.name[:10] < (target - timedelta(days=8)).isoformat():
+                for file in directory.glob("*.json.gz"):
+                    if re.fullmatch(r"[0-9a-f]{64}\.json\.gz", file.name):
+                        file.unlink()
+            elif directory.name[:10] < session:
+                self.prior.append(directory)
+
+    def previous(self, ticker):
+        for folder in self.prior:
+            saved = self.load(ticker, folder.name[:10], folder)
+            if saved and saved[0].source == "yfinance":
+                return saved[0]
+        return None
 
     def path(self, ticker):
         return self.root / (hashlib.sha256(ticker.encode()).hexdigest() + ".json.gz")
@@ -34,10 +63,10 @@ class MarketInputCache:
             )
         pending.replace(path)
 
-    def load(self, ticker, expected_day):
+    def load(self, ticker, expected_day, directory=None):
         if self.root is None or not expected_day:
             return None
-        path = self.path(ticker)
+        path = (directory or self.root) / self.path(ticker).name
         if not path.is_file():
             return None
         try:
@@ -52,5 +81,5 @@ class MarketInputCache:
             ):
                 return None
             return result, saved["captured_at"]
-        except (ValueError, KeyError, IndexError, OSError, TypeError):
+        except (ValueError, KeyError, IndexError, OSError, EOFError, TypeError):
             return None

@@ -41,12 +41,18 @@ class FMPProvider(MarketDataProvider):
             return ProviderFetchResult(ticker=t, success=False, source=self.name, message="Missing FMP_API_KEY")
         try:
             with httpx.Client(timeout=15.0) as client:
-                prof = client.get(f"https://financialmodelingprep.com/api/v3/profile/{t}?apikey={self.api_key}").json()
-                inc = client.get(f"https://financialmodelingprep.com/api/v3/income-statement/{t}?limit=5&apikey={self.api_key}").json()
-                bal = client.get(f"https://financialmodelingprep.com/api/v3/balance-sheet-statement/{t}?limit=5&apikey={self.api_key}").json()
-                cf = client.get(f"https://financialmodelingprep.com/api/v3/cash-flow-statement/{t}?limit=5&apikey={self.api_key}").json()
-                hist = client.get(f"https://financialmodelingprep.com/api/v3/historical-price-full/{t}?timeseries=380&apikey={self.api_key}").json()
-
+                def get(route,**params):
+                    response=client.get("https://financialmodelingprep.com/stable/"+route,params=dict(symbol=t,apikey=self.api_key,**params))
+                    response.raise_for_status()
+                    payload=response.json()
+                    if not isinstance(payload,list) or not payload or any(r.get("symbol")!=t for r in payload):
+                        raise ValueError("Invalid FMP response")
+                    return payload
+                prof=get("profile")
+                inc=get("income-statement",limit=5,period="annual")
+                bal=get("balance-sheet-statement",limit=5,period="annual")
+                cf=get("cash-flow-statement",limit=5,period="annual")
+                hist=get("historical-price-eod/full")
             if not prof or not isinstance(prof, list):
                 return ProviderFetchResult(ticker=t, success=False, source=self.name, message=f"FMP profile not found for {t}")
             p = prof[0]
@@ -71,7 +77,9 @@ class FMPProvider(MarketDataProvider):
                     continue
                 b = bal_by_dt.get(dt, {})
                 c = cf_by_dt.get(dt, {})
-                f_date = r.get("fillingDate") or r.get("acceptedDate")
+                if (not b or not c or p.get("currency")!="USD" or any(x.get("reportedCurrency")!="USD" for x in [r,b,c])
+                    or not r.get("weightedAverageShsOutDil") or not r.get("revenue") or c.get("operatingCashFlow") is None):continue
+                f_date = r.get("filingDate") or r.get("fillingDate") or r.get("acceptedDate")
                 f_date = str(f_date)[:10] if f_date else None
                 fin_rows.append({
                     "ticker": t,
@@ -114,13 +122,19 @@ class FMPProvider(MarketDataProvider):
                     "shares_diluted": r.get("weightedAverageShsOutDil") or 1.0,
                 })
 
-            raw_bars = hist.get("historical", []) if isinstance(hist, dict) else []
+            raw_bars = hist
             raw_bars = sorted(raw_bars, key=lambda x: x["date"])
             bars = []
             shares = fin_rows[0]["shares_diluted"] if fin_rows else 1.0
             beta = float(p.get("beta") or 1.0)
+            if not fin_rows or len(raw_bars)<200:raise ValueError
+            prices=[]
+            volumes=[]
             for b in raw_bars:
                 c = float(b.get("close") or 0.0)
+                if not 0<b["low"]<=c<=b["high"] or b["volume"]<0:raise ValueError
+                prices.append(c)
+                volumes.append(c*b["volume"])
                 bars.append({
                     "ticker": t,
                     "trade_date": b["date"][:10],
@@ -131,16 +145,16 @@ class FMPProvider(MarketDataProvider):
                     "adj_close": float(b.get("adjClose") or c),
                     "volume": int(b.get("volume") or 0),
                     "market_cap": c * shares,
-                    "avg_daily_vol_30d_usd": c * float(b.get("volume") or 0),
-                    "sma_200": c,
-                    "momentum_6m": 0.0,
+                    "avg_daily_vol_30d_usd": sum(volumes[-30:])/min(len(volumes),30),
+                    "sma_200": sum(prices[-200:])/min(len(prices),200),
+                    "momentum_6m": c/prices[max(0,len(prices)-127)]-1,
                     "momentum_6m_pct_rank": 50.0,
                     "beta_2y": beta,
                     "days_to_earnings": None,
                 })
             return ProviderFetchResult(ticker=t, success=True, source=self.name, message=f"Fetched {t} via FMP PIT", security=sec, daily_bars=bars, financials_pit=fin_rows)
         except Exception as exc:
-            return ProviderFetchResult(ticker=t, success=False, source=self.name, message=f"FMP fetch error: {exc}")
+            return ProviderFetchResult(ticker=t, success=False, source=self.name, message="FMP 429" if getattr(getattr(exc,"response",None),"status_code",0)==429 else "FMP unavailable")
 
 
 class EODHDProvider(MarketDataProvider):

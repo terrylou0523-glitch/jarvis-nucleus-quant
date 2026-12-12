@@ -725,6 +725,7 @@
         if (!a?.groups) return '';
         const labels={DUAL_DISCOVERY:'雙重',STAGE2_DISCOVERY:'動能',VALUE_DISCOVERY:'價值'};
         return `<div class="hud-sub p-2 text-xs space-y-1">
+          ${a.service_report && a.archive_url ? '<a class="text-[#00e5ff] underline" href="./providers.html">數據供應商狀態及補掃進度 ↗</a>' : ''}
           <div class="text-[#c5ddf2]">深度評分進度 · ${esc(a.quote_reference_session)} · 最長等候次數</div>
           <div class="grid grid-cols-3 gap-1">${Object.entries(a.groups).map(([k,v])=>`<div>${labels[k]} ${v.scored}/${v.count}<br>${v.fraction==null?'—':(100*v.fraction).toFixed(1)+'%'} · ${v.max_wait} 次</div>`).join('')}</div>
           ${a.qualified_outcomes ? `<details class="pt-1"><summary class="text-[#00e5ff]">合資格股 · 已評分 ${a.qualified_outcomes.SCORED || 0}／${a.status_counts.QUALIFIED} · 查看未完成原因</summary>
@@ -1189,7 +1190,7 @@
                     <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">排雷</div><strong class="text-[#ffb020]">${f.forensic}</strong></div>
                     <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">共振</div><strong class="text-[#00f5a0]">${f.prime}</strong></div>
                   </div>
-                  <p>GitHub 正式站逢星期一至五 22:00 UTC 執行全市場掃描（香港時間翌日 06:00）。</p>
+                  <p>香港時間周二至六 06:30 全市場掃描，08:00、12:00、17:00 補掃。周一至五 21:00 更新盤前風險及新聞。實際時間視乎 GitHub 排程。</p>
                   <div class="text-[#84a9c9]">伺服器快照所記錄的當日執行次數：<strong class="text-[#00f5a0]">${sc.scansToday} 次</strong> · 上次：${esc(sc.history[0]?.time || '—')} (${esc(sc.history[0]?.trigger || 'AUTO')})</div>
                 </div>
               ` : ''}

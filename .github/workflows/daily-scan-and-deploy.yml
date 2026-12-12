@@ -2,8 +2,10 @@ name: Daily US Full-Market Scan & Deploy J.A.R.V.I.S. PWA
 
 on:
   schedule:
-    # Runs Monday-Friday at 22:00 UTC (after US market close)
-    - cron: '0 22 * * 1-5'
+    # Hong Kong Tue-Sat after the US close, and Mon-Fri premarket.
+    - cron: '30 22 * * 1-5'
+    - cron: '0 0,4,9 * * 2-6'
+    - cron: '0 13 * * 1-5'
   push:
     branches: [main]
     paths: ['backend/**', '.github/workflows/daily-scan-and-deploy.yml']
@@ -48,13 +50,14 @@ jobs:
         id: session
         run: echo "date=$(TZ=America/New_York date +%F)" >> "$GITHUB_OUTPUT"
 
-      - name: Restore same-day verified market inputs
+      - name: Restore verified inputs for incremental daily updates
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/verified-inputs
           key: market-inputs-v2-${{ steps.session.outputs.date }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             market-inputs-v2-${{ steps.session.outputs.date }}-
+            market-inputs-v2-
 
       - name: Scan US listings and build J.A.R.V.I.S. PWA
         env:
@@ -67,10 +70,13 @@ jobs:
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
           XAI_MODEL: ${{ vars.XAI_MODEL }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ (!github.event.schedule || github.event.schedule == '30 22 * * 1-5') && secrets.OPENAI_API_KEY || '' }}
+          ANTHROPIC_API_KEY: ${{ (!github.event.schedule || github.event.schedule == '30 22 * * 1-5') && secrets.ANTHROPIC_API_KEY || '' }}
+          XAI_API_KEY: ${{ (!github.event.schedule || github.event.schedule == '30 22 * * 1-5') && secrets.XAI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ (!github.event.schedule || github.event.schedule == '30 22 * * 1-5') && secrets.GEMINI_API_KEY || '' }}
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          ALPHA_VANTAGE_API_KEY: ${{ secrets.ALPHA_VANTAGE_API_KEY }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
           FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
         run: python backend/scripts/build_pages_pwa.py --out-dir dist_pages --batch-limit 24
 

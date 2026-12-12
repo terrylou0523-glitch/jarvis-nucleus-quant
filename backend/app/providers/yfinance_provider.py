@@ -66,6 +66,30 @@ def _benchmark_returns(session_date):
         return pd.Series(dtype=float)
 
 
+def price_history(yf_t, previous, session):
+    # An overlap tests both split-adjusted close and total-return adjustments.
+    # Corporate actions, gaps and revisions invalidate the cached prefix.
+    if previous and session and len(previous.daily_bars)>1:
+        old=previous.daily_bars
+        end=old[-1]["trade_date"]
+        recent=yf_t.history(start=end,auto_adjust=False)
+        if recent is not None and len(recent)>1 and recent.index.is_unique and recent.index.is_monotonic_increasing and recent.index[0].date().isoformat()==end and recent.index[-1].date().isoformat()==session:
+            first=recent.iloc[0]
+            if ("Adj Close" in recent and abs(first["Close"]-old[-1]["close_price"])<.0001
+                and abs(first["Adj Close"]-old[-1]["adj_close"])<.0001
+                and not any(recent.get("Stock Splits",[])) and not any(recent.get("Dividends",[]))
+                and not recent[["Open","High","Low","Close","Adj Close"]].isna().any().any()):
+                fields={"open_price":"Open","high_price":"High","low_price":"Low","close_price":"Close","adj_close":"Adj Close","volume":"Volume"}
+                prefix=pd.DataFrame(old[:-1])
+                dates=pd.to_datetime(prefix["trade_date"]).dt.tz_localize(recent.index.tz)
+                prefix=prefix[list(fields)].rename(columns=fields)
+                prefix.index=pd.DatetimeIndex(dates)
+                prefix["Stock Splits"]=0.
+                prefix["Dividends"]=0.
+                return pd.concat([prefix,recent]),True
+    return yf_t.history(period="5y",auto_adjust=False),False
+
+
 class YFinanceProvider(MarketDataProvider):
     name = "yfinance"
 
@@ -73,7 +97,8 @@ class YFinanceProvider(MarketDataProvider):
         t = ticker.upper().strip()
         try:
             yf_t = yf.Ticker(t)
-            hist = yf_t.history(period="5y", auto_adjust=False)
+            previous = self.previous(t) if getattr(self,"previous",None) else None
+            hist,incremental=price_history(yf_t,previous,getattr(self,"session",None))
             if hist is None or hist.empty:
                 return ProviderFetchResult(
                     ticker=t,
@@ -93,7 +118,9 @@ class YFinanceProvider(MarketDataProvider):
             info: dict[str, Any] = {}
             try:
                 info = yf_t.info or {}
-            except Exception:
+            except Exception as exc:
+                from app.data_services import limited
+                if limited(exc):raise
                 info = {}
 
             raw_sector = info.get("sector") or "Unknown"
@@ -105,6 +132,7 @@ class YFinanceProvider(MarketDataProvider):
             mcap_info = float(info.get("marketCap") or 0.0)
 
             sec = {
+                "incremental": incremental,
                 "ticker": t,
                 "company_name": info.get("shortName") or info.get("longName") or t,
                 "exchange": info.get("exchange") or "US",
@@ -264,6 +292,7 @@ class YFinanceProvider(MarketDataProvider):
             splits = hist.get("Stock Splits",pd.Series(0.,index=hist.index))
             split_days = [d.date().isoformat() for d in splits[splits>0].index]
 
+            previous_caps = {b["trade_date"]:b.get("market_cap") for b in previous.daily_bars} if incremental else {}
             bars: list[dict[str, Any]] = []
             # Compute rolling values once per ticker, not once per lookback per bar.
             volumes=pd.Series(closes)*pd.Series(vols)
@@ -276,7 +305,7 @@ class YFinanceProvider(MarketDataProvider):
                 available = next((r for r in statements if r["available_date"] <= day),None)
                 historical_shares = available["shares_diluted"] if available and not any(d>available["period_end_date"] for d in split_days) else None
                 shares = shares_info if idx == len(hist)-1 and shares_info>0 else historical_shares
-                mcap = c*shares if shares else None
+                mcap = previous_caps.get(day,c*shares if shares else None)
                 avg_dv=turnover[idx]
                 sma200=sma[idx]
                 mom6 = (ac / adj_closes[idx - 126] - 1.0) if idx >= 126 else (ac / adj_closes[0] - 1.0)

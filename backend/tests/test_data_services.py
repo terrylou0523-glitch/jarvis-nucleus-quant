@@ -199,3 +199,16 @@ def test_ledger_unpriced_stale_symbol(tmp_path):
     )
     assert db.execute("SELECT ticker,price FROM market").fetchall() == [("A", None)]
     db.close()
+
+    def market_index(confirmed):
+        audit["session_confirmed"] = confirmed
+        row = dict(price=150, iv_base=130, quote_hold=False, financial_hold=False,
+                   quote_date=scan["as_of_date"], unrelated_private_field="never export")
+        publish_health(tmp_path, scan, {key: {"row": {**row, **extra}} for key, extra in {
+            "NVDA": {}, "KLAC": dict(quote_hold=True), "OLD": dict(quote_date="2025-01-01"),
+            "AAPL": dict(financial_hold=True)}.items()})
+        return json.loads((tmp_path / "history/research-index.json").read_text())["stocks"]
+
+    assert market_index(True) == {"NVDA": {"close": 150, "iv": 130},
+                                  "AAPL": {"close": 150, "iv": None}}
+    assert market_index(False) == {}

@@ -2295,6 +2295,29 @@
         render();
       }
 
+      // Only a pre-approved HTTPS origin may appear here. No OAuth state,
+      // broker tokens or portfolio data travel between the two sites.
+      let privateFutuOrigin = '';
+      async function linkFutuWorkspace() {
+        const prefix = '#futu-mcp=';
+        const pairing = location.hash.startsWith(prefix);
+        const key = 'jarvis.futu.workspace.v1';
+        try {
+          const origin = pairing ? location.hash.slice(prefix.length) : localStorage.getItem(key);
+          if (pairing) history.replaceState(null, '', location.pathname + location.search);
+          if (!origin || !/^https:\/\/[a-z0-9.-]+\.chatgpt\.site$/.test(origin)) return;
+          const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(origin));
+          if (Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('') !== '5a7f8e2ebd6b6a018efd648dba5dfb560add8299b66ed7d26402289a3fab52da') return;
+          privateFutuOrigin = origin;
+          if (pairing) {
+            STATE.tab = 'my';
+            STATE.mySubTab = 'holdings';
+            try { localStorage.setItem(key, origin); } catch {}
+          }
+          if (STATE.tab === 'my') render();
+        } catch { /* Storage may be disabled on shared devices. */ }
+      }
+
       function renderMy() {
         const rk = computeUserRisk();
         const pol = STATE.riskPolicy;
@@ -2312,6 +2335,7 @@
                   <button id="btn-add-my-pos" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold btn-gold">+ 新增持倉</button>
                 </div>
               </div>
+              ${privateFutuOrigin ? '<a class="block text-center w-full py-2 rounded-xl text-sm font-bold btn-gold" target="_blank" rel="noopener noreferrer" href="' + privateFutuOrigin + '/">富途 MCP · 開啟私人唯讀工作台</a>' : ''}
               <button id="btn-futu-import" type="button" class="w-full py-2 rounded-xl text-xs font-bold btn-cyan">📸 富途牛牛截圖一鍵匯入（AI 自動辨識）</button>
               <div class="grid grid-cols-3 gap-1.5 text-xs font-mono tabular-nums">
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">持倉市值</div><strong>$${Math.round(rk.invested).toLocaleString()}</strong></div>
@@ -2890,6 +2914,7 @@
       });
 
       render();
+      linkFutuWorkspace();
     })();
   </script>
   <script>

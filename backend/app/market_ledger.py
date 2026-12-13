@@ -87,3 +87,22 @@ def publish_health(out, scan, stocks):
         partition=partition,
     )
     (root / "providers.json").write_text(json.dumps(report, allow_nan=False))
+
+    # Fixed public export. The private dashboard fetches the same URL for every
+    # portfolio, so no account IDs, quantities or symbols are sent to Pages.
+    research = {}
+    if report["confirmed"]:
+        for symbol, stock in stocks.items():
+            row = stock.get("row", {})
+            if (row.get("quote_date") != day or row.get("quote_hold", True)
+                    or not (row.get("price") or 0) > 0):
+                continue
+            iv = row.get("iv_base")
+            if row.get("financial_hold", True) or row.get("supplement") or not (iv or 0) > 0:
+                iv = None
+            research[symbol] = dict(close=row["price"], iv=iv)
+    (root / "research-index.json").write_text(
+        json.dumps(dict(session=day, updated=report["updated"], confirmed=report["confirmed"],
+                        total=report["total"], valid=report["valid"], stocks=research),
+                   allow_nan=False, separators=(",", ":"))
+    )

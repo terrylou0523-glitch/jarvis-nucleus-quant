@@ -493,7 +493,7 @@
         tpEquity: null,
         tpRisk: null,
         // My Portfolio & Risk Shield state
-        mySubTab: 'holdings',   // holdings | shield
+        mySubTab: window.jarvisBroker ? 'futu' : 'holdings',   // futu | holdings | shield
         simOpen: false,
         userPortfolio: loadUserPortfolio(),
         riskPolicy: {
@@ -1917,6 +1917,7 @@
               <div class="text-xs text-[#84a9c9] truncate max-w-[200px]">${esc(r.name)}</div>
               <div class="flex items-center gap-1">${quadLabel(r.quad)}</div>
             </div>
+            <button type="button" id="dd-futu" class="w-full py-2 rounded-lg text-sm font-bold btn-gold">富途報價核對 · ${esc(r.ticker)}</button>
           </div>
 
           ${STATE.banner ? `<div class="p-2.5 rounded-xl text-xs badge-emerald">${esc(STATE.banner)}</div>` : ''}
@@ -1932,6 +1933,7 @@
         `;
 
         document.getElementById('jarvis-scroll').innerHTML = html;
+        document.getElementById('dd-futu')?.addEventListener('click', () => showFutu(r.ticker));
         document.getElementById('dd-back')?.addEventListener('click', () => { STATE.tab = 'scan'; render(); });
         document.getElementById('dd-select')?.addEventListener('change', (e) => openStockDossier(e.target.value, STATE.stockSubTab));
         document.querySelectorAll('.stock-sub-btn').forEach((b) => b.addEventListener('click', () => { STATE.stockSubTab = b.dataset.sub; renderStock(); }));
@@ -2295,27 +2297,84 @@
         render();
       }
 
-      // Only a pre-approved HTTPS origin may appear here. No OAuth state,
-      // broker tokens or portfolio data travel between the two sites.
-      let privateFutuOrigin = '';
-      async function linkFutuWorkspace() {
-        const prefix = '#futu-mcp=';
-        const pairing = location.hash.startsWith(prefix);
-        const key = 'jarvis.futu.workspace.v1';
+      // The public build only passes an optional research symbol in a fragment.
+      // Futu and its credentials stay on the authenticated origin.
+      function showFutu(ticker = '') {
+        const symbol = /^[A-Z][A-Z0-9.-]{0,13}$/.test(ticker) ? ticker : '';
+        if (!window.jarvisBroker) {
+          location.assign('https://jarvis-futu-52q.xtgmdzwtt5.chatgpt.site/#futu' + (symbol ? '=' + symbol : ''));
+          return;
+        }
+        STATE.tab = 'my';
+        STATE.mySubTab = 'futu';
+        STATE.banner = '';
+        render();
+        if (symbol) window.jarvisBroker.selectSymbol(symbol);
+      }
+
+      // Only copy selected long USD shares. Keep manual records and stops.
+      function addFutuPositions(rows) {
+        const pf = STATE.userPortfolio;
+        let added = 0;
+        for (const r of rows) {
+          if (!/^[A-Z][A-Z0-9.-]{0,13}$/.test(r.ticker) ||
+              !Number.isFinite(r.qty) || r.qty <= 0 || !Number.isFinite(r.cost) || r.cost <= 0 ||
+              pf.positions.some(p => p.ticker === r.ticker && p.is_open === 1)) continue;
+          const info = STOCKS[r.ticker]?.row;
+          const stop = Number.isFinite(r.initial) && r.initial > 0 ? r.initial : Number((r.cost * .92).toFixed(2));
+          const activeStop = Number.isFinite(r.stop) && r.stop > 0 ? r.stop : stop;
+          const date = typeof r.date==='string' && /^\d{4}-\d\d-\d\d$/.test(r.date) ? r.date : localTodayStr();
+          pf.positions.unshift({
+            position_id: Math.max(0, ...pf.positions.map(p => p.position_id)) + 1,
+            ticker: r.ticker, company_name: info?.name || r.ticker,
+            gics_sector: info?.sector || '未分類', engine_type: 'RESONANCE', strategy_tag: r.date ? 'LOCAL_IMPORT' : 'FUTU_READ',
+            entry_date: date, shares_initial: r.qty, shares_held: r.qty,
+            avg_cost_basis: r.cost, current_price: info?.price || r.price || r.cost,
+            initial_stop_loss: stop, current_stop_loss: activeStop, free_roll_active: activeStop>=r.cost?1:0, partial_sold_2r: 0, is_open: 1,
+          });
+          added++;
+        }
+        if (!added) return;
+        saveUserPortfolio();
+        STATE.tab = 'my';
+        STATE.mySubTab = 'holdings';
+        STATE.banner = '已加入 ' + added + ' 隻美股到本機持倉。原有紀錄及本金不變。請核對入倉日及預設風控價。';
+        render();
+      }
+
+      // A file transfer is deliberately user-initiated. Do not carry account
+      // identifiers, OAuth values, API settings or any remote app state.
+      function exportLocalPositions() {
+        const positions = STATE.userPortfolio.positions.filter(p => p.is_open === 1).map(p => ({
+          ticker: p.ticker, qty: p.shares_held, cost: p.avg_cost_basis,
+          initial: p.initial_stop_loss, stop: p.current_stop_loss, date: p.entry_date
+        }));
+        if (!positions.length) return;
+        const url = URL.createObjectURL(new Blob([JSON.stringify({format:'jarvis-positions-v1',positions})],{type:'application/json'}));
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'jarvis-positions-' + localTodayStr() + '.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      }
+
+      async function restoreLocalPositions(file) {
+        if (!file) return;
         try {
-          const origin = pairing ? location.hash.slice(prefix.length) : localStorage.getItem(key);
-          if (pairing) history.replaceState(null, '', location.pathname + location.search);
-          if (!origin || !/^https:\/\/[a-z0-9.-]+\.chatgpt\.site$/.test(origin)) return;
-          const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(origin));
-          if (Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('') !== '5a7f8e2ebd6b6a018efd648dba5dfb560add8299b66ed7d26402289a3fab52da') return;
-          privateFutuOrigin = origin;
-          if (pairing) {
-            STATE.tab = 'my';
-            STATE.mySubTab = 'holdings';
-            try { localStorage.setItem(key, origin); } catch {}
-          }
-          if (STATE.tab === 'my') render();
-        } catch { /* Storage may be disabled on shared devices. */ }
+          if(file.size > 1_000_000) throw Error();
+          const data = JSON.parse(await file.text());
+          if (data?.format !== 'jarvis-positions-v1' || !Array.isArray(data.positions) || data.positions.length>5000) throw Error();
+          const seen = new Set(STATE.userPortfolio.positions.filter(p => p.is_open === 1).map(p => p.ticker));
+          const picks = data.positions.filter(p => {
+            if (typeof p?.ticker !== 'string' || !/^[A-Z][A-Z0-9.-]{0,13}$/.test(p.ticker) || seen.has(p.ticker) ||
+                !Number.isFinite(p.qty) || p.qty<=0 || !Number.isFinite(p.cost) || p.cost<=0) return false;
+            seen.add(p.ticker);
+            return true;
+          }).map(p => ({ticker:p.ticker,qty:p.qty,cost:p.cost,initial:p.initial,stop:p.stop,date:p.date}));
+          if(!picks.length) { STATE.banner='檔案中未有可新增嘅持倉，原有紀錄保持不變。';render();return; }
+          const names=picks.slice(0,10).map(p=>p.ticker).join('、');
+          if(confirm('將 '+picks.length+' 隻股票加入本機持倉？包括 '+names+'。已有股票同本金不變。')) addFutuPositions(picks);
+        } catch {STATE.banner='讀取失敗，請選擇由 Jarvis 匯出嘅持倉 JSON 檔。';render();}
       }
 
       function renderMy() {
@@ -2324,7 +2383,9 @@
         const heatFill = Math.min(100, Math.round((rk.principalHeatPct / Math.max(1, pol.maxHeatPct)) * 100));
         let bodyHtml = '';
 
-        if (STATE.mySubTab === 'holdings') {
+        if (STATE.mySubTab === 'futu') {
+          bodyHtml = '<div id="broker-slot"></div>';
+        } else if (STATE.mySubTab === 'holdings') {
           bodyHtml = `
             <!-- Personal Portfolio KPI -->
             <section class="hud-card p-3.5 space-y-2.5">
@@ -2335,8 +2396,15 @@
                   <button id="btn-add-my-pos" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold btn-gold">+ 新增持倉</button>
                 </div>
               </div>
-              ${privateFutuOrigin ? '<a class="block text-center w-full py-2 rounded-xl text-sm font-bold btn-gold" target="_blank" rel="noopener noreferrer" href="' + privateFutuOrigin + '/">富途 MCP · 開啟私人唯讀工作台</a>' : ''}
               <button id="btn-futu-import" type="button" class="w-full py-2 rounded-xl text-xs font-bold btn-cyan">📸 富途牛牛截圖一鍵匯入（AI 自動辨識）</button>
+              <details class="hud-sub p-2 text-xs text-[#a9cde1]">
+                <summary>搬移本機持倉</summary>
+                <p class="my-2">舊版先匯出，再喺新版揀選檔案。檔案包含股數、成本、日期及止蝕價，請妥善保管。只會加入未有嘅股票。</p>
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" id="export-local" class="rounded-lg py-2 btn-cyan" ${rk.posList.length ? '' : 'disabled'}>匯出持倉</button>
+                  <label class="rounded-lg py-2 btn-gold text-center cursor-pointer">匯入持倉<input type="file" accept=".json,application/json" class="hidden" id="restore-local" /></label>
+                </div>
+              </details>
               <div class="grid grid-cols-3 gap-1.5 text-xs font-mono tabular-nums">
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">持倉市值</div><strong>$${Math.round(rk.invested).toLocaleString()}</strong></div>
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">浮動損益</div><strong class="${rk.unrealizedUsd >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${rk.unrealizedUsd >= 0 ? '+' : ''}$${Math.round(rk.unrealizedUsd).toLocaleString()}</strong></div>
@@ -2480,16 +2548,30 @@
         }
 
         const html = `
-          <div class="seg-bar grid grid-cols-2 gap-1 text-xs">
-            <button id="my-sub-holdings" type="button" data-mysub="holdings" class="my-sub-btn py-2 rounded-lg ${STATE.mySubTab === 'holdings' ? 'seg-active' : 'text-[#84a9c9]'}">💼 我的個人持倉 (${rk.posList.length})</button>
-            <button id="my-sub-shield" type="button" data-mysub="shield" class="my-sub-btn py-2 rounded-lg ${STATE.mySubTab === 'shield' ? 'seg-active-gold' : 'text-[#84a9c9]'}">🛡️ 5層風控與警報 (${rk.activeAlerts.length})</button>
+          <div class="seg-bar grid grid-cols-3 gap-1 text-xs">
+            <button id="my-sub-futu" type="button" data-mysub="futu" class="my-sub-btn py-2 rounded-lg ${STATE.mySubTab === 'futu' ? 'seg-active-gold' : 'text-[#ffb020]'}">${window.jarvisBroker ? '富途牛牛' : '登入富途'}</button>
+            <button id="my-sub-holdings" type="button" data-mysub="holdings" class="my-sub-btn py-2 rounded-lg ${STATE.mySubTab === 'holdings' ? 'seg-active' : 'text-[#84a9c9]'}">本機持倉 (${rk.posList.length})</button>
+            <button id="my-sub-shield" type="button" data-mysub="shield" class="my-sub-btn py-2 rounded-lg ${STATE.mySubTab === 'shield' ? 'seg-active-gold' : 'text-[#84a9c9]'}">風控警報 (${rk.activeAlerts.length})</button>
           </div>
           ${STATE.banner ? `<div class="p-2.5 rounded-xl text-xs badge-emerald">${esc(STATE.banner)}</div>` : ''}
           ${bodyHtml}
         `;
 
         document.getElementById('jarvis-scroll').innerHTML = html;
-        document.querySelectorAll('.my-sub-btn').forEach((b) => b.addEventListener('click', () => { STATE.mySubTab = b.dataset.mysub; renderMy(); }));
+        document.querySelectorAll('.my-sub-btn').forEach((b) => b.addEventListener('click', () => {
+          if (b.dataset.mysub === 'futu') return showFutu();
+          STATE.mySubTab = b.dataset.mysub;
+          renderMy();
+        }));
+        if (STATE.mySubTab === 'futu' && window.jarvisBroker) {
+          window.jarvisBroker.mount(document.getElementById('broker-slot'), {
+            openStock: t => openStockDossier(t, 'biz'),
+            isHeld: t => STATE.userPortfolio.positions.some(p => p.is_open === 1 && p.ticker === t),
+            addPositions: addFutuPositions
+          });
+        }
+        document.getElementById('export-local')?.addEventListener('click', exportLocalPositions);
+        document.getElementById('restore-local')?.addEventListener('change', e => restoreLocalPositions(e.target.files[0]));
         document.getElementById('btn-add-my-pos')?.addEventListener('click', () => openMyPosModal(null));
         document.getElementById('btn-futu-import')?.addEventListener('click', openFutuImportModal);
         document.getElementById('btn-clear-my-pos')?.addEventListener('click', () => {
@@ -2913,8 +2995,8 @@
         openStockDossier(t, 'biz');
       });
 
-      render();
-      linkFutuWorkspace();
+      if (window.jarvisBroker?.startInFutu) showFutu(window.jarvisBroker.startSymbol);
+      else render();
     })();
   </script>
   <script>

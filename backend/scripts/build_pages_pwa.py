@@ -7,6 +7,7 @@ News Impact refresh, and injects the updated snapshot into the static PWA.
 from __future__ import annotations
 
 import argparse
+import gzip
 import json
 import shutil
 import sys
@@ -491,6 +492,13 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         shutil.copy2(static_dir / asset, out_dir / asset)
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 
+    # Same public snapshot as the static app. The authenticated client only
+    # imports data from Pages, never executable third-party HTML or scripts.
+    snapshot = json.dumps({"meta": meta_payload, "stocks": stocks_payload},
+                          ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    (out_dir / "jarvis-data.json.gz").write_bytes(
+        gzip.compress(snapshot.encode("utf-8"), compresslevel=6, mtime=0)
+    )
     template_lines = (static_dir / "index.html").read_text(encoding="utf-8").splitlines(True)
     idx_meta = next(i for i, l in enumerate(template_lines) if "window.__META__ =" in l)
     idx_stocks = next(i for i, l in enumerate(template_lines) if "window.__STOCKS__ =" in l)

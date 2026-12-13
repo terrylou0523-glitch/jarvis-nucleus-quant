@@ -110,6 +110,12 @@ def test_build_pages_pwa_bundle_and_patch_missing_quotes(tmp_path: Path, monkeyp
     meta = json.loads(meta_line.split("window.__META__ =", 1)[1].strip().rstrip(";"))
     stocks = json.loads(stocks_line.split("window.__STOCKS__ =", 1)[1].strip().rstrip(";"))
 
+    import gzip
+    snapshot = json.loads(gzip.decompress((out_dir / "jarvis-data.json.gz").read_bytes()))
+    assert snapshot == {"meta": meta, "stocks": stocks}
+    for key in ("my-sub-futu", "dd-futu", "my-sub-holdings", "my-sub-shield"):
+        assert f'id="{key}"' in built_html
+    assert "linkFutuWorkspace" not in built_html
     assert set(meta["backtest"]["strategies"].keys()) == {
         "RESONANCE",
         "MM_PROGRESSIVE",

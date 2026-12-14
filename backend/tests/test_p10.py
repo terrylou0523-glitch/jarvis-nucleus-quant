@@ -6,7 +6,6 @@ import sqlite3
 from datetime import datetime, timedelta
 
 import pytest
-
 from app import p10_tracking as paper
 from app.p10 import CAP_LIMIT, assess, bull_state, rank, rate, targets
 from app.p10_lookup import location, matches_signal, read_lookup
@@ -290,6 +289,30 @@ def test_pending_needs_adjusted_close_and_preopen_observation():
     assert event == "MISSED_CLOSE" and missed["fills"] == 0 and missed["skipped"] == 1
 
 
+def test_scope_changes_distinguish_membership_issuer_and_screen_decisions():
+    original = {
+        "CW": [500, "1", "FILTERED"],
+        "KEEP": [99, "2", "ELIGIBLE"],
+        "REPLACED": [100, "3", "FILTERED"],
+        "RERATED": [110, "4", "ELIGIBLE"],
+    }
+    after = {
+        "JBS": [70, "5", "FILTERED"],
+        "KEEP": [100, "2", "ELIGIBLE"],
+        "REPLACED": [101, "6", "FILTERED"],
+        "RERATED": [111, "4", "FILTERED"],
+    }
+    dropped, added, switched, rerated = paper.scope_changes(original, after)
+    assert dropped["ticker"] == "CW" and dropped["cap_after"] is None
+    assert added["ticker"] == "JBS" and added["cap_before"] is None
+    assert added["cap_after"] == 70 and not added["issuer_changed"]
+    assert switched["ticker"] == "REPLACED" and switched["issuer_changed"]
+    assert not rerated["issuer_changed"]
+    assert rerated["status_before"] == "ELIGIBLE"
+    assert rerated["status_after"] == "FILTERED"
+    assert paper.scope_changes({}, {}) == []
+
+
 def test_end_to_end_full_directory_retry_and_fill(tmp_path, monkeypatch):
     syms = {f"S{i:03d}": i for i in range(1, CAP_LIMIT + 4)}
 
@@ -371,6 +394,12 @@ def test_end_to_end_full_directory_retry_and_fill(tmp_path, monkeypatch):
     initial = file.read_bytes()
     saved = run(snapshot(D0))["recheck"]
     assert saved["match"] and saved["decisions_match"] and saved["ranking_match"]
+    assert saved["scope_changes"] == []
+    short = snapshot(D0)
+    short["ingestion"]["S420"] = True
+    review = run(short)["recheck"]
+    assert "COVERAGE" in review["issues"]
+    assert review["scope_changes"] is None and review["ranking_match"] is None
     edited = snapshot(D0)
     edited["full_market_audit"]["decisions"]["S080"]["market_cap"] += 0.1
     repeated = run(edited)["recheck"]
@@ -401,6 +430,10 @@ def test_end_to_end_full_directory_retry_and_fill(tmp_path, monkeypatch):
         {"ticker": "S500", "before": 500, "after": None},
         {"ticker": "S503", "before": None, "after": 500},
     ]
+    assert [
+        (v["ticker"], v["cap_before"], v["cap_after"])
+        for v in changed["recheck"]["scope_changes"]
+    ] == [("S500", 500, None), ("S503", None, 1)]
     assert initial == file.read_bytes()
     assert location(tmp_path, D0).read_bytes() == lookup_bytes
     assert read_lookup(tmp_path, changed) == view

@@ -4,12 +4,14 @@ No market requests or portfolio writes. All paths include the cost of executed t
 """
 
 from __future__ import annotations
+
 import argparse
 import csv
-from datetime import date
 import gzip
+import itertools
 import json
 import math
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -26,13 +28,23 @@ CASES = {
         ("15/filings", "VTI", "申報股數估算 · 連續"),
         ("15/filings:overlap", "VTI", "申報股數估算 · 重疊期"),
         ("15/vintage", "VTI", "基金首 500 · 早期"),
-        ("15/vanguard", "VTI", "基金首 500 · 近期"),
+        ("15/vanguard", "VTI", "基金首 500 · 2020 年起"),
         ("15/sp500", "SPY", "標普 500"),
-        ("15/sp500:late", "SPY", "標普 500 · 近期"),
+        ("15/sp500:late", "SPY", "標普 500 · 2020 年起"),
         ("15/nasdaq", "QQQ", "納斯達克 100"),
         ("15/lag", "US", "股數延遲一個月"),
         ("15/narrow", "US", "市值首 450"),
         ("15/wider", "US", "市值首 550"),
+        ("15/vanguard:recent", "VTI", "基金首 500 · 2025 年起"),
+        ("15/sp500:early", "SPY", "標普 500 · 早期"),
+        ("15/sp500:recent", "SPY", "標普 500 · 2025 年起"),
+        ("15/nasdaq:recent", "QQQ", "納斯達克 100 · 2025 年起"),
+        ("15/lag:first", "US", "股數延遲一個月 · 早期"),
+        ("15/lag:later", "US", "股數延遲一個月 · 後期"),
+        ("15/narrow:first", "US", "市值首 450 · 早期"),
+        ("15/narrow:later", "US", "市值首 450 · 後期"),
+        ("15/wider:first", "US", "市值首 550 · 早期"),
+        ("15/wider:later", "US", "市值首 550 · 後期"),
         ("14/broad", "US", "市值首 2,000"),
         ("14/mid", "US", "市值第 501 至 2,000"),
     ],
@@ -77,6 +89,35 @@ for code in ["D08W", "M08M"]:
     ]
 
 
+def horizons(scope, period, benchmark, fee, summary):
+    """Keep the holding-period audit attached to its exact stock pool and fee."""
+    values = []
+    with (ROOT / "strategy-v15/out/horizons.csv").open() as stream:
+        for r in csv.DictReader(stream):
+            if (r["scope"], r["period"], int(r["bps"])) != (scope, period, fee):
+                continue
+            assert r["control"] == benchmark and r["recovery_pct"] == "-1"
+            row = {"years": int(r["years"]), "n": int(r["windows"])}
+            if row["n"]:
+                row.update(
+                    hits=int(r["hits"]),
+                    both=int(r["both"]),
+                    median=round(100 * float(r["median"]), 2),
+                    minimum=round(100 * float(r["minimum"]), 2),
+                    begin=r["worst_start"][:7],
+                    end=r["worst_end"][:7],
+                    blocks=int(r["blocks"]),
+                    passed=int(r["block_hits"]),
+                )
+                assert 0 <= row["both"] <= row["hits"] <= row["n"]
+                assert 0 <= row["passed"] <= row["blocks"] <= row["n"]
+            values.append(row)
+    assert [r["years"] for r in values] == [1, 3, 5, 10, 15, 20]
+    assert values[1]["n"] == summary["n"]
+    assert values[1].get("hits", 0) == summary["hits"]
+    return values
+
+
 def series(code, case):
     ref, bench, title = case
     folder, _, part = ref.partition(":")
@@ -90,7 +131,7 @@ def series(code, case):
     start = daily[0]["date"]
     end = daily[-1]["date"]
     days = (date.fromisoformat(end) - date.fromisoformat(start)).days
-    assert all(a["date"] < b["date"] for a, b in zip(daily, daily[1:]))
+    assert all(a["date"] < b["date"] for a, b in itertools.pairwise(daily))
 
     def metrics(name, fee):
         (row,) = [a for a in rows if a["code"] == name and int(a["bps"]) == fee]
@@ -112,15 +153,18 @@ def series(code, case):
             round(100 * (b / a - 1), 2)
             for a, b in zip([1.0, *year.values()], year.values())
         ]
-        return dict(
-            cagr=round(100 * cagr, 2),
-            drawdown=round(100 * float(row["drawdown"]), 2),
-            hits=int(row["hits"]),
-            n=int(row["windows"]),
-            unknown=int(float(row.get("unknown") or 0)),
-            equity=[100, *quarter.values()],
-            annual=yearly,
-        )
+        result = {
+            "cagr": round(100 * cagr, 2),
+            "drawdown": round(100 * float(row["drawdown"]), 2),
+            "hits": int(row["hits"]),
+            "n": int(row["windows"]),
+            "unknown": int(float(row.get("unknown") or 0)),
+            "equity": [100, *quarter.values()],
+            "annual": yearly,
+        }
+        if study == "15" and name == "P10" and fee:
+            result["horizons"] = horizons(scope, period, bench, fee, result)
+        return result
 
     return dict(
         title=title,

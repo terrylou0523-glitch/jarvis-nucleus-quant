@@ -280,3 +280,45 @@ def test_investment_horizons_omit_incomplete_months_and_keep_every_scenario():
             peak = max(peak, value)
             biggest = max(biggest, 1 - value / peak)
         assert window.drawdown == pytest.approx(biggest, abs=1e-11)
+
+
+def test_all_p10_horizon_panels_match_each_scope_and_fee():
+    import json
+    import runpy
+
+    from review15 import FAMILIES
+
+    defs = runpy.run_path(str(HOME.parent / "build_validation.py"))
+    body = defs["HTML"].read_text().split('const AUDITED_PATHS = {', 1)[1]
+    p10 = body.split('"P10": [', 1)[1].split("\n        ],", 1)[0]
+    series = [json.loads(line.strip()[:-1]) for line in p10.splitlines() if line.strip()]
+    cases = defs["CASES"]["P10"]
+    assert len(series) == len(cases)
+    data = pd.read_csv(HOME / "out/horizons.csv")
+    seen = set()
+    for (path, bmark, title), display in zip(cases, series):
+        assert display["title"] == title and display["benchmark"] == bmark
+        if not path.startswith("15/"):
+            assert all("horizons" not in display[k] for k in ("10", "25", "50"))
+            continue
+        family, _, period = path[3:].partition(":")
+        period = period or "linked"
+        assert (family, period) not in seen
+        seen.add((family, period))
+        for fee in (10, 25, 50):
+            ref = data[
+                (data.scope == family) & (data.period == period) & (data.bps == fee)
+            ].sort_values("years")
+            actual = display[str(fee)]["horizons"]
+            assert len(ref) == len(actual) == 6
+            for r, q in zip(ref.itertuples(), actual):
+                assert (q["years"], q["n"]) == (r.years, r.windows)
+                if not r.windows:
+                    assert len(q) == 2
+                    continue
+                assert q["hits"] == r.hits and q["both"] == r.both
+                assert q["blocks"] == r.blocks and q["passed"] == r.block_hits
+                assert abs(q["median"] - 100 * r.median) <= 0.005
+                assert abs(q["minimum"] - 100 * r.minimum) <= 0.005
+                assert (q["begin"], q["end"]) == (r.worst_start[:7], r.worst_end[:7])
+    assert seen == {(f, p) for f in FAMILIES for p in FAMILIES[f]}

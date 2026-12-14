@@ -494,6 +494,28 @@ def assemble(
     return result
 
 
+def scope_changes(original, current):
+    """Explain a new constituent, issuer or screen decision independently of rank."""
+    changes = []
+    for ticker in sorted(original.keys() | current.keys()):
+        before = original.get(ticker)
+        after = current.get(ticker)
+        # Changes of capitalization rank alone do not alter a screening result.
+        if before and after and before[1:] == after[1:]:
+            continue
+        changes.append(
+            {
+                "ticker": ticker,
+                "cap_before": before[0] if before else None,
+                "cap_after": after[0] if after else None,
+                "status_before": before[2] if before else None,
+                "status_after": after[2] if after else None,
+                "issuer_changed": bool(before and after and before[1] != after[1]),
+            }
+        )
+    return changes
+
+
 def publish(out, conn, scan, ciks, *, clock=None, cache=None):
     """Append a dated public research record. Never ingest the user's private holdings."""
     root = Path(out) / "history" / "p10"
@@ -586,9 +608,8 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
         frozen = deepcopy(prior["signal"])
         lookup = read_lookup(out, frozen)
         original = prior.get("scope") or {}
-        same_scope = checks.keys() == original.keys() and all(
-            checks[t][1:] == original[t][1:] for t in checks
-        )
+        changes = scope_changes(original, checks)
+        same_scope = not changes
         same_ranks = None
         moves = []
         if lookup and signal["ready"]:
@@ -616,6 +637,7 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
             and signal["shortlist"] == frozen["shortlist"]
             and signal["index"] == frozen["index"],
             "decisions_match": same_scope,
+            "scope_changes": changes if signal["ready"] else None,
             "ranking_match": same_ranks,
             "rank_changes": moves,
             "separate_closes": separate,

@@ -372,7 +372,11 @@ test('auto ranking uses the verified side, collapses repeated budgets and separa
    }
    const a=mockClose(w,'BEAR')
    a.ranking_ready=false
+   a.groups={VALUE_DISCOVERY:{remaining:2,company_scored:893,companies:994,company_fraction:893/994}}
+   a.coverage_target=.9
+   a.quote_recovery=null
    el('nav-scan').click(); assert.deepEqual(priorityCodes(d),[])
+   assert.match(el('jarvis-scroll').textContent,/價值組最少欠 2 份評分（已評 893 \/ 994 間公司）/)
    a.ranking_ready=true
    w.__META__.risk_dashboard.regime.regime_verified=false
    el('nav-scan').click();assert.match(el('priority-route').textContent,/待核實/)
@@ -445,25 +449,34 @@ test('net return comparison starts with the longer record, handles all costs loc
     const net=()=>root.querySelector('.study-cagr').textContent
     assert.equal(el('study-model').value,'P10')
     assert.equal(net(),'25.81%')
+    assert.match(el('p10-horizons').textContent,/112 \/ 241/)
+    assert.match(el('p10-horizons').textContent,/19.35%.*10.03%/s)
+    assert.match(el('p10-horizons').textContent,/2000-09 至 2010-08/)
+    assert.equal(el('p10-horizons').querySelectorAll('table:first-of-type tbody tr').length,6)
     assert.match(summary.textContent,/163 \/ 325/)
     assert.match(summary.textContent,/36.70%/)
     assert.match(summary.textContent,/42.37%.*40% 上限/)
     root.querySelector('[data-study-fee="50"]').click()
     assert.equal(net(),'23.39%')
+    assert.match(el('p10-horizons').textContent,/89 \/ 241/)
     assert.match(el('p10-early').textContent,/4.11%.*69.10%/s)
     assert.equal(el('p10-early').querySelectorAll('tbody tr').length,3)
     select('study-period',3)
     assert.match(summary.textContent,/不足三年/)
+    assert.match(el('p10-horizons').textContent,/期數不足/)
+    assert.doesNotMatch(el('p10-horizons').textContent,/十年期達標/)
     root.querySelector('[data-study-fee="25"]').click()
     assert.equal(net(),'36.85%')
     assert.match(el('p10-early').textContent,/6.02%.*64.36%/s)
     select('study-period',4)
     assert.equal(net(),'23.34%')
+    assert.match(el('p10-horizons').textContent,/15 \/ 24/)
     select('study-period',5)
     assert.equal(net(),'15.24%')
     assert.doesNotMatch(summary.innerHTML,/NaN|undefined|Infinity/)
     select('study-model',[...el('study-model').options].findIndex(k=>k.value==='C06-50'))
     assert.equal(el('study-model').value,'C06-50')
+    assert.equal(el('p10-horizons'),null)
     assert.equal(net(),'7.92%')
     assert.match(summary.textContent,/21 \/ 228/)
     assert.equal(root.querySelector('button[aria-pressed="true"]').dataset.studyFee,'25')
@@ -616,13 +629,30 @@ test('P10 explanations, every ranked page and ticker lookup stay on the frozen c
   el('nav-scan').click()
   assert.match(el('p10-track').textContent,/全部 22 個排名同市況不變/)
   assert.match(el('p10-track').textContent,/同日已核實嘅 SEC/)
+  Object.assign(a.p10.recheck,{inspected:502,decisions_match:false,scope_changes:[
+   {ticker:'EXTRA',cap_before:null,cap_after:99,status_after:'FILTERED'},
+   {ticker:'X500',cap_before:500,cap_after:null,status_after:null},
+   {ticker:'<svg onload=alert(1)>',cap_before:50,cap_after:null}
+  ]})
+  el('nav-scan').click()
+  assert.match(el('p10-track').textContent,/首 500 隻名單或篩選結果有變。全部 22 個排名同市況不變/)
+  assert.match(el('p10-track').textContent,/今次重掃 502 條/)
+  assert.match(el('p10-track').textContent,/EXTRA 進入市值首 500/)
+  assert.match(el('p10-track').textContent,/X500 退出市值首 500/)
+  assert.equal(el('p10-track').querySelector('svg[onload]'),null)
+  assert.match(query('extra'),/市值未入首 500.*同日重掃時，進入市值首 500，排第 99 名，未通過個股條件/s)
+  assert.match(query('x500'),/原排第 500 名/)
+  a.p10.recheck.rank_changes=[{ticker:'X021',before:21,after:22}]
   a.p10.recheck.ranking_match=false
   el('nav-scan').click()
   assert.match(el('p10-track').textContent,/複核有差異/)
+  assert.match(query('x021'),/觀察排名由第 21 名變為第 22 名/)
+  assert.doesNotMatch(el('p10-track').textContent,/排名同市況不變/)
   a.p10.recheck.ranking_match=true
   a.p10.recheck.issues=['COVERAGE']
   el('nav-scan').click()
   assert.match(el('p10-track').textContent,/複核資料未齊/)
+  assert.doesNotMatch(query('extra'),/同日重掃時/)
   assert.doesNotMatch(el('p10-track').textContent,/排名同市況不變/)
   delete a.p10.recheck
   for(const field of ['observed','digest','day','version']){

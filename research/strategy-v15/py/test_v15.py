@@ -65,3 +65,58 @@ def test_target_invariant_through_boundary_repair():
     assert len(restored) == 81 and restored.anchored.sum() == 70
     orders = pd.read_csv(out / "filings/recent_orders.csv")
     assert orders.trade.iloc[0] == "2025-01-02" and "JEF" in orders.held.iloc[0].split()
+
+
+def test_trade_engine_equivalence_and_gap_stress_are_distinct():
+    dest = HOME / "out/filings"
+    observed = pd.read_csv(dest / "paper_screen.csv")
+    assert len(observed) == 60 and observed.matched.all()
+    assert observed.inputs_valid.sum() == 36
+    assert (observed.assessed == 500).equals(observed.inputs_valid)
+    stressed = pd.read_csv(dest / "coverage_stress.csv")
+    assert len(stressed) == 9 and stressed.missing.eq(0).all()
+    for key in ("linked", "overlap", "recent"):
+        path = pd.read_csv(dest / (key + "_equity.csv.gz"))
+        day = pd.read_csv(dest / (key + "_paper.csv"))
+        assert len(day) == len(path) and day.day.tolist() == path.date.tolist()
+        assert day[["error", "spy_error", "accounting_error"]].max().max() < 1.0e-8
+        assert (day.nav / path.P10_25 - 1).abs().max() < 1.0e-8
+        assert day.event.eq("FILLED").sum() == len(
+            pd.read_csv(dest / (key + "_orders.csv"))
+        )
+        example = pd.read_csv(dest / (key + "_coverage_stress.csv.gz"))
+        mark = stressed[(stressed.period == key) & (stressed.bps == 25)].iloc[0]
+        assert example.date.equals(path.date) and example.all_months.equals(path.P10_25)
+        assert example.strict.iloc[-1] ** (1 / mark.years) - 1 == pytest.approx(
+            mark.cagr
+        )
+        assert 1 - (
+            example.strict / example.strict.cummax().clip(lower=1)
+        ).min() == pytest.approx(mark.drawdown, abs=1.0e-6)
+    record = pd.read_csv(dest / "coverage_settlement.csv").iloc[0]
+    assert (
+        record.asset == "HZNP"
+        and record.last_session < record.evidence_by < record.release
+    )
+    assert record.cash_usd == 116.5 and len(record.sha256) == 64
+
+
+def test_dollar_attribution_includes_bills_and_all_costs():
+    dest = HOME / "out/filings"
+    x = pd.read_csv(dest / "recent_equity.csv.gz", index_col="date")
+    delta = pd.read_csv(dest / "recent_attribution.csv")
+    moves = delta.groupby("day").contribution.sum()
+    expected = x.P10_25 - x.P10_25.shift(1, fill_value=1)
+    assert (moves - expected).abs().max() < 1.0e-8
+    risk = pd.read_csv(dest / "recent_decline_days.csv")
+    assert (
+        len(risk) == 27 and risk.down.ge(8).sum() == 12 and risk.distance.min() > 0.04
+    )
+    draw = pd.read_csv(dest / "recent_decline.csv", index_col="asset")
+    part = delta[delta.day.gt(risk.date.iloc[0]) & delta.day.le(risk.date.iloc[-1])]
+    contribution = (
+        part.groupby("asset").contribution.sum() / x.loc[risk.date.iloc[0], "P10_25"]
+    )
+    assert (draw.contribution - contribution).abs().max() < 1.0e-8
+    assert draw.contribution.sum() == pytest.approx(risk.P10_25.iloc[-1])
+    assert draw.loc["FEES", "contribution"] < 0

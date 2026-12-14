@@ -41,10 +41,18 @@ python py/bridge15.py
 python py/transfer15.py
 python public/priced15.py
 python py/checks15.py
+python py/paper15.py
+python py/coverage15.py
 python py/review15.py
 ~~~
 
 `sources/reference.json` 固定 SEC 批次檔、21 份季度財務表、補充股價及月末檔的校驗值。`sources/covers.csv` 固定 815 份原始文件。`frozen15.py` 直接下載固定清單，毋須先以不完整資料產生初步市值。上述來源會更新，若當期檔案與存檔摘要不符，不應稱為同版重現。`sources/settlements.csv`、`evidence.csv` 和 `additional.csv` 保存六項補充公司事件、文件日期與換股條款。`out/boundary_recheck.csv` 保留修正舊行情終點前後的對照和月度排名檔摘要。`py/extend15.py` 只接續歷史檔終點前有足夠相同收市價的證券。
+
+## 記帳與覆蓋測試
+
+`paper15.py` 在本機以申報股數歷史池重建每月排名。先按照研究時的可用資料條件，以相同的月度名單測試模擬帳。這裏的時鐘是重播用的交易所日曆，沒有寫入任何前瞻日誌。研究本金在首個交易日收市成交前開始，故須移除前一晚上短債利息並按首日收市重訂 SPY 基數。再以 `coverage15.py` 獨立測試日線有缺口便跳過該月調倉，保留原持股。這個壓力測試只模擬日線檢查，無法還原當日供應商、即時申報名單或連線狀況。歷史帳對長期失去報價的收購股份可按事前定義的 20 日及已公布條款結算，線上帳遇到未核實的持股則暫停估值。
+
+`recent_attribution.csv` 的 contribution 是以期初資產 1 美元計算，每日金額可直接加總，費用和短債獨立列出。峰谷期貢獻另除以高位資產。資產只計每段開市前已有的部位，收市後換倉不會取得當天漲幅。沒有以後來的表現改動任何交易。
 
 ## Jarvis
 

@@ -1,0 +1,7 @@
+ticker,signal_start_inclusive,signal_end_exclusive,action,roster_cik,current_cik,detail,roster_source,current_source
+BBT,2014-12-01,2019-12-09,exclude,92230,1108134,Legacy BB&T continued as TFC. Current BBT was Berkshire Hills Bancorp.,https://data.sec.gov/submissions/CIK0000092230.json,https://data.sec.gov/submissions/CIK0001108134.json
+DD,2014-12-01,2017-09-01,exclude,30554,1666700,Legacy E.I. DuPont differs from DowDuPont. Two ex dates in this price history match legacy Dow Chemical.,https://data.sec.gov/submissions/CIK0000030554.json,https://data.sec.gov/submissions/CIK0001666700.json
+IR,2014-12-01,2020-03-03,exclude,1466258,1699150,Legacy Ingersoll-Rand plc continued as TT. Current IR was Gardner Denver.,https://data.sec.gov/submissions/CIK0001466258.json,https://data.sec.gov/submissions/CIK0001699150.json
+PARA,2022-02-17,2025-08-08,exclude,813828,1826011,Legacy Paramount Global differs from Parabolic Technologies formerly Banzai and 7GC.,https://data.sec.gov/submissions/CIK0000813828.json,https://data.sec.gov/submissions/CIK0001826011.json
+UA,2016-04-08,2022-06-21,dedupe,1336917,1336917,Under Armour share class. Use CIK only for ADV deduplication.,https://data.sec.gov/submissions/CIK0001336917.json,https://data.sec.gov/submissions/CIK0001336917.json
+UAA,2014-12-01,2022-06-21,dedupe,1336917,1336917,Under Armour share class. Use CIK only for ADV deduplication.,https://data.sec.gov/submissions/CIK0001336917.json,https://data.sec.gov/submissions/CIK0001336917.json

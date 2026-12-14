@@ -126,7 +126,7 @@ def evaluate_market_regime(
             data = dict(_REGIME_CACHE["data"])
         else:
             try:
-                dl = yf.download(["SPY", "QQQ", "IWM", "IEF", "^VIX", "^SOX", "^IRX"], period="2y", auto_adjust=False, group_by="ticker", progress=False, threads=False)
+                dl = yf.download(["SPY", "QQQ", "IWM", "IEF", "^VIX", "^SOX", "^IRX", "^GSPC"], period="2y", auto_adjust=False, group_by="ticker", progress=False, threads=False)
                 dl = dl.loc[:cutoff]
                 spy_df = _extract_ticker_df(dl, "SPY")
                 qqq_df = _extract_ticker_df(dl, "QQQ")
@@ -153,6 +153,7 @@ def evaluate_market_regime(
                         "signal":signal,
                         "spy_total":total_return_pair(spy_df),
                         "spy_prices":spy_prices, "sox_prices":sox_prices,
+                        "p10_index": price_map(_extract_ticker_df(dl, "^GSPC"), "Close") if isinstance(dl.columns, pd.MultiIndex) else {},
                         "bill_rates":{i.date().isoformat():float(v) for i,v in _extract_ticker_df(dl,"^IRX").get("Close",{}).items() if np.isfinite(v) and -5<=v<30},
                         "macro_day":spy_df.index[-1].date().isoformat(),
                         "regime_verified":bool(signal and (not as_of or signal["day"]==as_of)),
@@ -881,6 +882,7 @@ def run_full_market_scan(
     full_audit["spy_total"]=regime.get("spy_total")
     from app.trader_lab import trend_signal
     regime = dict(regime)
+    p10_index = regime.pop("p10_index", {})
     bill_day=full_audit.get("quote_reference_session")
     from app.benchmarks import treasury_bill
     rates=regime.pop("bill_rates",{})
@@ -933,6 +935,8 @@ def run_full_market_scan(
             conn,batch_limit=batch_limit,extra_discovered=[r for r in candidates if r["ticker"] not in funds],
             session=session,ciks=ciks,disclosures=disclosures,
         )
+        if p10_index and session in p10_index:
+            ingest_stats["p10_index"] = p10_index
         ingest_stats["batch_tickers_attempted"]+=sum(r["ticker"] in funds for r in candidates)
         full_audit["supplements"]=ingest_stats["supplements"]
         for ticker in ingest_stats["supplements"]:

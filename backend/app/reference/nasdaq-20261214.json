@@ -1,0 +1,135 @@
+{
+  "AAPL": {
+    "url": "https://api.nasdaq.com/api/quote/AAPL/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:38.247462+00:00",
+    "sha256": "b2f076151e353bf65b6d26c17c3a38eb69365d9b13ae3f6b61e02467689188c8",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$332.63"
+  },
+  "C": {
+    "url": "https://api.nasdaq.com/api/quote/C/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:46.976899+00:00",
+    "sha256": "5de2a5e03ce201c08f4cde9fce81a3d4458519ff5a6935b6572b9050723d8124",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$106.29"
+  },
+  "CHD": {
+    "url": "https://api.nasdaq.com/api/quote/CHD/info?assetclass=stocks",
+    "observed": "2026-12-14T21:34:01.702135+00:00",
+    "sha256": "4ed0e61e0baee4c4755a33f3d1ec984ae05f48b3c7efc161a507f060b6118765",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$110.08"
+  },
+  "EMR": {
+    "url": "https://api.nasdaq.com/api/quote/EMR/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:50.496140+00:00",
+    "sha256": "59addfb3a2073397b6f208aec05feb18a4548ac97294c1af3a2a6fc7d59024a1",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$154.445"
+  },
+  "F": {
+    "url": "https://api.nasdaq.com/api/quote/F/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:56.410899+00:00",
+    "sha256": "17a1a1836bf50df0340908b38c77a5f303d7ed7856e6580037cf8a46e13ca483",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$11.59"
+  },
+  "FE": {
+    "url": "https://api.nasdaq.com/api/quote/FE/info?assetclass=stocks",
+    "observed": "2026-12-14T21:34:03.471100+00:00",
+    "sha256": "19c5539a226c328a1b7a47002abcb03bbb9546aacb02a8af8ef98877924aca50",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$44.34"
+  },
+  "HUM": {
+    "url": "https://api.nasdaq.com/api/quote/HUM/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:55.031280+00:00",
+    "sha256": "32bbfddff669a18a7a307725f4434c9c2031beda22b78c49a2da804b0d6c1596",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$408.60"
+  },
+  "HWM": {
+    "url": "https://api.nasdaq.com/api/quote/HWM/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:48.539442+00:00",
+    "sha256": "6365bb2713aaced9709a7accbee2e04503d4b9d7f859210855848c0e4c385521",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$237.6725"
+  },
+  "KEYS": {
+    "url": "https://api.nasdaq.com/api/quote/KEYS/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:53.454607+00:00",
+    "sha256": "1e3ac4fab2bcee78e5574751b0de3f98cb5df2706257b2051fbb00bf763efa58",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$303.51"
+  },
+  "KLAC": {
+    "url": "https://api.nasdaq.com/api/quote/KLAC/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:39.696467+00:00",
+    "sha256": "174ce66d2a6440b50cfe2add7906e1e9429576079cff81288bb8aaf7a1db99d8",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$135.30"
+  },
+  "LYV": {
+    "url": "https://api.nasdaq.com/api/quote/LYV/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:57.929930+00:00",
+    "sha256": "8c30438a0ec03e7197f5d9fd679a2794febacd073c7a1c45c69a618ada42c9bf",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$193.62"
+  },
+  "NVDA": {
+    "url": "https://api.nasdaq.com/api/quote/NVDA/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:41.006241+00:00",
+    "sha256": "e27b2565c00ec20be1c55ffe152e74277ca31f2f8b88d80df7cc65d25a345605",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$123.55"
+  },
+  "ORCL": {
+    "url": "https://api.nasdaq.com/api/quote/ORCL/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:43.896283+00:00",
+    "sha256": "54e79e4aceebd1f1f9a7ece4cb5eb73fd9e3bb1a186276ac6bd944a1c7848616",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$98.625"
+  },
+  "P": {
+    "url": "https://api.nasdaq.com/api/quote/P/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:59.775603+00:00",
+    "sha256": "44d48dd2839c3829edff510af9f66545813b14d85ece612d49a998b34a767f01",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$107.20"
+  },
+  "PKG": {
+    "url": "https://api.nasdaq.com/api/quote/PKG/info?assetclass=stocks",
+    "observed": "2026-12-14T21:34:05.453504+00:00",
+    "sha256": "2ff7f009d37fd2a1e943e426d423d3bf35dff31fb4c9ea02e5495f565e270e9f",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$238.81"
+  },
+  "RDDT": {
+    "url": "https://api.nasdaq.com/api/quote/RDDT/info?assetclass=stocks",
+    "observed": "2026-12-14T21:34:07.395649+00:00",
+    "sha256": "22b4a49e6288d6b58769d3a8c4ed4f6d39d727ea45680bc74f5569b3c9f6630a",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$94.08"
+  },
+  "SPY": {
+    "url": "https://api.nasdaq.com/api/quote/SPY/info?assetclass=etf",
+    "observed": "2026-12-14T21:33:42.524729+00:00",
+    "sha256": "4db313eae6f208ce40e5bb15f2286c2e807105a0009832598d8595c9da0dee0c",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$697.44"
+  },
+  "TGT": {
+    "url": "https://api.nasdaq.com/api/quote/TGT/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:52.003571+00:00",
+    "sha256": "59baa56942da42546124af66aa3d38c09f0f416f809bd25039d5d8dd20fe1d54",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$162.835"
+  },
+  "WFC": {
+    "url": "https://api.nasdaq.com/api/quote/WFC/info?assetclass=stocks",
+    "observed": "2026-12-14T21:33:45.472581+00:00",
+    "sha256": "c3130ed2e5e500a9c1331ccf3375148bc70081bab482ad648f49aef1d406e87b",
+    "lastTradeTimestamp": "Closed at Dec 14, 2026 4:00 PM ET",
+    "lastSalePrice": "$73.9336"
+  }
+}

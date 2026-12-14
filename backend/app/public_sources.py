@@ -23,11 +23,16 @@ def download(url, limit):
         return data
 
 
-def exchange_close(symbol, day):
-    if day=="2026-12-11":
-        seed=json.loads((Path(__file__).parent/"reference/nasdaq-20261211.json").read_text())
-        if symbol in seed:return _official_close(seed[symbol],day)
-    start = (date.fromisoformat(day) - timedelta(days=4)).isoformat()
+def exchange_close(symbol, day, *, report_throttle=False):
+    session = date.fromisoformat(day)
+    capture = Path(__file__).parent / "reference" / f"nasdaq-{session:%Y%m%d}.json"
+    if capture.is_file():
+        seed = json.loads(capture.read_text())
+        if symbol in seed:
+            close = _official_close(seed[symbol], day)
+            if close:
+                return close
+    start = (session - timedelta(days=4)).isoformat()
     asset_class = "etf" if symbol == "SPY" else "stocks"
     url = f"https://api.nasdaq.com/api/quote/{quote(symbol, safe='')}/historical?assetclass={asset_class}&fromdate={start}&todate={day}"
     try:
@@ -38,12 +43,18 @@ def exchange_close(symbol, day):
             for r in rows
             if r["date"] == target
         )
-    except (OSError, ValueError, KeyError, TypeError, StopIteration):
-        pass
+    except (OSError, ValueError, KeyError, TypeError, StopIteration) as exc:
+        if getattr(exc, "code", None) in (403, 429):
+            if report_throttle:
+                raise
+            return None
     try:
         info=json.loads(download(f"https://api.nasdaq.com/api/quote/{quote(symbol,safe='')}/info?assetclass={asset_class}",150000))
         return _official_close(info["data"]["secondaryData"],day)
-    except (OSError,ValueError,KeyError,TypeError):return None
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        if report_throttle and getattr(exc, "code", None) in (403, 429):
+            raise
+        return None
 
 
 def _official_close(data,day):

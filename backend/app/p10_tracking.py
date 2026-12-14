@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import os
+import time
 from copy import deepcopy
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -25,6 +26,7 @@ from app.p10_market import (
     valid_quote,
     write_cache,
 )
+from app.public_sources import exchange_close
 
 FEES = 25
 MISSING = float("nan")
@@ -77,6 +79,75 @@ def matches(bar, price):
         and positive(price)
         and abs(bar[0] - price) <= max(0.01, price * 0.001)
     )
+
+
+def verify_closes(audit, day, names, ingest, source):
+    """Request proof for last-minute prints and missing second quotes only.
+
+    A quote hold caused by a conflict is never released. A delayed screen cannot
+    supply the closing price. The dated daily bar must also agree below.
+    """
+    close = when(day)[0].timestamp()
+    held = set(ingest.get("quote_holds", {})) | set(audit.get("quote_holds", ()))
+    extras = set(ingest.get("supplements", ())) | set(audit.get("supplements", ()))
+    checked = {}
+    attempts = 0
+    stop_at = time.monotonic() + 60
+    for t in dict.fromkeys(names):
+        row = (audit.get("decisions") or {}).get(t, {})
+        if not valid_quote(row, day) or t in extras:
+            continue
+        lag = close - row["quote_time"]
+        if lag > 60 or lag <= 0 and t not in held:
+            continue
+        provider = (audit.get("provider_prices") or {}).get(t)
+        official = (audit.get("official") or {}).get(t)
+        if t in held and (official is not None or not positive(provider)):
+            continue
+        if official is None:
+            if attempts >= 32 or time.monotonic() >= stop_at:
+                continue
+            attempts += 1
+            try:
+                official = source(t, day)
+            except (OSError, ValueError, TypeError) as exc:
+                if getattr(exc, "code", None) in (403, 429):
+                    break
+                continue
+        if not positive(official):
+            continue
+        prices = [official, row["price"]]
+        if provider is not None:
+            prices.append(provider)
+        if all(positive(v) for v in prices) and max(prices) - min(prices) <= max(
+            0.01, min(prices) * 0.001
+        ):
+            checked[t] = {
+                "quote_time": row["quote_time"],
+                "exchange_close": official,
+                "screen": row["price"],
+                "provider": provider,
+                "retry": t in held,
+            }
+    return checked, held, attempts
+
+
+def corroborate(inputs, day, checked, held):
+    """Require agreement among every available quote, including the adjusted feed."""
+    accepted = {}
+    for t, evidence in checked.items():
+        bar = inputs.get(t, {}).get(day)
+        values = [evidence["exchange_close"], evidence["screen"]]
+        if evidence["provider"] is not None:
+            values.append(evidence["provider"])
+        if not matches(bar, evidence["exchange_close"]):
+            continue
+        values.append(bar[0])
+        if max(values) - min(values) <= max(0.01, min(values) * 0.001):
+            accepted[t] = dict(evidence, daily_close=bar[0])
+    for t in held - accepted.keys():
+        inputs.pop(t, None)
+    return accepted
 
 
 def screen(day, days, scope, series):
@@ -329,11 +400,28 @@ def display(book):
 
 
 def assemble(
-    audit, day, days, scope, metrics, registry, series, observed, book, prior_scope=()
+    audit,
+    day,
+    days,
+    scope,
+    metrics,
+    registry,
+    series,
+    observed,
+    book,
+    prior_scope=(),
+    verified=None,
 ):
     """Produce a diagnostic preview even when an actionable monthly signal is impossible."""
     side = index_state(days, series.get("^GSPC", {}))
-    result, _ = screen(day, days, scope, series)
+    verified = verified or {}
+    # For corroborated symbols the actual closing bar supersedes the earlier
+    # last sale in the display. Keep the unmodified snapshot in the audit.
+    final = [
+        (t, c, m, verified[t]["daily_close"] if t in verified else p)
+        for t, c, m, p in scope
+    ]
+    result, _ = screen(day, days, final, series)
     close, nxt, opening = when(day)
     spy = audit.get("spy_prices") or {}
     issues = []
@@ -361,7 +449,8 @@ def assemble(
     if audit.get("quote_recovery"):
         issues.append("RECOVERED")
     if audit.get("decisions") and any(
-        audit["decisions"][t]["quote_time"] < close.timestamp() for t, *_ in scope
+        audit["decisions"][t]["quote_time"] < close.timestamp() and t not in verified
+        for t, *_ in scope
     ):
         issues.append("STALE")
     if set(metrics["excluded"]) & set(prior_scope):
@@ -421,7 +510,19 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
         (book.get("pending") or {}).get("weights", {})
     )
     names = ["^GSPC", *sorted(active - {"SPY"}), *[t[0] for t in top]]
-    inputs, stats = acquire(conn, names, days, scan["ingestion"], cache)
+    ingest = scan["ingestion"]
+    checked, held, attempts = verify_closes(
+        audit,
+        day,
+        names,
+        ingest,
+        lambda ticker, stamp: exchange_close(ticker, stamp, report_throttle=True),
+    )
+    if held:
+        ingest = dict(ingest, quote_holds=dict.fromkeys(held - checked.keys(), True))
+    inputs, stats = acquire(conn, names, days, ingest, cache)
+    verified = corroborate(inputs, day, checked, held)
+    stats.update(close_lookups=attempts, close_confirmed=len(verified))
     # Check all held names and pending trades, even after a drop out of the top 500.
     # The dated fallback is never an identity source for fills or marks.
     close, _, _ = when(day)
@@ -429,7 +530,7 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
         row = (audit.get("decisions") or {}).get(t, {})
         if (
             not valid_quote(row, day)
-            or row["quote_time"] < close.timestamp()
+            or (row["quote_time"] < close.timestamp() and t not in verified)
             or not matches(inputs.get(t, {}).get(day), row.get("price"))
         ):
             inputs.pop(t, None)
@@ -438,7 +539,17 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
     if prior.get("day") == day:
         earlier = prior.get("previous", ())
     signal = assemble(
-        audit, day, days, top, coverage, registry, inputs, observed, book, earlier
+        audit,
+        day,
+        days,
+        top,
+        coverage,
+        registry,
+        inputs,
+        observed,
+        book,
+        earlier,
+        verified,
     )
     ratings = signal.pop("checks")
     checks = {t: [n, cik, ratings[t]] for n, (t, cik, _, _) in enumerate(top, 1)}
@@ -483,6 +594,7 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
         "book": new,
         "scope": checks,
         "previous": sorted(earlier),
+        "closing_checks": verified,
         "excluded": coverage["excluded"],
     }
     if (

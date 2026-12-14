@@ -66,8 +66,9 @@ async function simulate(route='',scope='quote:read trade:read',offline=false,mul
  assert.deepEqual(errors,[])
  return {dom,w,d,el,calls,errors}
 }
-test('main 5-tab navigation, account query, selected local positions, risk, stock and quote return',async()=>{
+test('main 5-tab navigation, account query, selected local positions, risk, stock and quote return',async(t)=>{
  const {w,d,el,calls,errors}=await simulate()
+ t.after(()=>w.close())
  assert.equal(el('loading'),null)
  assert.ok(el('nucleus-canvas'))
  assert.equal(d.querySelectorAll('.dock-btn').length,5)
@@ -100,7 +101,11 @@ test('main 5-tab navigation, account query, selected local positions, risk, stoc
  assert.equal(d.querySelectorAll('.pick').length,0)
  el('symbol').value='KLAC'
  el('search').requestSubmit();await wait()
- assert.match(el('result').textContent,/差距超過/)
+ const price=initial.stocks.KLAC.row
+ if(price.quote_hold || price.quote_date!==initial.meta.as_of_date){
+   assert.match(el('result').textContent,/暫無可核實嘅 Jarvis 收市參考/)
+   assert.doesNotMatch(el('result').textContent,/差距超過/)
+ }else assert.match(el('result').textContent,/差距超過/)
  el('dossier').click()
  assert.equal(el('dd-select').value,'KLAC')
  el('dd-futu').click();await wait()
@@ -108,7 +113,6 @@ test('main 5-tab navigation, account query, selected local positions, risk, stoc
  assert.equal(calls.at(-1).body.symbol,'US.KLAC')
  assert.ok(el('portfolioData').textContent.includes('321.00'))
  assert.deepEqual(errors,[])
- w.close()
 })
 test('public entry fragment, no auto-query and both read-only buttons ready',async()=>{
  const {el,calls,w}=await simulate('#futu=NVDA','')
@@ -217,7 +221,10 @@ test('read-only live risk, USD capital opt-in, stop alert and confirmed reconcil
    assert.equal(pf().risk_manager.account_equity,10000)
    assert.match(el('hdr-heat-pill').textContent,/3.2%/)
    el('my-sub-shield').click()
-   if(stock.price<=368)assert.match(el('jarvis-scroll').textContent,/已觸及止蝕價/)
+   if(stock.quote_hold || stock.quote_date!==initial.meta.as_of_date){
+     assert.match(el('jarvis-scroll').textContent,/止蝕狀態不明/)
+     assert.doesNotMatch(el('jarvis-scroll').textContent,/已觸及止蝕價/)
+   }else if(stock.price<=368)assert.match(el('jarvis-scroll').textContent,/已觸及止蝕價/)
    accountRef='another';await check()
    assert.equal(d.querySelectorAll('.pick').length,0)
    assert.equal(el('use-equity').disabled,true)

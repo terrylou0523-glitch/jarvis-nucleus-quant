@@ -283,6 +283,16 @@ def acquire(conn, needed, days, ingest, cache, get_chart=chart):
         if t in ingest.get("quote_holds", {}):
             stats["held"] += 1
             continue
+        if t == "^GSPC":
+            # Loaded in the macro batch before the heavy per-stock requests.
+            # Never use SPY as an index substitute or a previous-session close.
+            levels = ingest.get("p10_index") or {}
+            if len(days) >= 200 and all(positive(levels.get(d)) for d in days[-200:]):
+                rows[t] = {
+                    d: [levels[d], levels[d]] for d in days if positive(levels.get(d))
+                }
+                stats["macro_index"] += 1
+                continue
         if t in db and day in db[t] and len(db[t]) >= 253:
             rows[t] = db[t]
             stats["reused"] += 1

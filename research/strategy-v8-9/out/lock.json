@@ -1,0 +1,56 @@
+{
+  "code": {
+    "adaptive.py": "1bfc3da7de29a984c06b7b084654450e2835b8542dba59b267f41410fce7d22b",
+    "audit.py": "acc60b030975bfd3d1f2f63366fbbe771a0c948b40ba83b35c190d379a9ef093",
+    "control.py": "c2750091322249194413f7760b5dea87c3bd97dd5dbc906474857eeb2486c77a",
+    "convert.py": "335b7e39e5158e3f0e1813a58f7ad3f58e5cf64a6d7487f0eb48baec74b9d7ee",
+    "evaluate.py": "b8e6772f104c4d9bb38c66e89f2c8aa8f379e6f6a147a4bd3c882c89573fa1c2",
+    "freeze.py": "025fa347e1b05261b9555aed166a7879e85bca25d72376a68e2cddb9638dbcd1",
+    "hindsight.py": "0f67b38193ef437c35dfdd5629d0cbd964d7179f19dcdd883d8c52360d58538f",
+    "indices.py": "8fa83d47bd843878843f85c1aaeb63708579c9807897dd962ed9181c8c7f75d3",
+    "inference.py": "3c5ef3b1e781755184cccd8ba2192034fa33aa7e9fd7bc96b3c836dd1298c9cb",
+    "ledger.py": "0b0b7c0be4520f63acef971d8ddbe431520b65c3f95d92474ec60fce890d8a3c",
+    "market.py": "ac049817e7ecef147c14265a6dd44282b5a045ab356e798979f24f35120f75f8",
+    "partition.py": "461d167d28ab7dbfa1937ac738f6dfce5d89d3c38b590e2907a5eb3b8c00da28",
+    "provenance.py": "44bb9603c2861be6224fcbfae0d93ca01fadfec929c43fee6064721401c9c943",
+    "scores.py": "f215134d307e6e21b893c20880f0e872c8dabda5c888b758a21fb6d57ec876a3",
+    "screen.py": "ef5a98a6a1511e4f7ba48d893fa7c764b563b0cac970c85d73fa366689164d3b",
+    "tape.py": "1a588ee223347b96db02085a01f03ea0a4f6880ae4b43cf2f9d0d56007a4e292",
+    "test_engine.py": "897520679da1c9602b0742f745f80222db3f5c829576492e727e19d1cfc93c0e",
+    "train.py": "3ca0d3301452142153737f75cec4c2a37d5c0fdce0307f0a5558b004d4d9943c",
+    "verify.py": "02a3b001282d4a3621ca0cc7340eeca5fa9f93919bc0bb904ed9d1a3d494c18a"
+  },
+  "evidence": {
+    "out/training/decisions.json": "5ceff53239af51dffa2029336ac7b33bbd25818cd734b54f5d455bd94b66ad71",
+    "out/training/independent.csv": "bab8680e9fe3ffd9e41e0bc6b965ed88837cd792b161e7f73d9cca10fe34c0d6",
+    "out/training9/decisions.json": "c123f78181a18fe1f4ff7ab7411265a699e274bdf31d37e53a0f8ca5191514a9",
+    "out/training9/independent.csv": "64c12668e6e75e52ea5432c14d77c753a7697405a4fff17ce62de1a953451a02"
+  },
+  "inputs": {
+    "daily": "2c0dd523c690913c68bb189dc96fcdc42b8b83f9013e8e066d3fe2a790efe159",
+    "extended": "a08362f5bda1c98670cd54b5eb03a549755179f8b539595cdf2535c9e921b80b",
+    "signals": "49decaa2ca33a86a2eee1ae8cfb6a7aa0ad36982b7a7f5dcb9adb06a7ef3a68d"
+  },
+  "raw": {
+    "GSPC.csv": "b3476c1b1b89355fe54e2a287336c8c01aee3fe89fbea7dceea1e31f3c3a9405",
+    "QQQ.csv": "a74be3bfc24edba4d940649b77d9dd3e398bcbf374feddfb63d620a57ad9dddf",
+    "SPY.csv": "6ff175addd073f7d6c98bc5571943def5211138942c80498b503ffb345303607",
+    "SignalDoc.csv": "0ceb11020c2138c2477b732948beaac2e67ccaad8428753e3a79af2bb5ea0178",
+    "ff.dat": "22ddbe90cb8a14084074524f6c5c2b7d64f79ae31c7575143cefc0e68e0199fa",
+    "predictors.parquet": "8ed1aae86e820bfe0233dcc49d8bee057e087c64afabd3a15dbe016d96171edd"
+  },
+  "v8": [
+    "EL06J",
+    "FL12J",
+    "ML12J",
+    "PL12J",
+    "RL12J"
+  ],
+  "v9": [
+    "AU06D",
+    "DU06D",
+    "EL06K",
+    "RU12K",
+    "ZU06D"
+  ]
+}

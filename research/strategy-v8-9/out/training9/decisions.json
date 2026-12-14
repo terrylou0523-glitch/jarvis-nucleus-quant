@@ -1,0 +1,72 @@
+{
+  "choices": {
+    "1990": {
+      "A": "AU12D",
+      "D": "DU06D",
+      "E": "EU12D",
+      "R": "RU12D",
+      "Z": "ZU06D"
+    },
+    "1991": {
+      "A": "AU12D",
+      "D": "DU12D",
+      "E": "EU12D",
+      "R": "RU12K",
+      "Z": "ZU06D"
+    },
+    "1992": {
+      "A": "AU06D",
+      "D": "DU12D",
+      "E": "EU12D",
+      "R": "RU12K",
+      "Z": "ZU06D"
+    },
+    "1993": {
+      "A": "AU12D",
+      "D": "DU06D",
+      "E": "EU12D",
+      "R": "RU12K",
+      "Z": "ZU06D"
+    },
+    "1994": {
+      "A": "AU06D",
+      "D": "DU06D",
+      "E": "EL06D",
+      "R": "RU12K",
+      "Z": "ZU06D"
+    },
+    "1995": {
+      "A": "AU06D",
+      "D": "DU06D",
+      "E": "EL06K",
+      "R": "RU12K",
+      "Z": "ZU06D"
+    }
+  },
+  "csv": {
+    "choices.csv": "9fdd17e7ef4454fadde9e48ddc56e55f96106370bbe41295cfa768f74e168d4d",
+    "coverage.csv": "7397061b725d825e0f31e5c40584440322331fe3a7fa06f052d236ef10a57c92",
+    "history.csv": "5a02155af0acc4e0b685907826fd5105b1bc14f1bbdd6dee5ee7ac4b12ecfad6",
+    "walk.csv": "6e8de131687a0e925b50e0a5a29dc286e582d07178340afbccc13833c61fa225",
+    "walk_annual.csv": "f4eddd24f65c0b3a13b43fdf03b59e11dc20bf0f111e70f123542cf325dab80b",
+    "weights.csv": "48d3eccd191db6d298162a2d09e417f8c49220ed8f6735e4d0e40edf938ac44e"
+  },
+  "cutoff": "1994-12-30",
+  "monthly": {
+    "1980": "cc44eaf1e9b9a028936cffeea739d0095386c92fe2c4a4c61bdd72278e3ebb25",
+    "1981": "9c318ee092b90e51f01ba08c6ab5d280e2cbc8f8f7eee6dcc062ca50293ca030",
+    "1982": "dde000320d90114129b33df22e8b212ce02f128c49d45a7793707d639d2eeacb",
+    "1983": "a5c38ab8cdcf2cfbd37da2fa04261f08b584ebd64a994ec62dde689a22f02e65",
+    "1984": "06e69915106edb9fdf965c1e1b4ffc64de074cf8b9d89531220f9f5983fcf854",
+    "1985": "a7933cd4313b765df5f66c443bd1ece785f08c1fd7a96bde4a8e4579c0328929",
+    "1986": "ea51a913fe0169f6dcb246210a81e151928dce3aa13a0a6c3529085cafbacb2e",
+    "1987": "a698b6e29ef26c3bca03d6c127a15646bd26592b7ca8645c3263519de12eb377",
+    "1988": "2f07d70a0b0e7425217f4f46692b5912755b3135364488a2457b6741c13eae4b",
+    "1989": "8797c4b3deaa1e21f515668557f07ebd8827e5a05905b315ab13174799dc8b3a",
+    "1990": "43b4d9547df8c59c7e4267594639e6312e4c6aa33367bde8be98156ab969d836",
+    "1991": "e04edecef9161fbd4be8d001b1c14c9367acf620256e039dfd5dc93e0934a1eb",
+    "1992": "e5258926547268fea7daa794b1565decf45705357d6940b64373f0bb1075e30a",
+    "1993": "371e592da0188244a1a9ebe7a853d1884ea22627026c71c17d3adc12e03e3c81",
+    "1994": "fe2f03759231bdc2daad3d78d3b17af5807a1626e5436cc958c4a976da96b515"
+  }
+}

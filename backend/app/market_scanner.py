@@ -659,6 +659,7 @@ def _ingest_live_market_batch(
     secondary = FMPProvider() if os.getenv("FMP_API_KEY") else None
     sources,latest_periods={},{}
     official,quote_holds,provider_prices={},{},{}
+    provider_closes = {}
     filings={}
     annual_repairs,restored={},{}
     accepted={}
@@ -802,6 +803,9 @@ def _ingest_live_market_batch(
         sources[t]=getattr(result,"source","yfinance")
         bars=result.daily_bars
         last=bars[-1]
+        # The cache is a source input. Reconcile the public price independently on
+        # every pass, without turning yesterday's correction into a vendor quote.
+        if t not in reused and t not in supplements: cache.save(result,_now_utc())
         if session and dates[t]==session and last.get("close_price"):
             from app.public_sources import exchange_close
             from app.market_policy import FOCUS
@@ -821,13 +825,16 @@ def _ingest_live_market_batch(
                 if not independent or abs(independent-price)/independent>.01:
                     quote_holds[t]=True
                 elif last["low_price"]<=independent<=last["high_price"]:
+                    # The research return series must match the provider's own
+                    # adjusted history, including on a retry served from SQLite.
+                    if independent != price:
+                        provider_closes[t] = [price, last.get("adj_close")]
                     for key in ("market_cap","adj_close"):
                         if last.get(key):last[key]*=independent/price
                     last["close_price"]=independent
                     sources[t]=name
                 else:quote_holds[t]=True
         _upsert_provider_result(conn,result)
-        if t not in reused and t not in supplements: cache.save(result,_now_utc())
     if history_dir():
         for t,res in accepted.items():
             sector=(getattr(res,"security",None) or {}).get("gics_sector")
@@ -839,6 +846,7 @@ def _ingest_live_market_batch(
         "supplements":supplements,
         "service_report":services.summary(),"sec_fields":evidence,"comparisons":comparisons,
         "official":official,"quote_holds":quote_holds,"provider_prices":provider_prices,
+        "provider_closes":provider_closes,
         "research_fields":{t:{k:(getattr(r,"security",None) or {}).get(k) for k in ("spread_bps","bid_time","ask_time","eps_forward","eps_period","next_consensus","event","event_info","split_ratio","dividend")} for t,r in accepted.items()},
         "cached_inputs": reused,
         "latest_periods":latest_periods,"sources":sources,

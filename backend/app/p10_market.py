@@ -246,6 +246,31 @@ def db_prices(conn, names, days, ingest):
     ):
         if positive(raw) and positive(adj) and positive(vol):
             by.setdefault(ticker, {})[d] = [raw, adj]
+    # Public quote reconciliation scales the last SQL close and adjusted close
+    # together. A single replacement inside the original vendor's return series
+    # can reverse close rankings. Recover only an explicitly retained source
+    # pair and require that it explains the full adjustment. Otherwise retrieve
+    # the complete series from the daily data service, subject to its limits.
+    for ticker, official in ingest.get("official", {}).items():
+        bars = by.get(ticker, {})
+        last = bars.get(days[-1])
+        quoted = ingest.get("provider_prices", {}).get(ticker)
+        if not last or official == quoted:
+            continue
+        original = ingest.get("provider_closes", {}).get(ticker)
+        if (
+            not positive(official)
+            or not positive(quoted)
+            or last[0] != official
+            or not isinstance(original, (tuple, list))
+            or len(original) != 2
+            or original[0] != quoted
+            or not positive(original[1])
+            or not math.isclose(last[1], original[1] * official / quoted, rel_tol=1e-10)
+        ):
+            by.pop(ticker, None)
+        else:
+            bars[days[-1]] = list(original)
     return by
 
 

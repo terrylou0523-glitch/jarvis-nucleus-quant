@@ -384,6 +384,7 @@ def test_end_to_end_full_directory_retry_and_fill(tmp_path, monkeypatch):
     certified = paper.publish(tmp_path, None, snapshot(D0), {}, clock=lambda: stamp(D0))
     assert certified["recheck"]["issuer_session"] == D0
     assert certified["recheck"]["match"] and certified["recheck"]["issues"] == []
+    assert certified["recheck"]["rank_changes"] == []
     monkeypatch.setattr(paper, "reporting", registry)
     again = snapshot(D0)
     again["full_market_audit"]["decisions"]["S503"]["market_cap"] = 10000.0
@@ -396,6 +397,10 @@ def test_end_to_end_full_directory_retry_and_fill(tmp_path, monkeypatch):
         not changed["recheck"]["decisions_match"]
         and not changed["recheck"]["ranking_match"]
     )
+    assert changed["recheck"]["rank_changes"] == [
+        {"ticker": "S500", "before": 500, "after": None},
+        {"ticker": "S503", "before": None, "after": 500},
+    ]
     assert initial == file.read_bytes()
     assert location(tmp_path, D0).read_bytes() == lookup_bytes
     assert read_lookup(tmp_path, changed) == view

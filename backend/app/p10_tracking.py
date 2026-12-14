@@ -98,12 +98,17 @@ def verify_closes(audit, day, names, ingest, source):
         if not valid_quote(row, day) or t in extras:
             continue
         lag = close - row["quote_time"]
-        if lag > 60 or lag <= 0 and t not in held:
-            continue
         provider = (audit.get("provider_prices") or {}).get(t)
         official = (audit.get("official") or {}).get(t)
-        if t in held and (official is not None or not positive(provider)):
+        retry = t in held
+        if lag > 60 or (lag <= 0 and not retry and official is None):
             continue
+        if retry and (official is not None or not positive(provider)):
+            continue
+        if official is not None:
+            # Already captured by the primary scanner. Reconcile with the
+            # original daily bar even for a timely print, without another call.
+            held.add(t)
         if official is None:
             if attempts >= 32 or time.monotonic() >= stop_at:
                 continue
@@ -127,7 +132,7 @@ def verify_closes(audit, day, names, ingest, source):
                 "exchange_close": official,
                 "screen": row["price"],
                 "provider": provider,
-                "retry": t in held,
+                "retry": retry,
             }
     return checked, held, attempts
 
@@ -532,6 +537,13 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
     inputs, stats = acquire(conn, names, days, ingest, cache)
     verified = corroborate(inputs, day, checked, held)
     stats.update(close_lookups=attempts, close_confirmed=len(verified))
+    separate = {
+        t: {"daily": round(p["daily_close"], 4), "official": p["exchange_close"]}
+        for t, p in verified.items()
+        if abs(p["daily_close"] - p["exchange_close"]) >= 0.005
+    }
+    if separate:
+        stats["separate_closes"] = separate
     # Check all held names and pending trades, even after a drop out of the top 500.
     # A previous session's reference is never an identity source for fills or marks.
     for t in active - {"SPY"}:
@@ -578,24 +590,35 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
             checks[t][1:] == original[t][1:] for t in checks
         )
         same_ranks = None
-        if lookup:
+        moves = []
+        if lookup and signal["ready"]:
             order = sorted(
                 (r["rank"], t)
                 for t, r in lookup["stocks"].items()
                 if r["reason"] == "PASS"
             )
             same_ranks = ranked == [t for _, t in order]
+            if not same_ranks:
+                old = {t: n for n, t in order}
+                new = {t: n for n, t in enumerate(ranked, 1)}
+                moves = [
+                    {"ticker": t, "before": old.get(t), "after": new.get(t)}
+                    for t in sorted(old.keys() | new.keys())
+                    if old.get(t) != new.get(t)
+                ]
         frozen["recheck"] = {
             "observed": signal["observed"],
             "inspected": coverage["inspected"],
             "match": signal["ready"]
             and same_scope
-            and same_ranks is not False
+            and same_ranks is True
             and coverage["digest"] == frozen["coverage"]["digest"]
             and signal["shortlist"] == frozen["shortlist"]
             and signal["index"] == frozen["index"],
             "decisions_match": same_scope,
             "ranking_match": same_ranks,
+            "rank_changes": moves,
+            "separate_closes": separate,
             "index_match": signal["index"] == frozen["index"],
             "issues": signal["issues"],
             **provenance,

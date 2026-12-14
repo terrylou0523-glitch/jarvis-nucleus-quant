@@ -1,0 +1,45 @@
+<div id="broker-panel" hidden>
+  <div id="notice" role="status" hidden></div>
+  <section class="hud-card brokerCard">
+    <div class="line"><h2 id="heading">富途牛牛</h2><span id="status" role="status">檢查連線中</span></div>
+    <p id="intro">經富途官方登入。只限查閱，無法下單、撤單或修改自選股。</p>
+    <form action="/connect" method="post" id="connect" target="_top">
+      <input type="hidden" id="connectProof" name="csrf">
+      <button class="primary" id="both" name="mode" value="portfolio" disabled>連接行情及持倉</button>
+      <button name="mode" id="prices" value="quotes" disabled>只連接行情</button>
+    </form>
+    <form action="/disconnect" method="post" id="disconnect" hidden><input type="hidden" id="disconnectProof" name="csrf"><button>中斷連線</button></form>
+  </section>
+  <section class="hud-card brokerCard" id="assets">
+    <div class="line"><h2>資產及持倉</h2><span class="tag">唯讀</span></div>
+    <p class="muted" id="accountHint">授權後揀選賬戶，查看資產、持倉成本及盈虧。</p>
+    <div id="accountActions" hidden>
+      <button id="accounts">讀取賬戶列表</button>
+      <form id="portfolio" class="row" hidden>
+        <label class="select"><select id="account" aria-label="賬戶"></select></label>
+        <label class="select"><select id="currency" aria-label="結算貨幣"><option>USD</option><option>HKD</option></select></label>
+        <button class="primary">更新持倉</button>
+      </form>
+    </div>
+    <div id="portfolioData" aria-live="polite"></div>
+  </section>
+  <section class="hud-card brokerCard" id="quoteCard">
+    <div class="line"><h2>富途報價核對</h2><span class="tag">美股 · 港股</span></div>
+    <form id="search" class="row">
+      <input id="symbol" aria-label="股票代號" placeholder="AAPL 或 HK.00700" value="AAPL" maxlength="17" required autocomplete="off">
+      <button class="primary" type="submit" id="check">核對</button>
+    </form>
+    <div id="result" aria-live="polite"></div>
+    <button id="dossier" hidden>查看個股分析</button>
+    <div class="line thin"><h3>美股收市參考</h3><span class="tag">Jarvis</span></div>
+    <p id="session">讀取最近已核實交易日…</p>
+    <div id="watch"></div>
+    <p id="coverage"></p>
+  </section>
+  <details class="hud-card brokerCard"><summary>連線檢查、私隱及取消授權</summary>
+    <button id="health" type="button">測試富途連線</button><p id="healthResult" role="status"></p>
+    <p>富途登入資料由富途處理。憑證以加密 Cookie 保存，最長 14 日。賬戶資料唔會傳去 GitHub 或 AI 模型。</p>
+    <p>「中斷連線」清除本機富途授權。手動加入嘅本機持倉會保留，可喺「本機持倉」管理。如要全面撤銷授權，請到富途 Access Token 控制台令授權失效。</p>
+    <a href="https://open.futunn.com/zh-hk/mcp-docs/authentication" target="_blank" rel="noreferrer noopener">富途官方授權說明</a>
+  </details>
+</div>

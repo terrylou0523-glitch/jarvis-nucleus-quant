@@ -2,6 +2,12 @@
 
 雙引擎量化投資與風控系統（**實證價值投資 Engine A** × **Mark Minervini Stage 2 VCP 動能 Engine B**），內建 **100% 全美交易所實掃（7,350+ 美股）**、**全球宏觀經濟與即時財經新聞影響分析**、**個人持倉風控盾（SHIELD）**、**系統自動實盤回測倉**，以及預留 **Gemini 2.5 Flash AI 分析介面**。
 
+## Jarvis 整合版
+
+[開啟 Jarvis 整合版](https://jarvis-futu-52q.xtgmdzwtt5.chatgpt.site/)（限擁有人登入） · [公開研究版](https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/) · [整合版原始碼、測試及建置說明](./integrated-app/)
+
+「我的倉」內可連接富途唯讀行情、資產及持倉，亦可將選定嘅美股長倉加入本機風控。「個股」支援同日收市價核對。GitHub Pages 發佈公開市場數據，富途授權及查詢由受保護嘅 Worker 處理。
+
 ## 1. 一鍵雲端上線（三選一）
 
 ### 方案 A：Render.com（推薦 · 免費 Blueprint 一鍵部署）

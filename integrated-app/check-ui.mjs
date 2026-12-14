@@ -1,0 +1,179 @@
+import {JSDOM} from 'jsdom'
+import {readFileSync} from 'node:fs'
+import {gunzipSync} from 'node:zlib'
+import app from './dist/preview/index.js'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {randomBytes} from 'node:crypto'
+const origin='https://jarvis-futu-52q.xtgmdzwtt5.chatgpt.site'
+const env={SESSION_KEY:randomBytes(32).toString('hex')}
+const real=path=>app.fetch(new Request(origin+path,{headers:{'oai-authenticated-user-id':'offline'}}),env)
+const root=await (await real('/')).text()
+// The checked-in public sample predates verified close metadata. Supply
+// deterministic test flags only for these mock UI checks.
+const template=readFileSync('../backend/app/static/index.html','utf8')
+function embedded(key){
+ const prefix='window.__'+key+'__ = '
+ const line=template.split('\n').find(s=>s.trim().startsWith(prefix))
+ return JSON.parse(line.trim().slice(prefix.length,-1))
+}
+const initial=process.env.JARVIS_TEST_SNAPSHOT
+ ?JSON.parse(gunzipSync(readFileSync(process.env.JARVIS_TEST_SNAPSHOT)))
+ :{meta:embedded('META'),stocks:embedded('STOCKS')}
+if(!process.env.JARVIS_TEST_SNAPSHOT){
+ Object.assign(initial.meta.full_market_audit,{session_confirmed:true,total_exchange_equities:21,full_market_funnel:{total_evaluated:21}})
+ for(const {row} of Object.values(initial.stocks)){
+   Object.assign(row,{quote_date:initial.meta.as_of_date,quote_hold:false})
+ }
+}
+const wait=()=>new Promise(resolve=>setImmediate(resolve))
+async function simulate(route='',scope='quote:read trade:read',offline=false) {
+ const dom=new JSDOM(root,{url:origin+'/'+route,runScripts:'outside-only'})
+ const w=dom.window,d=w.document
+ const el=id=>d.getElementById(id)
+ const calls=[],errors=[]
+ w.addEventListener('error',e=>errors.push(e.message))
+ w.HTMLCanvasElement.prototype.getContext=()=>new Proxy({},{get(){return ()=>({addColorStop(){}})}})
+ w.requestAnimationFrame=()=>1; w.cancelAnimationFrame=()=>{}
+ w.HTMLElement.prototype.scrollIntoView=()=>{}
+ w.fetch=async(path,opts)=>{
+  const body=opts?.body?JSON.parse(opts.body):null
+  calls.push({path,body})
+  if(path==='/snapshot')return offline?Response.json({},{status:502}):Response.json(initial)
+  if(path==='/market')return Response.json({stocks:{},confirmed:false})
+  if(path==='/status')return Response.json({scope,csrf:'protected-value'})
+  if(path==='/read'){
+   assert.equal(opts.headers['X-Jarvis-CSRF'],'protected-value')
+   if(body.action==='quote')return Response.json({symbol:body.symbol,snapshot:{name:'Stock',last_price:181.11},bars:[{date:'2026-12-10',close:168.22},{date:initial.meta.as_of_date,close:initial.stocks.KLAC.row.price*2}]})
+   if(body.action==='accounts')return Response.json({accounts:[{label:'•••• 1234',key:'mock-handle'}]})
+   if(body.action==='portfolio')return Response.json({funds:{total_assets:10000,currency:'USD'},positions:[
+    {code:'US.AAPL',currency:'USD',qty:2,side:'LONG',nominal_price:321,cost_price:200,market_val:642},
+    {code:'US.KLAC',currency:'USD',qty:1,side:'SHORT',cost_price:145},
+    {code:'HK.00700',currency:'HKD',qty:100,side:'LONG',cost_price:611}
+   ]})
+  }
+  throw Error('Unexpected path '+path)
+ }
+ w.eval(await (await real('/app.js')).text())
+ const main=await (await real('/main.js')).text()
+ const append=d.body.append.bind(d.body)
+ d.body.append=child=>{append(child);if(child.src===origin+'/main.js'){try{w.eval(main);child.onload()}catch(e){console.error(e.stack);throw e}}}
+ w.eval(await (await real('/boot.js')).text())
+ await wait()
+ assert.deepEqual(errors,[])
+ return {dom,w,d,el,calls,errors}
+}
+test('main 5-tab navigation, account query, selected local positions, risk, stock and quote return',async()=>{
+ const {w,d,el,calls,errors}=await simulate()
+ assert.equal(el('loading'),null)
+ assert.ok(el('nucleus-canvas'))
+ assert.equal(d.querySelectorAll('.dock-btn').length,5)
+ assert.deepEqual(calls.map(o=>o.path),['/snapshot'])
+ for(const id of ['nav-auto','nav-scan','nav-stock','nav-core','nav-my'])el(id).click()
+ await wait()
+ assert.deepEqual(errors,[])
+ assert.ok(el('broker-slot')?.contains(el('broker-panel')))
+ assert.equal(el('connect').hidden,true)
+ assert.equal(el('accountActions').hidden,false)
+ assert.match(el('coverage').textContent,/有效篩選/)
+ el('accounts').click();await wait()
+ assert.equal(el('account').value,'mock-handle')
+ el('portfolio').requestSubmit();await wait()
+ assert.match(el('portfolioData').textContent,/321\.00/)
+ assert.equal(d.querySelectorAll('.pick').length,1)
+ assert.ok(!w.localStorage.getItem('jarvis_user_portfolio_v3'))
+ d.querySelector('.pick input').click()
+ d.querySelector('.add button').click()
+ const pf=JSON.parse(w.localStorage.getItem('jarvis_user_portfolio_v3'))
+ assert.equal(pf.positions.length,1)
+ assert.equal(pf.positions[0].ticker,'AAPL')
+ assert.equal(pf.positions[0].avg_cost_basis,200)
+ assert.equal(pf.positions[0].current_stop_loss,184)
+ assert.doesNotMatch(JSON.stringify(pf),/mock-handle|00700|1234|KLAC/)
+ assert.match(el('jarvis-scroll').textContent,/AAPL/);el('my-sub-shield').click()
+ assert.match(el('jarvis-scroll').textContent,/風控盾狀態/)
+ el('my-sub-futu').click()
+ el('portfolio').requestSubmit();await wait()
+ assert.equal(d.querySelectorAll('.pick').length,0)
+ el('symbol').value='KLAC'
+ el('search').requestSubmit();await wait()
+ assert.match(el('result').textContent,/差距超過/)
+ el('dossier').click()
+ assert.equal(el('dd-select').value,'KLAC')
+ el('dd-futu').click();await wait()
+ assert.equal(el('symbol').value,'KLAC')
+ assert.equal(calls.at(-1).body.symbol,'US.KLAC')
+ assert.ok(el('portfolioData').textContent.includes('321.00'))
+ assert.deepEqual(errors,[])
+ w.close()
+})
+test('public entry fragment, no auto-query and both read-only buttons ready',async()=>{
+ const {el,calls,w}=await simulate('#futu=NVDA','')
+ assert.equal(el('symbol').value,'NVDA')
+ assert.equal(el('connectProof').value,'protected-value')
+ assert.equal(el('both').disabled,false)
+ assert.equal(el('accountActions').hidden,true)
+ assert.equal(w.location.hash,'')
+ assert.deepEqual(calls.map(x=>x.path),['/snapshot','/status'])
+ w.close()
+})
+test('OAuth callback routes to My Holdings and strips login status',async()=>{
+ const {el,w}=await simulate('?auth=ok','quote:read')
+ assert.equal(el('accountActions').hidden,true)
+ assert.match(el('notice').textContent,/授權完成/)
+ assert.equal(w.location.search,'')
+ w.close()
+})
+test('broker remains available when research feed is offline',async()=>{
+ const {el,w}=await simulate('','',true)
+ assert.match(el('loading').textContent,/未能載入/)
+ assert.ok(el('both'))
+ w.close()
+})
+test('public client JSON export and authenticated local restore keep date, stops, cost, shares and current records',async()=>{
+ const prev=template
+ const dom=new JSDOM(prev.split('  <script>')[0]+'</body></html>',{url:'https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/',runScripts:'outside-only'})
+ const w=dom.window,d=w.document
+ const data=JSON.parse(JSON.stringify(initial.meta.portfolio))
+ data.positions=[{ticker:'AAPL',is_open:1,entry_date:'2024-08-11',shares_held:3.5,position_id:1,initial_stop_loss:153.3,current_stop_loss:210.01,avg_cost_basis:177.78,current_price:289.22,company_name:'Apple',gics_sector:'Tech'},
+ {ticker:'NVDA',is_open:1,entry_date:'2025-04-18',shares_held:1,position_id:2,initial_stop_loss:80,current_stop_loss:90,avg_cost_basis:110,current_price:126,company_name:'Nvidia',gics_sector:'Tech'}]
+ const key='jarvis_user_portfolio_v3'
+ w.localStorage.setItem(key,JSON.stringify(data))
+ w.HTMLCanvasElement.prototype.getContext=()=>new Proxy({},{get(){return ()=>({addColorStop(){}})}})
+ w.requestAnimationFrame=()=>1;w.cancelAnimationFrame=()=>{}
+ w.HTMLElement.prototype.scrollIntoView=()=>{}
+ let blob
+ w.Blob=Blob
+ w.URL.createObjectURL=b=>{blob=b;return 'blob:test'}
+ w.HTMLAnchorElement.prototype.click=function(){}
+ w.eval(prev.split('  <script>')[1].split('</script>')[0])
+ d.getElementById('nav-my').click()
+ d.getElementById('export-local').click()
+ const file=JSON.parse(await blob.text())
+ assert.equal(file.positions.length,2)
+ assert.deepEqual(Object.keys(file.positions[0]).sort(),['cost','date','initial','qty','stop','ticker'])
+ const next=await simulate('#futu','')
+ next.w.confirm=()=>true
+ next.el('my-sub-holdings').click()
+ const importRows=async b=>{
+  const input=next.el('restore-local')
+  Object.defineProperty(input,'files',{configurable:true,value:[b]})
+  input.dispatchEvent(new next.w.Event('change'))
+  await wait()
+ }
+ const first={...file.positions[1],qty:5,cost:98.75}
+ await importRows(new Blob([JSON.stringify({...file,positions:[first]})]))
+ await importRows(blob)
+ const result=JSON.parse(next.w.localStorage.getItem(key))
+ assert.equal(result.positions.length,2)
+ const apple=result.positions.find(p=>p.ticker==='AAPL')
+ assert.equal(apple.shares_held,3.5)
+ assert.equal(apple.avg_cost_basis,177.78)
+ assert.equal(apple.current_stop_loss,210.01)
+ assert.equal(apple.initial_stop_loss,153.3)
+ assert.equal(apple.entry_date,'2024-08-11')
+ assert.equal(result.positions.find(p=>p.ticker==='NVDA').shares_held,5)
+ assert.deepEqual(next.calls.map(x=>x.path),['/snapshot','/status'])
+ assert.deepEqual(next.errors,[])
+ w.close();next.w.close()
+})

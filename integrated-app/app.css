@@ -1,0 +1,46 @@
+#broker-panel{font-size:.94rem;line-height:1.6;color:#e6f4ff;min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;--cyan:#00e5ff;--sub:#9cbdd8;--orange:#ffb93e;--line:#22435c}
+#broker-panel [hidden],#broker-panel[hidden]{display:none!important}
+#broker-panel .brokerCard,#broker-panel #notice{padding:15px;margin-bottom:12px;min-width:0}
+#broker-panel .line,#broker-panel .row,#broker-panel .quote,#broker-panel .pair{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
+#broker-panel h2,#broker-panel h3{font-weight:700;font-size:1rem}
+#broker-panel h2{color:var(--cyan)}
+#broker-panel button,#broker-panel select,#broker-panel input:not([type=checkbox]){padding:9px 11px;border:1px solid #245372;background:#0d2339;color:#e6f4ff;min-width:0;max-width:100%;border-radius:10px;min-height:44px;font-size:.94rem;font-weight:600;cursor:pointer}
+#broker-panel button:focus-visible,#broker-panel button:hover{border-color:var(--cyan);outline:none}
+#broker-panel input:not([type=checkbox]),#broker-panel select{font-size:1rem}
+#broker-panel button.primary{background:var(--cyan);color:#001322;border:0}
+#broker-panel #both{background:var(--orange)}
+#broker-panel button:disabled{opacity:.55;cursor:wait}
+#broker-panel .row,#broker-panel form,#broker-panel #accountActions,#broker-panel #result,#broker-panel #portfolioData:not(:empty),#broker-panel #dossier,#broker-panel #health{margin-top:12px}
+#broker-panel #connect{display:flex;gap:8px;flex-wrap:wrap}
+#broker-panel #connect button,#broker-panel #symbol{flex:1 1 auto}
+#broker-panel #symbol{width:52%;text-transform:uppercase;cursor:text}
+#broker-panel .select{max-width:100%;position:relative;flex:1}
+#broker-panel .select:first-child{flex-basis:100%}
+#broker-panel select{width:100%;padding-right:36px;appearance:none}
+#broker-panel .select:after{content:"";pointer-events:none;position:absolute;border:solid var(--sub);border-width:0 2px 2px 0;width:7px;height:7px;transform:rotate(45deg);top:38%;right:14px}
+#broker-panel small,#broker-panel p,#broker-panel summary,#broker-panel span{font-size:.88rem;color:var(--sub)}
+#broker-panel p{margin-top:7px}
+#broker-panel summary{cursor:pointer}
+#broker-panel #notice{border:1px solid var(--line);background:#102439;border-radius:12px}
+#broker-panel .tag{font-weight:600;letter-spacing:.02em}
+#broker-panel .warn,#broker-panel .tag{color:var(--orange)}
+#broker-panel .good,#broker-panel a{color:#00f5a0}
+#broker-panel .thin{padding-top:14px;margin-top:16px;border-top:1px solid var(--line)}
+#broker-panel .quote{width:100%;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;padding:10px 0;font-weight:500;gap:5px}
+#broker-panel .quote strong{min-width:44px;text-align:left}
+#broker-panel .quote.selected,#broker-panel #dossier{color:var(--cyan)}
+#broker-panel .pair{padding:5px 0}
+#broker-panel .chart{width:100%;height:82px;display:block;margin:1rem 0 .5rem}
+#broker-panel .chart path{stroke:var(--cyan);stroke-width:2;fill:none;vector-effect:non-scaling-stroke}
+#broker-panel .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px 0}
+#broker-panel .stats div{padding:10px;border-radius:9px;background:#0c2032}
+#broker-panel .stats b{display:block;font-size:1rem}
+#broker-panel .scroll{overflow-x:auto;overscroll-behavior-inline:contain}
+#broker-panel table{width:100%;text-align:right;border-collapse:collapse;white-space:nowrap}
+#broker-panel td,#broker-panel th{border-bottom:1px solid var(--line);padding:10px 12px;font-size:.93rem}
+#broker-panel th{color:var(--sub)}
+#broker-panel td:first-child,#broker-panel th:first-child{text-align:left;position:sticky;left:0;background:#0a182a}
+#broker-panel td button{padding:4px 7px;color:var(--cyan)}
+#broker-panel .pick{display:flex;align-items:center;gap:8px;min-height:43px}
+#broker-panel .pick input{width:18px;height:18px;accent-color:var(--cyan)}
+#broker-panel .add{margin-top:16px}

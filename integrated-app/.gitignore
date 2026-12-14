@@ -1,0 +1,10 @@
+/node_modules/
+/dist/
+/jarvis/
+/.openai/
+.env*
+.dev.vars*
+client-id.json
+.preview.snapshot.json
+*.log
+jarvis-positions-*.json

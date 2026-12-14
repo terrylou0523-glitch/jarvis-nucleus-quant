@@ -1,0 +1,367 @@
+const ORIGIN = 'https://jarvis-futu-52q.xtgmdzwtt5.chatgpt.site'
+const CALLBACK = ORIGIN+'/futu/return'
+const ISSUER = 'https://mcp.futunn.com'
+const AUTHORIZE = 'https://webapi.futunn.com/oauth2/authorize/confirm'
+const TOKEN = 'https://webapi.futunn.com/oauth2/token'
+const RESEARCH_ROOT = 'https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/'
+const MARKET = 'https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/history/research-index.json'
+const charset = new TextEncoder()
+const bytes = str => charset.encode(str)
+const b64 = arr => btoa(String.fromCharCode(...new Uint8Array(arr))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
+const un64 = s => Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')), c => c.charCodeAt(0))
+const random = () => b64(crypto.getRandomValues(new Uint8Array(32)))
+const hash = async str => b64(await crypto.subtle.digest('SHA-256',bytes(str)))
+class Problem extends Error {
+  constructor(code, status=502) {super(code); this.status=status}
+}
+function check(ok,code='format',status=502) { if(!ok) throw new Problem(code,status) }
+async function checkedFetch(url, opts={}) {
+  let r
+  try { r = await fetch(url,{...opts,redirect:'manual',signal:AbortSignal.timeout(12000)}) }
+  catch(e) {
+    // A short, generic error class only. Never log request details, tokens or body.
+    throw new Problem('network')
+  }
+  if (r.status===429) throw new Problem('rate',429)
+  if (r.status===401) throw new Problem('reauth',401)
+  if (r.status===403) throw new Problem('permission',403)
+  check(r.ok,'upstream')
+  return r
+}
+// AES-GCM protects the OAuth values from any JavaScript on the device.
+// The authenticated Site identity and cookie purpose are bound to each envelope.
+async function vault(request, env, headers) {
+  const id=request.headers.get('oai-authenticated-user-id')
+  check(id,'identity',401)
+  check(env.SESSION_KEY?.length>=32,'config',503)
+  const key = await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',bytes(env.SESSION_KEY)), 'AES-GCM',false,['encrypt','decrypt'])
+  const cookies = Object.fromEntries((request.headers.get('Cookie')||'').split(/;\s*/).map(c=>c.split('=')))
+  const attrs='; Secure; HttpOnly; Path=/; SameSite=Lax'
+  const alg=(name,iv)=>({name:'AES-GCM',iv,additionalData:bytes(ORIGIN+'|'+name+'|'+id)})
+  const write=(name,v,attr='')=>headers.append('Set-Cookie','__Host-jfv1'+name+'='+v+attrs+attr)
+  const clear=name=>write(name,'','; Max-Age=0')
+  return {
+    clear,
+    async set(name,obj) {
+      const iv=crypto.getRandomValues(new Uint8Array(12))
+      const value=b64(iv)+'.'+b64(await crypto.subtle.encrypt(alg(name,iv),key,bytes(JSON.stringify(obj))))
+      check(value.length<3900,'cookie')
+      write(name,value,name==='login'?'; Max-Age=600':'')
+    },
+    async get(name) {
+      try {
+        const [iv,data]=cookies['__Host-jfv1'+name].split('.')
+        const plain=await crypto.subtle.decrypt(alg(name,un64(iv)),key,un64(data))
+        const obj=JSON.parse(new TextDecoder().decode(plain))
+        return obj.until>Date.now()?obj:null
+      } catch {return null}
+    }
+  }
+}
+async function issue(params,grant) {
+  const response=await checkedFetch(TOKEN,{method:'POST',body:new URLSearchParams({...params,client_id:CLIENT,resource:ISSUER}),headers:{'Accept':'application/json'}})
+  const t=await response.json()
+  check(typeof t.access_token==='string' && t.access_token && /^bearer$/i.test(t.token_type||'Bearer'),'reauth',401)
+  const scopes=(Array.isArray(t.scope)?t.scope:String(t.scope??grant.scope).trim().split(/\s+/))
+  const allowed=grant.scope.split(' ')
+  check(scopes.length && scopes.every(s=>allowed.includes(s)||/^accid:[A-Za-z0-9_*.-]+$/.test(s)),'scope',403)
+  const scope=allowed.filter(s=>scopes.includes(s)).join(' ')
+  check(scope,'scope',403)
+  const now=Date.now()
+  const lifetime=Number(t.expires_in??7200)
+  check(Number.isFinite(lifetime) && lifetime>0,'reauth',401)
+  return {access:t.access_token,refresh:t.refresh_token||grant.refresh,scope,
+    expiry:now+1000*lifetime,until:grant.refresh?grant.until:now+14*86400000,nonce:grant.nonce||random()}
+}
+async function login(store,accounts) {
+  const state=random(),verifier=random()
+  const scope=accounts?'quote:read trade:read':'quote:read'
+  await store.set('login',{state,verifier,scope,until:Date.now()+600000})
+  return AUTHORIZE+'?'+new URLSearchParams({response_type:'code',client_id:CLIENT,redirect_uri:CALLBACK,
+    resource:ISSUER,scope,state,code_challenge_method:'S256',code_challenge:await hash(verifier)})
+}
+async function callback(store,p) {
+  const grant=await store.get('login')
+  if (!grant || !p.get('state') || p.get('state')!==grant.state || (p.has('iss')&&p.get('iss')!==ISSUER)) return 'state'
+  store.clear('login')
+  if (!p.get('code')||p.get('error')) return 'cancel'
+  try {
+    const token=await issue({grant_type:'authorization_code',code:p.get('code'),redirect_uri:CALLBACK,code_verifier:grant.verifier},grant)
+    await store.set('session',token)
+    return 'ok'
+  } catch(e) {return ['scope','cookie','network'].includes(e.message)?e.message:'oauth'}
+}
+async function rpcResult(r,id) {
+  const match=obj=>obj?.id===id
+  if ((r.headers.get('content-type')||'').includes('text/event-stream')) {
+    const reader=r.body.getReader(),decoder=new TextDecoder()
+    let buf='',size=0
+    try {
+      for (;;) {
+        const {done,value}=await reader.read()
+        if (value) size+=value.byteLength
+        check(size<=4_000_000)
+        buf+=decoder.decode(value,{stream:!done})
+        const frames=buf.split(/\r?\n\r?\n/)
+        buf=done?'':frames.pop()
+        for (const f of frames) {
+          const json=f.split(/\r?\n/).filter(s=>s.startsWith('data:')).map(s=>s.slice(5).trimStart()).join('\n')
+          if(!json) continue
+          const parsed=JSON.parse(json)
+          if(match(parsed)) return parsed
+        }
+        if(done) break
+      }
+    } finally { await reader.cancel().catch(()=>{}) }
+    throw new Problem('format')
+  }
+  const obj=await r.json()
+  check(match(obj))
+  return obj
+}
+const READS = Object.freeze({
+  accounts:'account_authorized_trd_accs', funds:'account_funds', positions:'account_positions',
+  snapshot:'quote_market_snapshot', history:'quote_history_kline'
+})
+async function openMcp(token) {
+  let session,seq=0,version='2025-06-18'
+  async function send(method,params,notify=false) {
+    const headers={'Content-Type':'application/json','Accept':'application/json, text/event-stream',Authorization:'Bearer '+token.access}
+    if (session) headers['Mcp-Session-Id']=session
+    if(method!=='initialize') headers['MCP-Protocol-Version']=version
+    const id=notify?undefined:++seq
+    const r=await checkedFetch(ISSUER+'/mcp',{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',method,id,params})})
+    if(notify) {await r.body?.cancel();return}
+    if(method==='initialize') session=r.headers.get('Mcp-Session-Id')
+    const obj=await rpcResult(r,id)
+    if (obj.error || obj.result?.isError) {
+      const detail=JSON.stringify(obj.error||obj.result).slice(0,3000)
+      if(/429|too many|rate.?limit|频率|頻率/i.test(detail)) throw new Problem('rate',429)
+      if(/subscribe|订阅|訂閱|权限|權限|scope|permission/i.test(detail)) throw new Problem('permission',403)
+      throw new Problem('broker')
+    }
+    check(obj.result)
+    return obj.result
+  }
+  const init=await send('initialize',{protocolVersion:version,capabilities:{},clientInfo:{name:'Jarvis-Read-Only',version:'1.0'}})
+  check(/^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion))
+  version=init.protocolVersion
+  await send('notifications/initialized',{},true)
+  return async (op,args,field) => {
+    check(Object.hasOwn(READS,op),'unsupported',400)
+    const quote=op==='snapshot'||op==='history'
+    check(token.scope.split(' ').includes(quote?'quote:read':'trade:read'),'permission',403)
+    const result=await send('tools/call',{name:READS[op],arguments:args})
+    let data=result.structuredContent
+    if (!data) {
+      const arr=(result.content||[]).filter(c=>c.type==='text').map(c=>JSON.parse(c.text))
+      check(arr.length)
+      data=arr.length===1?arr[0]:arr
+    }
+    for(let i=0;i<4;i++) {
+      if (typeof data==='string') data=JSON.parse(data)
+      if (Array.isArray(data)||data?.[field]!==undefined) break
+      if (data?.data!=null) data=data.data
+      else if (data?.result!=null) data=data.result
+      else break
+    }
+    if(!field) {check(data?.total_assets!=null||data?.market_val!=null);return data}
+    const rows=Array.isArray(data)?data:data?.[field]
+    check(Array.isArray(rows))
+    return rows
+  }
+}
+const safe = v=>typeof v==='string'?v.slice(0,100):Number.isSafeInteger(v)?String(v):''
+const num=v=>(typeof v==='number'||(typeof v==='string'&&v.trim()))&&Number.isFinite(+v)?+v:null
+const pick=(row,keys)=>Object.fromEntries(keys.map(k=>[k,num(row[k])]))
+const ymd=d=>safe(d).replace(/^(\d{4})(\d\d)(\d\d)$/,'$1-$2-$3').slice(0,10)
+async function dispatch(body,token) {
+  const {action}=body
+  const quotes=action==='quote'
+  check(quotes||action==='accounts'||action==='portfolio','unsupported',400)
+  check(token.scope.includes(quotes?'quote:read':'trade:read'),'permission',403)
+  if (quotes) {
+    const symbol=safe(body.symbol).toUpperCase().trim()
+    check(/^(US\.[A-Z][A-Z0-9.-]{0,13}|HK\.\d{5})$/.test(symbol),'symbol',400)
+    const call=await openMcp(token)
+    const result={symbol,bars:[],snapshot:null}
+    try {
+      const rows=await call('snapshot',{code_list:[symbol]},'snapshot_list')
+      const s=rows.find(r=>r.code===symbol)
+      check(s&&num(s.last_price)>0,'unavailable')
+      result.snapshot={name:safe(s.name),date:ymd(s.data_date),time:num(s.update_time),
+        ...pick(s,['last_price','prev_close_price','high_price','low_price','volume'])}
+    } catch(e) {
+      if(e.status===401||e.status===429) throw e
+      result.snapshotError=e instanceof Problem?e.message:'format'
+    }
+    try {
+      const fmt=d=>new Intl.DateTimeFormat('en-CA',{timeZone:symbol.startsWith('US.')?'America/New_York':'Asia/Hong_Kong',year:'numeric',month:'2-digit',day:'2-digit'}).format(d)
+      const rows=await call('history',{symbol,ktype:2,autype:0,extended_time:0,num:30,start:fmt(Date.now()-55*86400000),end:fmt(Date.now())},'kline_list')
+      result.bars=rows.map(r=>({date:ymd(r.date||r.timeKey),close:num(r.close)}))
+        .filter(r=>/^\d{4}-\d\d-\d\d$/.test(r.date)&&r.close>0).sort((a,b)=>a.date.localeCompare(b.date)).slice(-30)
+      check(result.bars.length,'unavailable')
+    } catch(e) {
+      if(e.status===401) throw e
+      result.historyError=e instanceof Problem?e.message:'format'
+    }
+    return result
+  }
+  const call=await openMcp(token)
+  const list=await call('accounts',{},'accounts')
+  const accounts=await Promise.all(list.map(async a=>{
+    const id=safe(a.acc_id)
+    check(/^[\w.-]+$/.test(id))
+    return {id,key:await hash(token.nonce+'|'+id),label:[safe(a.security_firm),safe(a.acc_type),'•••• '+id.slice(-4)].filter(Boolean).join(' · ')}
+  }))
+  if(action==='accounts') return {accounts:accounts.map(({key,label})=>({key,label}))}
+  const acc_id=accounts.find(a=>a.key===body.key)?.id
+  check(acc_id,'account',400)
+  const currency=body.currency
+  check(['HKD','USD'].includes(currency),'currency',400)
+  const out={}
+  try {
+    const funds=await call('funds',{acc_id,currency})
+    check(!funds.currency||funds.currency===currency,'currency')
+    out.funds={currency,...pick(funds,['total_assets','market_val','cash','unrealized_pl'])}
+  } catch(e) {
+    if(e.status===401||e.status===429) throw e
+    out.fundsError=e instanceof Problem?e.message:'format'
+  }
+  try {
+    const rows=await call('positions',{acc_id},'positions')
+    out.positions=rows.map(p=>({code:safe(p.code),name:safe(p.stock_name),side:safe(p.position_side),currency:safe(p.currency),
+      ...pick(p,['qty','nominal_price','cost_price','market_val','unrealized_pl'])}))
+  } catch(e) {
+    if(e.status===401) throw e
+    out.positionsError=e instanceof Problem?e.message:'format'
+  }
+  return out
+}
+export default {
+ async fetch(request,env) {
+   const headers=new Headers({
+     'Cache-Control':'private, no-store, max-age=0',
+     'Referrer-Policy':'no-referrer',
+     'X-Content-Type-Options':'nosniff',
+     'Permissions-Policy':'camera=(), microphone=(), geolocation=()',
+     'Content-Security-Policy':"default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com; base-uri 'none'; frame-ancestors 'none'; form-action 'self' https://webapi.futunn.com https://*.futunn.com"
+   })
+   const url=new URL(request.url)
+   const path=url.pathname
+   const get=request.method==='GET'
+   const json=(obj,status=200)=>{headers.set('Content-Type','application/json; charset=utf-8');return new Response(JSON.stringify(obj),{headers,status})}
+   const redirect=to=>{headers.set('Location',to);return new Response(null,{status:303,headers})}
+   try {
+     if(get && Object.hasOwn(PAGES,path)) {
+       // A no-referrer document can turn the Origin of a same-site form POST
+       // into "null". Send no referrer to external sites or from OAuth redirects.
+       if(path==='/') headers.set('Referrer-Policy','same-origin')
+       const suffix=path==='/'?'html':path.split('.').pop()
+       const type={html:'text/html',js:'application/javascript',css:'text/css',json:'application/manifest+json',svg:'image/svg+xml'}[suffix]
+       headers.set('Content-Type',type+'; charset=utf-8')
+       return new Response(PAGES[path],{headers})
+     }
+     // Fixed, public, data-only URLs. Never forward a query, browser cookie,
+     // identity header, or brokerage credential to the publication service.
+     if(get && path==='/snapshot'){
+       const r=await checkedFetch(RESEARCH_ROOT+'jarvis-data.json.gz',{headers:{'Accept-Encoding':'identity'}})
+       headers.set('Content-Type','application/json; charset=utf-8')
+       return new Response(r.body.pipeThrough(new DecompressionStream('gzip')),{headers})
+     }
+     if(get && (['/apple-touch-icon.png','/icon-192.png','/icon-512.png','/scan-index.json',
+       '/funds.json','/history/providers.json','/history/benchmarks.json','/history/strategy-review.json',
+       '/research/prior-momentum-ledger.csv'].includes(path) ||
+       /^\/history\/(?:scans|observations|market)\/[0-9T:Z+.-]+\.(?:sqlite|json)\.gz$/.test(path))){
+       const r=await checkedFetch(RESEARCH_ROOT+path.slice(1))
+       const type={png:'image/png',json:'application/json',csv:'text/csv',gz:'application/gzip'}[path.split('.').pop()]
+       headers.set('Content-Type',type)
+       if(type==='application/gzip'||type==='text/csv')headers.set('Content-Disposition','attachment')
+       return new Response(r.body,{headers})
+     }
+     if(get && path==='/market') {
+       const r=await checkedFetch(MARKET)
+       const data=await r.json()
+       check(data.stocks && data.session,'research')
+       return json(data)
+     }
+     if(get && path==='/health') {
+       // Platform-private reachability check. No visitor or broker credentials.
+       const probe=async (url,opts={})=>{
+         try {
+           const r=await fetch(url,{...opts,redirect:'manual',signal:AbortSignal.timeout(8000)})
+           await r.body?.cancel()
+           return r.status
+         } catch(e) {return e.name==='TimeoutError'?'timeout':'unavailable'}
+       }
+       const [issuer,mcp]=await Promise.all([
+         probe(ISSUER+'/.well-known/oauth-authorization-server'),
+         probe(ISSUER+'/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream'},
+          body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'Jarvis-Read-Only',version:'1.0'}}})})
+       ])
+       return json({issuer,mcp,config:!!(env.SESSION_KEY?.length>=32&&url.origin===ORIGIN)})
+     }
+     const store=await vault(request,env,headers)
+     if(get&&path==='/status') {
+       const t=await store.get('session')
+       // This is a separate random CSRF value, never an OAuth credential.
+       let proof=await store.get('csrf')
+       if(!proof) {
+         proof={value:random(),until:Date.now()+86400000}
+         await store.set('csrf',proof)
+       }
+       return json({csrf:proof.value,scope:t && (t.expiry>Date.now()||t.refresh)?t.scope:'',preview:!!env.PREVIEW_ONLY})
+     }
+     check(!env.PREVIEW_ONLY && url.origin===ORIGIN,'preview',403)
+     if(get&&path==='/futu/return') return redirect('/?auth='+await callback(store,url.searchParams))
+     const isForm=path==='/connect'||path==='/disconnect'
+     if(get&&isForm) return redirect('/')
+     const origin=request.headers.get('origin')
+     const site=request.headers.get('sec-fetch-site')
+     const opaque=origin===null||origin==='null'
+     check(request.method==='POST' && (!site||site==='same-origin') &&
+       (origin===ORIGIN||opaque),'origin',403)
+     const form=isForm?await request.formData():null
+     if(opaque) {
+       // Privacy-preserving webviews may still omit Origin. Require a proof
+       // from authenticated /status matching this browser's sealed cookie.
+       const sent=isForm?form.get('csrf'):request.headers.get('X-Jarvis-CSRF')
+       const proof=await store.get('csrf')
+       if(!proof||!sent||sent!==proof.value) {
+         if(isForm&&site==='same-origin'&&request.headers.get('sec-fetch-mode')==='navigate')
+           return redirect('/?auth=stale')
+         throw new Problem('origin',403)
+       }
+     }
+     if(path==='/disconnect') {
+       store.clear('session');store.clear('login');store.clear('csrf')
+       return redirect('/?auth=bye')
+     }
+     if(path==='/connect') {
+       check(['quotes','portfolio'].includes(form.get('mode')),'unsupported',400)
+       return redirect(await login(store,form.get('mode')==='portfolio'))
+     }
+     check(path==='/read' && request.headers.get('content-type')==='application/json','unsupported',400)
+     const body=await request.json()
+     check(['quote','accounts','portfolio'].includes(body?.action),'unsupported',400)
+     let token=await store.get('session')
+     check(token,'reauth',401)
+     if(token.expiry<Date.now()+60000) {
+       check(token.refresh,'reauth',401)
+       try {
+         token=await issue({grant_type:'refresh_token',refresh_token:token.refresh},token)
+         await store.set('session',token)
+       } catch(e) {
+         if(['network','rate','cookie'].includes(e.message)) throw e
+         store.clear('session')
+         throw new Problem('reauth',401)
+       }
+     }
+     try {return json(await dispatch(body,token))}
+     catch(e) { if(e.status===401) store.clear('session');throw e }
+   } catch(e) {
+     if(path==='/futu/return') return redirect('/?auth=oauth')
+     return e instanceof Problem?json({error:e.message},e.status):json({error:'format'},502)
+   }
+ }
+}

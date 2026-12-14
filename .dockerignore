@@ -9,3 +9,4 @@ backend/quant_dual_engine.db-shm
 backend/quant_dual_engine.db-wal
 *.log
 .env
+integrated-app/

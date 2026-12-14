@@ -1,0 +1,275 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import app from './dist/preview/index.js'
+import {randomBytes,createHash} from 'node:crypto'
+const env={SESSION_KEY:randomBytes(32).toString('hex')}
+const origin='https://jarvis-futu-52q.xtgmdzwtt5.chatgpt.site'
+const real=globalThis.fetch
+const token={access_token:'mock-only',refresh_token:'mock-refresh',expires_in:7200,token_type:'Bearer'}
+const accountId='99990000111122223333'
+function run(path,body,cookie='',user='owner',site=origin) {
+ const headers={Cookie:cookie,Origin:site}
+ if(user)headers['oai-authenticated-user-id']=user
+ if(body&&!(body instanceof URLSearchParams)){headers['content-type']='application/json';body=JSON.stringify(body)}
+ return app.fetch(new Request(origin+path,{headers,body,method:body?'POST':'GET'}),env)
+}
+function cookie(r,name='session'){
+ const c=r.headers.getSetCookie().find(v=>v.startsWith('__Host-jfv1'+name+'='))
+ assert.match(c,/Secure; HttpOnly; Path=\/; SameSite=Lax/)
+ assert.ok(!c.includes('mock'))
+ return c.split(';')[0]
+}
+async function start(mode='portfolio'){
+ const r=await run('/connect',new URLSearchParams({mode}))
+ assert.equal(r.status,303)
+ const u=new URL(r.headers.get('location'))
+ assert.equal(u.origin,'https://webapi.futunn.com')
+ const p=u.searchParams
+ assert.equal(p.get('code_challenge_method'),'S256')
+ assert.equal(p.get('scope'),mode==='portfolio'?'quote:read trade:read':'quote:read')
+ assert.equal(p.get('redirect_uri'),origin+'/futu/return')
+ return {state:p.get('state'),challenge:p.get('code_challenge'),c:cookie(r,'login')}
+}
+async function login(mode='portfolio',reply=token){
+ const {c,state,challenge}=await start(mode)
+ globalThis.fetch=async(url,init)=>{
+   assert.equal(url,'https://webapi.futunn.com/oauth2/token')
+   assert.equal(createHash('sha256').update(init.body.get('code_verifier')).digest('base64url'),challenge)
+   assert.equal(init.body.get('code'),'mock-code')
+   return Response.json(reply)
+ }
+ const r=await run('/futu/return?code=mock-code&state='+state,null,c)
+ assert.equal(r.headers.get('location'),'/?auth=ok')
+ return cookie(r)
+}
+function mcp(override={}) {
+ const calls=[]
+ globalThis.fetch=async(url,opts)=>{
+   assert.equal(url,'https://mcp.futunn.com/mcp')
+   assert.equal(opts.redirect,'manual')
+   assert.equal(opts.headers.Authorization,'Bearer mock-only')
+   const {method,params,id}=JSON.parse(opts.body)
+   if(method==='initialize')return Response.json({id,result:{protocolVersion:'2025-06-18'}},{headers:{'mcp-session-id':'fake'}})
+   assert.equal(opts.headers['Mcp-Session-Id'],'fake')
+   if(method==='notifications/initialized')return new Response(null,{status:202})
+   assert.equal(method,'tools/call')
+   calls.push(params)
+   const name=params.name
+   if(override[name])return override[name](id)
+   if(name==='account_positions'||name==='account_funds')assert.equal(params.arguments.acc_id,accountId)
+   const answers={
+     account_authorized_trd_accs:{accounts:[{acc_id:accountId,security_firm:'test',name:'SECRET'}]},
+     account_positions:{positions:[{code:'US.AAPL',qty:'2.1',market_val:412,currency:'USD',private:'SECRET'}]},
+     account_funds:{total_assets:501,currency:'USD',private:'SECRET'},
+     quote_market_snapshot:{snapshot_list:[{code:'US.AAPL',last_price:'210.02',data_date:'2026-12-11'}]},
+     quote_history_kline:{kline_list:[{date:20261211,close:209.97},{date:20261210,close:'207.77'}]}
+   }
+   assert.ok(Object.hasOwn(answers,name))
+   const result={content:[{type:'text',text:JSON.stringify({data:answers[name]})}]}
+   if(name==='quote_history_kline')return new Response(': open\r\n\r\ndata: '+JSON.stringify({id,result})+'\r\n\r\n',{headers:{'content-type':'text/event-stream; charset=utf-8'}})
+   return Response.json({id,result})
+ }
+ return calls
+}
+test.afterEach(()=>globalThis.fetch=real)
+test('requires Site identity, correct Origin and session',async()=>{
+ assert.equal((await run('/status',null,'',null)).status,401)
+ assert.equal((await run('/connect',new URLSearchParams(),'','owner','https://example.org')).status,403)
+ assert.equal((await run('/read',{action:'quote'})).status,401)
+ const {c,state}=await start()
+ for(const [s,u] of [['other','owner'],[state,'other']]) assert.equal((await run('/futu/return?code=foo&state='+s,null,c,u)).headers.get('location'),'/?auth=state')
+})
+test('rejects upgraded grants and write scopes',async()=>{
+ for(const scope of ['quote:read trade:write','quote:read trade:read','quote:write','quote:read unknown']){
+  const {state,c}=await start('quotes')
+  globalThis.fetch=async()=>Response.json({...token,scope})
+  const r=await run('/futu/return?code=foo&state='+state,null,c)
+  assert.equal(r.headers.get('location'),'/?auth=scope')
+  assert.ok(!r.headers.getSetCookie().some(v=>v.startsWith('__Host-jfv1session=')))
+ }
+})
+test('owner-bound session, masked account ID, USD/HKD validation and no raw arguments',async()=>{
+ const c=await login()
+ const calls=mcp()
+ assert.equal((await run('/read',{action:'accounts'},c,'another')).status,401)
+ assert.equal((await run('/read',{action:'tools/call',name:'trade_place_order'},c)).status,400)
+ assert.equal((await run('/read',{action:'portfolio',key:accountId,currency:'USD'},c)).status,400)
+ const data=await (await run('/read',{action:'accounts'},c)).json()
+ assert.doesNotMatch(JSON.stringify(data),/SECRET|99990000|mock-/)
+ const body={action:'portfolio',key:data.accounts[0].key,currency:'USD',name:'anything',args:{acc_id:'other'}}
+ const r=await run('/read',body,c)
+ const output=await r.json()
+ assert.equal(output.positions[0].qty,2.1)
+ assert.equal(output.funds.total_assets,501)
+ assert.doesNotMatch(JSON.stringify(output),/SECRET|99990000|mock-/)
+ assert.equal((await (await run('/read',{...body,currency:'HKD'},c)).json()).fundsError,'currency')
+ assert.ok(calls.every(v=>['account_authorized_trd_accs','account_funds','account_positions'].includes(v.name)))
+ const disconnect=await run('/disconnect',new URLSearchParams(),c)
+ assert.ok(disconnect.headers.getSetCookie().every(s=>s.includes('Max-Age=0')))
+})
+test('quotes only, JSON and SSE, dates in market time and no adjusted prices',async()=>{
+ const c=await login('quotes')
+ const calls=mcp()
+ assert.equal((await run('/read',{action:'accounts'},c)).status,403)
+ assert.equal((await run('/read',{action:'quote',symbol:'US.AAPL/extra'},c)).status,400)
+ const out=await (await run('/read',{action:'quote',symbol:'US.AAPL'},c)).json()
+ assert.equal(out.snapshot.last_price,210.02)
+ assert.equal(out.bars[0].date,'2026-12-10')
+ assert.equal(calls[1].arguments.autype,0)
+ assert.equal(calls[1].arguments.ktype,2)
+ assert.match(calls[1].arguments.end,/^\d{4}-\d\d-\d\d$/)
+})
+test('missing snapshot permission does not replace the snapshot with a close',async()=>{
+ const c=await login()
+ mcp({quote_market_snapshot:id=>Response.json({id,result:{isError:true,content:[{type:'text',text:'subscription permission denied'}]}})})
+ const out=await (await run('/read',{action:'quote',symbol:'US.AAPL'},c)).json()
+ assert.equal(out.snapshot,null)
+ assert.equal(out.snapshotError,'permission')
+ assert.equal(out.bars.length,2)
+})
+test('rate limit stops further queries',async()=>{
+ const c=await login()
+ const calls=mcp({quote_market_snapshot:()=>new Response(null,{status:429})})
+ assert.equal((await run('/read',{action:'quote',symbol:'US.AAPL'},c)).status,429)
+ assert.equal(calls.length,1)
+})
+test('refresh token rotation and session replacement',async()=>{
+ const c=await login('portfolio',{...token,expires_in:15})
+ mcp()
+ const original=globalThis.fetch
+ globalThis.fetch=async(url,opts)=>{
+  if(url.includes('/oauth2/token')) {
+    assert.equal(opts.body.get('refresh_token'),'mock-refresh')
+    assert.equal(opts.body.get('grant_type'),'refresh_token')
+    return Response.json({...token,refresh_token:'rotated'})
+  }
+  return original(url,opts)
+ }
+ const r=await run('/read',{action:'accounts'},c)
+ assert.equal(r.status,200)
+ assert.notEqual(cookie(r),c)
+})
+test('research fetch never forwards browser data, account or query strings',async()=>{
+ globalThis.fetch=async (url,opts)=>{
+  assert.equal(url,'https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/history/research-index.json')
+  assert.ok(!opts.headers && !opts.body)
+  return Response.json({stocks:{},session:'2026-12-11'})
+ }
+ const r=await run('/market?account=other',null,'foo=bar')
+ assert.match(r.headers.get('cache-control'),/no-store/)
+ assert.equal(r.status,200)
+})
+
+test('no automatic redirects to another host, even with a valid token',async()=>{
+ const c=await login()
+ globalThis.fetch=async(url,init)=>{
+  assert.equal(init.redirect,'manual')
+  return new Response(null,{status:302,headers:{Location:'https://example.org'}})
+ }
+ assert.equal((await run('/read',{action:'accounts'},c)).status,502)
+})
+
+async function mobileContext(){
+ const r=await run('/status')
+ const {csrf}=await r.json()
+ assert.match(csrf,/^[A-Za-z0-9_-]{43}$/)
+ assert.equal(r.headers.get('access-control-allow-origin'),null)
+ return {csrf,jar:cookie(r,'csrf')}
+}
+function mobilePost({csrf,jar}, {path='/connect',mode='portfolio',site='same-origin',source='null',user='owner',navigate=true}={}) {
+ const headers={'oai-authenticated-user-id':user,'Cookie':jar}
+ if(site) headers['Sec-Fetch-Site']=site
+ if(source) headers.Origin=source
+ if(navigate) headers['Sec-Fetch-Mode']='navigate'
+ const body=new URLSearchParams({csrf})
+ if(path==='/connect') body.set('mode',mode)
+ return app.fetch(new Request(origin+path,{method:'POST',headers,body}),env)
+}
+
+test('same-origin mobile POST with null Origin reaches OAuth for both buttons',async()=>{
+ const home=await run('/')
+ assert.equal(home.headers.get('Referrer-Policy'),'same-origin')
+ const html=await home.text()
+ assert.equal(html.match(/type="hidden" id="(?:connect|disconnect)Proof" name="csrf"/g)?.length,2)
+ const ctx=await mobileContext()
+ for(const [mode,scope] of [['portfolio','quote:read trade:read'],['quotes','quote:read']]){
+   for(const source of ['null',null,origin]){
+     const r=await mobilePost(ctx,{mode,source})
+     assert.equal(r.status,303)
+     const url=new URL(r.headers.get('Location'))
+     assert.equal(url.origin,'https://webapi.futunn.com')
+     assert.equal(url.pathname,'/oauth2/authorize/confirm')
+     assert.equal(url.searchParams.get('scope'),scope)
+     assert.equal(url.searchParams.get('code_challenge_method'),'S256')
+     assert.equal(url.searchParams.get('redirect_uri'),origin+'/futu/return')
+     assert.equal(url.href.includes(ctx.csrf),false)
+     assert.equal(r.headers.get('Referrer-Policy'),'no-referrer')
+     cookie(r,'login')
+   }
+ }
+ const end=await mobilePost(ctx,{path:'/disconnect'})
+ assert.equal(end.headers.get('Location'),'/?auth=bye')
+ assert.equal(end.headers.getSetCookie().length,3)
+})
+test('foreign origins, cross-site submissions, replay in a different browser and missing proofs are blocked',async()=>{
+ const ctx=await mobileContext(),other=await mobileContext()
+ for(const [context,opts] of [
+   [ctx,{source:'https://example.org'}],[ctx,{source:origin,site:'cross-site'}],
+   [ctx,{site:'cross-site'}],[ctx,{site:'same-site'}],[ctx,{user:'someone-else'}],
+   [{...ctx,jar:other.jar},{}],[{...ctx,jar:''},{}],[{...ctx,csrf:''},{}],
+   [{...ctx,csrf:'bad'},{source:null,site:null}]
+ ]) {
+   const r=await mobilePost(context,{...opts,navigate:false})
+   assert.equal(r.status,403)
+   assert.equal(r.headers.get('Location'),null)
+   assert.equal(r.headers.getSetCookie().length,0)
+ }
+})
+test('an old WebView form recovers at the dashboard instead of displaying JSON or authorizing',async()=>{
+ const r=await mobilePost({jar:'',csrf:''})
+ assert.equal(r.status,303)
+ assert.equal(r.headers.get('Location'),'/?auth=stale')
+ assert.equal(r.headers.getSetCookie().length,0)
+ assert.equal((await run('/connect')).headers.get('Location'),'/')
+})
+test('private JSON queries also check browser proof if Origin is missing',async()=>{
+ const c=await login('quotes')
+ const {csrf,jar}=await mobileContext()
+ const calls=mcp()
+ const headers={'Content-Type':'application/json',Cookie:c+'; '+jar,'oai-authenticated-user-id':'owner'}
+ const post=()=>app.fetch(new Request(origin+'/read',{method:'POST',headers,body:JSON.stringify({action:'quote',symbol:'US.AAPL'})}),env)
+ assert.equal((await post()).status,403)
+ assert.equal(calls.length,0)
+ headers['X-Jarvis-CSRF']=csrf
+ assert.equal((await post()).status,200)
+ assert.equal(calls.length,2)
+})
+test('all Jarvis tabs and Futu controls share an authenticated shell and local scripts',async()=>{
+ const r=await run('/')
+ const html=await r.text()
+ for(const id of ['nav-core','nav-scan','nav-stock','nav-my','nav-auto','broker-panel','connect','portfolio','futu-import-modal']){
+   assert.ok(html.includes('id="'+id+'"'),id)
+ }
+ assert.doesNotMatch(html,/iframe|script src="https:|privateFutuOrigin|私人工作台|jarvis\.futu\.workspace/)
+ assert.match(r.headers.get('Content-Security-Policy'),/script-src 'self';/)
+ for(const file of ['/main.js','/app.js','/boot.js','/funds.js','/providers.js']) {
+   const script=await run(file)
+   assert.match(script.headers.get('Content-Type'),/javascript/)
+   const text=await script.text()
+   assert.doesNotThrow(()=>new Function(text))
+ }
+})
+test('snapshot only requests the complete fixed public data file and never forwards user metadata',async()=>{
+ const data={meta:{as_of_date:'2026-12-11'},stocks:{AAPL:{row:{price:338.45}}}}
+ const {gzipSync}=await import('node:zlib')
+ globalThis.fetch=async(url,options)=>{
+  assert.equal(url,'https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/jarvis-data.json.gz')
+  assert.deepEqual(options.headers,{'Accept-Encoding':'identity'})
+  assert.equal(options.redirect,'manual')
+  return new Response(gzipSync(JSON.stringify(data)))
+ }
+ const r=await run('/snapshot?account=never',undefined,'any=private')
+ assert.equal(r.status,200)
+ assert.match(r.headers.get('cache-control'),/no-store/)
+ assert.deepEqual(await r.json(),data)
+})

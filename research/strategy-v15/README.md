@@ -57,3 +57,9 @@ python py/review15.py
 ## Jarvis
 
 正式程式的純計算見 [p10.py](../../backend/app/p10.py)。[市場輸入](../../backend/app/p10_market.py)與[模擬帳](../../backend/app/p10_tracking.py)經既有全市場掃描發佈，獨立於富途帳戶及主策略。重建有日期的 SEC 名單備份用 `python public/reference15.py`。當 SEC 不能更新時，備份只供 30 日內預覽，禁止用作新訊號。`history/p10/YYYY-MM-DD.json.gz` 保存收市後的日誌。只有完整月末觀察可排入下一個交易日，錯過收市不補單，缺資料不當零回報。
+
+## 控制牛熊切換時間
+
+[比較協議](../../docs/strategy-attribution-v15.md)在 P10 研究後增加。用 `python py/compare15.py` 離線重算全部 72 組選股與牛熊切換對照。依各期的 `orders` 取首次及市況轉換的成交日，收市後調整 SPY，除息變動用同段 `equity` 的含息基準。對照組亦支付首次建倉及其後交易費。和主表免成本的指數有小差異。測試用迭代法另算扣費後股數和現金。
+
+`out/cash_proxy.csv` 是歷史模擬每月套用的每日現金增值倍數。來源為前一個月 Fama–French 日頻無風險利率的算術平均，2026 年 12 月按原第十輪以前月底短債折現報價除以 252 近似。備有原始資料和上方環境時，`python py/compare15.py --rebuild-cash --write` 可重建現金假設、與第十和十二輪比較及寫入對照結果。

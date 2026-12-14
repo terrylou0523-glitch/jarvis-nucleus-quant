@@ -120,3 +120,61 @@ def test_dollar_attribution_includes_bills_and_all_costs():
     assert (draw.contribution - contribution).abs().max() < 1.0e-8
     assert draw.contribution.sum() == pytest.approx(risk.P10_25.iloc[-1])
     assert draw.loc["FEES", "contribution"] < 0
+
+
+def test_regime_comparison():
+    from compare15 import RESULTS, compare
+
+    actual = pd.DataFrame(compare())
+    assert len(actual) == 72
+    pd.testing.assert_frame_equal(actual, pd.read_csv(RESULTS), rtol=1e-10, atol=1e-11)
+    for (key, period), group in actual.groupby(["scope", "period"]):
+        base = pd.read_csv(HOME / "out" / key / (period + "_grid.csv"))
+        p10 = base.query('code=="P10"').set_index("bps")
+        assert group.trades.nunique() == 1
+        assert group.sort_values("bps").regime_cagr.is_monotonic_decreasing
+        for x in group.itertuples():
+            orig = p10.loc[x.bps]
+            assert x.p10_cagr == pytest.approx(orig.cagr, abs=1e-10)
+            assert x.p10_dd == pytest.approx(orig.drawdown, abs=1e-10)
+            assert x.p10_vol == pytest.approx(orig.vol, abs=1e-10)
+            assert x.selection_gap + x.timing_gap == pytest.approx(
+                x.p10_cagr - x.spy_cagr
+            )
+    for col in ["regime_cagr", "regime_dd", "regime_vol", "spy_cagr"]:
+        groups = actual.groupby(["start", "end", "bps"])[col]
+        assert (groups.max() - groups.min()).abs().max() < 1e-8
+
+
+def test_regime_control_fees_and_close():
+    import numpy as np
+    from compare15 import simulate
+
+    # Price doubles on the switch day. The old position earns the entire move.
+    prices = [1.0, 2.0, 1.8, 1.9, 1.9]
+    interest = [1.01, 1.02, 1.03, 1.04, 1.05]
+    trades = {0: 1.0, 1: 0.25, 3: 1.0}
+    for fee in [0, 10, 25, 50]:
+        value, _ = simulate(prices, interest, trades, fee)
+        cash = 1.0
+        asset = 0.0
+        path = []
+        for i, level in enumerate(prices):
+            if i:
+                cash *= interest[i]
+                asset *= level / prices[i - 1]
+            if i in trades:
+                w = trades[i]
+                charge = 0.0
+                for _ in range(12):
+                    charge = abs((cash + asset - charge) * w - asset) * fee / 10000.0
+                nav = cash + asset - charge
+                asset = nav * w
+                cash = nav - asset
+            path.append(cash + asset)
+        np.testing.assert_allclose(value, path, atol=1e-12, rtol=0)
+    assert path[0] < 1 and path[-1] == path[-2]
+    value, _ = simulate(prices, interest, trades, 0)
+    assert value[1] == 2.0 and value[2] == pytest.approx(
+        2.0 * (0.25 * 0.9 + 0.75 * 1.03)
+    )

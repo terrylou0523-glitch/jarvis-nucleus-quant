@@ -17,6 +17,39 @@ VALUE_PRESETS = (
 )
 
 
+def _finite_value(value: Any, default: float | None = None) -> float | None:
+    """Pandas turns nullable SQLite numbers into NaN in mixed daily series."""
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return number if math.isfinite(number) else default
+
+
+def _frozen_scores(values, reference, key, higher_is_better):
+    """Never rank a missing factor or include it in a frozen comparison population."""
+    from bisect import bisect_left
+
+    current = [_finite_value(x) for x in values]
+    if key not in reference:
+        reference[key] = sorted(x for x in current if x is not None)
+    else:
+        reference[key] = sorted(x for v in reference[key] if (x := _finite_value(v)) is not None)
+    population = reference[key]
+    scores = []
+    for x in current:
+        if x is None:
+            scores.append(0.0)
+        elif len(population) < 2:
+            scores.append(50.0)
+        else:
+            pct = min(1.0, bisect_left(population, x) / (len(population) - 1))
+            scores.append(round((pct if higher_is_better else 1 - pct) * 100, 2))
+    return scores
+
+
 def _safe_div(num: float | None, den: float | None, default: float | None = None) -> float | None:
     if num is None or den is None or den == 0:
         return default
@@ -371,16 +404,22 @@ def score_universe_value(
         ticker = sec["ticker"]
         sector = sec["gics_sector"]
         is_cyclical = bool(sec.get("is_cyclical", 0))
-        price = float(bar["close_price"])
-        market_cap = float(bar.get("market_cap") or 0.0)
-        avg_vol_usd = float(bar.get("avg_daily_vol_30d_usd") or 0.0)
-        beta = float(bar["beta_2y"]) if bar.get("beta_2y") is not None else 1.0
-        sma_200 = float(bar["sma_200"]) if bar.get("sma_200") is not None else price
-        mom6m = float(bar["momentum_6m"]) if bar.get("momentum_6m") is not None else 0.0
-        mom6m_rank = float(bar["momentum_6m_pct_rank"]) if bar.get("momentum_6m_pct_rank") is not None else 50.0
+        price = _finite_value(bar.get("close_price"))
+        market_cap = _finite_value(bar.get("market_cap"))
+        avg_vol_usd = _finite_value(bar.get("avg_daily_vol_30d_usd"))
+        beta = _finite_value(bar.get("beta_2y"), 1.0)
+        sma_200 = _finite_value(bar.get("sma_200"), price)
+        mom6m = _finite_value(bar.get("momentum_6m"), 0.0)
+        mom6m_rank = _finite_value(bar.get("momentum_6m_pct_rank"), 50.0)
 
         flags: list[str] = []
-        if market_cap < min_market_cap or avg_vol_usd < min_avg_vol_usd:
+        if price is None or price <= 0:
+            flags.append("MISSING_CLOSE")
+        if market_cap is None or market_cap <= 0:
+            flags.append("MISSING_MARKET_CAP")
+        if avg_vol_usd is None or avg_vol_usd < 0:
+            flags.append("MISSING_DOLLAR_VOLUME")
+        if not flags and (market_cap < min_market_cap or avg_vol_usd < min_avg_vol_usd):
             flags.append(
                 f"ILLIQUID_MICROCAP (MCap=${market_cap/1e6:.1f}M, Vol=${avg_vol_usd/1e6:.2f}M)"
             )
@@ -433,11 +472,13 @@ def score_universe_value(
             })
             continue
 
-        if not current_stmt:
+        if flags or not current_stmt:
+            if not current_stmt:
+                flags.append("NO_PIT_FINANCIALS_AVAILABLE")
             prelim.append({
                 "ticker": ticker,
                 "gate_status": "DATA_PENDING",
-                "gate_flags": ["NO_PIT_FINANCIALS_AVAILABLE"],
+                "gate_flags": flags,
                 "routed": False,
                 "beneish_m_score": None,
                 "altman_z_score": None,
@@ -783,15 +824,9 @@ def score_universe_value(
     def _assign_ranks(vals: list[float | None], higher_is_better: bool = True) -> dict[int, float]:
         nonlocal factor_number
         if rank_reference is not None:
-            from bisect import bisect_left
             factor_number+=1
-            population=rank_reference.setdefault(str(factor_number), sorted(x for x in vals if x is not None))
-            def score(x):
-                if x is None:return 0.
-                if len(population)<2:return 50.
-                pct=min(1,bisect_left(population,x)/(len(population)-1))
-                return round((pct if higher_is_better else 1-pct)*100,2)
-            return {idx:score(v) for idx,v in zip(eligible_idx,vals)}
+            scores = _frozen_scores(vals, rank_reference, str(factor_number), higher_is_better)
+            return dict(zip(eligible_idx, scores, strict=True))
         ranked = _percentile_ranks(vals, higher_is_better=higher_is_better)
         return {eligible_idx[pos]: ranked[pos] for pos in range(len(eligible_idx))}
 

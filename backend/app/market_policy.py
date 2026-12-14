@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import math
 import os
 import statistics
 from collections import defaultdict, deque
@@ -138,7 +139,7 @@ def peer_sample(reference, security):
     values = [
         v for name, (bucket, v) in reference.get("members", {}).items()
         if name != security["ticker"] and group not in ("Unknown", "N/A", "Other")
-        and key == bucket and v > 0
+        and key == bucket and v is not None and math.isfinite(v) and v > 0
     ]
     return dict(count=len(values), median=statistics.median(values) if len(values) >= 5 else None)
 
@@ -176,7 +177,7 @@ def reference_for_day(day, history):
             if row["sector"] == "Real Estate" and row.get("routed_name") == "P/FFO":
                 group = "REIT:" + group
                 metric = row.get("routed_val")
-            if metric and metric > 0:
+            if metric and math.isfinite(metric) and metric > 0:
                 by_ticker[t] = (group, metric)
     grouped = defaultdict(list)
     for t, (group, x) in by_ticker.items():
@@ -272,7 +273,7 @@ def historical_multiples(frame, annual, share_records=None):
         ):
             continue
         market = samples.iloc[0]["market_cap"]
-        if not market or not market > 0:
+        if not market or not math.isfinite(market) or not market > 0:
             # Only use explicitly restated share counts on the split-adjusted
             # basis. Never infer a split ratio from an extreme price move.
             from app.filing_index import restated_shares
@@ -281,18 +282,22 @@ def historical_multiples(frame, annual, share_records=None):
             if not match:
                 continue
             market = match["val"] * samples.iloc[0]["close_price"]
+            if not math.isfinite(market) or market <= 0:
+                continue
             if share_records is not None:
                 share_records.append(match)
         ev = market + (stmt.get("total_debt") or 0) - (stmt.get("cash_and_equiv") or 0)
-        if ev <= 0:
+        if not math.isfinite(ev) or ev <= 0:
             continue
         if (stmt.get("ebit") or 0) > 0:
-            multiples.append(ev / stmt["ebit"])
+            multiple = ev / stmt["ebit"]
+            if math.isfinite(multiple) and multiple > 0:
+                multiples.append(multiple)
         flow = (
             (stmt.get("cfo") or 0)
             - (stmt.get("capex") or 0)
             - (stmt.get("stock_based_comp") or 0)
         )
-        if flow > 0:
+        if flow > 0 and math.isfinite(flow / market):
             yields.append(flow / market)
     return multiples, yields

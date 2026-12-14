@@ -131,8 +131,8 @@ def run_scoring_pipeline(
         if sec["is_active"] == 1:
             close_panel[t] = close_panel[t].ffill(limit=3)
     rs_res = compute_universe_rs_ranks(close_panel)
-    rs_raw_df = rs_res["rs_raw"]
-    rs_rank_df = rs_res["rs_rank"]
+    rs_raw_df = rs_res["rs_raw"].replace([np.inf, -np.inf], np.nan)
+    rs_rank_df = rs_res["rs_rank"].where(rs_raw_df.notna())
 
     latest_dt = pd.to_datetime(as_of_date)
     if latest_dt not in close_panel.index:
@@ -142,13 +142,12 @@ def run_scoring_pipeline(
     # Compute 6-month momentum cross-sectional rank
     mom6_map: dict[str, float] = {}
     for t, df in bars_by_ticker.items():
-        if len(df) > 126:
-            m = float(df["adj_close"].iloc[-1] / df["adj_close"].iloc[-127] - 1.0)
-        elif len(df) > 1:
-            m = float(df["adj_close"].iloc[-1] / df["adj_close"].iloc[0] - 1.0)
-        else:
-            m = 0.0
-        mom6_map[t] = m
+        first = float(df["adj_close"].iloc[-min(len(df), 127)])
+        last = float(df["adj_close"].iloc[-1])
+        if np.isfinite(first) and np.isfinite(last) and first > 0 and last > 0:
+            m = last / first - 1.0
+            if np.isfinite(m):
+                mom6_map[t] = m
     mom_vals = sorted(mom6_map.items(), key=lambda x: x[1])
     n_m = len(mom_vals)
     mom_rank_map = {
@@ -173,9 +172,11 @@ def run_scoring_pipeline(
     pit_cache: dict[str, dict[str, Any]] = {}
     for t, df in bars_by_ticker.items():
         sec = securities[t]
-        last_bar = df.iloc[-1].to_dict()
-        last_bar["momentum_6m"] = mom6_map[t]
-        last_bar["momentum_6m_pct_rank"] = mom_rank_map[t]
+        # Restore missing SQL values before downstream comparisons and peer sampling.
+        last_bar = {key: None if pd.isna(v) or (isinstance(v, float) and not np.isfinite(v)) else v
+                    for key,v in df.iloc[-1].to_dict().items()}
+        last_bar["momentum_6m"] = mom6_map.get(t)
+        last_bar["momentum_6m_pct_rank"] = mom_rank_map.get(t)
         sma200_series = df["adj_close"].rolling(min(200, len(df))).mean()
         last_bar["sma_200"] = float(sma200_series.iloc[-1])
 

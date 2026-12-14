@@ -1,0 +1,4 @@
+code,wins,best_excess_year,remaining_total,spy_remaining_total,risk_limit,failed,pass_normal,pass_stress,pass_beat_normal,pass_beat_stress,pass_risk_normal,pass_risk_stress,pass_consistency,pass_omit_best,replicates_numerically
+A106J,2,2007,0.22318394872110603,0.07845481921010666,0.4,normal|stress|consistency,False,False,True,True,True,True,False,True,False
+A106T,3,2007,-0.3556822643006734,0.07845481921010666,0.4,normal|stress|beat_normal|beat_stress|risk_normal|risk_stress|consistency|omit_best,False,False,False,False,False,False,False,False,False
+B206T,2,2007,-0.4082281254316482,0.07845481921010666,0.4,normal|stress|beat_normal|beat_stress|consistency|omit_best,False,False,False,False,True,True,False,False,False

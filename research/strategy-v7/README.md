@@ -20,3 +20,5 @@ python backcast.py
 ```
 
 tape.parquet 使用永久證券號 id、交易日 d，以及小數日總回報 ret，限美股普通股類別 10 和 11 及交易所 1、2、3。輸入與排名雜湊在 out/input_lock.json，參數與價格調整固定後才計算組合。程式遇到未確認的撇銷會報錯。覆核以股數結算同一份指令。所有交易日為美國交易所本地日期。
+
+[結果、逐年比較與穩健性](../../docs/strategy-results-v7.md)

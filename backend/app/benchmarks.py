@@ -93,3 +93,32 @@ def compare(history):
         universe=history[-1].get("universe_momentum", {}),
         as_of=history[-1]["date"],
     )
+
+
+def treasury_bill(day, market_rates):
+    """Select the exact 13-week discount quote. A stale yield cannot earn carry."""
+    import csv
+    import httpx
+    if not day:
+        return None
+    session = datetime.strptime(day, "%Y-%m-%d")
+    year = session.year
+    url = (
+        "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+        f"daily-treasury-rates.csv/{year}/all?type=daily_treasury_bill_rates"
+        f"&field_tdr_date_value={year}&page&_format=csv"
+    )
+    try:
+        response = httpx.get(url, timeout=8)
+        response.raise_for_status()
+        stamp = session.strftime("%m/%d/%Y")
+        rows = csv.DictReader(response.text.lstrip("\ufeff").splitlines())
+        rates = [float(r["13 WEEKS BANK DISCOUNT"]) for r in rows if r["Date"] == stamp]
+        if len(rates) == 1 and 0 <= rates[0] < 30:
+            return dict(date=day, discount_pct=rates[0], source="US_TREASURY_13W", url=url)
+    except (httpx.HTTPError, csv.Error, KeyError, TypeError, ValueError):
+        pass
+    discount = market_rates.get(day)
+    if isinstance(discount, (int, float)) and 0 <= discount < 30:
+        return dict(date=day, discount_pct=discount, source="^IRX")
+    return None

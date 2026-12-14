@@ -792,6 +792,9 @@
         const labels={DUAL_DISCOVERY:'雙重',STAGE2_DISCOVERY:'動能',VALUE_DISCOVERY:'價值'};
         return `<div class="hud-sub p-2 text-xs space-y-1">
           ${a.service_report && a.archive_url ? '<a class="text-[#00e5ff] underline" href="./providers.html">數據供應商狀態及補掃進度 ↗</a>' : ''}
+          ${a.intraday?`<div class="hud-sub p-3 text-sm space-y-1"><strong class="text-[#00e5ff]">盤中初篩 · 美東 ${esc(a.intraday.captured.slice(0,16).replace('T',' '))}</strong>
+            <p>逐股記錄 ${a.intraday.total.toLocaleString()} 個代號，${a.intraday.decided.toLocaleString()} 個有明確結論，${(a.intraday.counts.QUALIFIED||0).toLocaleString()} 個入圍。</p>
+            <p>報價可能延遲。下方評分、估值及模擬交易沿用 ${esc(a.quote_reference_session)} 收市資料。盤中初篩唔會觸發交易。</p></div>`:''}
           <div class="text-[#c5ddf2]">深度評分進度 · ${esc(a.quote_reference_session)} · 最長等候次數</div>
           <div class="grid grid-cols-3 gap-1">${Object.entries(a.groups).map(([k,v])=>`<div>${labels[k]} ${v.scored}/${v.count}<br>${v.fraction==null?'—':(100*v.fraction).toFixed(1)+'%'} · ${v.max_wait} 次</div>`).join('')}</div>
           ${a.service_report?.stats?.funds ? `<div>當中 <a class="text-[#00e5ff] underline" href="./funds.html">${a.service_report.stats.funds} 隻封閉式基金獨立風險評分 ↗</a> · 補充財報 ${a.service_report.stats.supplements} 隻，兩者只供研究。</div>` : ''}
@@ -1818,6 +1821,7 @@
         const outlook=(res.filings||[]).find(f=>f.form==='8-K EX-99.1'||f.outlook);
         return `<section id="price-drivers" class="hud-card p-3.5 space-y-3 text-sm leading-relaxed">
           <h3 class="text-base font-bold text-[#00e5ff]">股價驅動因素</h3>
+          ${Number.isFinite(r.intraday?.price)?`<p class="hud-sub p-2">盤中快照 US$ ${labNum(r.intraday.price)} · 美東 ${esc(META.full_market_audit.intraday.day)} ${esc(r.intraday.time_et)}。報價可能延遲，估值仍用收市價。</p>`:''}
           <div class="grid grid-cols-2 gap-2">
           ${[['12–2 月動量',labPct(r.mom_12_2)],['每股盈利修訂',Number.isFinite(r.revision)?labPct(r.revision):'收集中'],
             ['相對成交量',Number.isFinite(r.rel_volume)?r.rel_volume.toFixed(2)+' 倍':'待核實'],

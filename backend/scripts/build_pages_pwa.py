@@ -331,6 +331,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 "financial_hold":pending,"peer_group":peer_group(security),"reference":reference,
                 "confidence":confidence,"earnings_growth":growth,"cashflow_growing":cashflow_growing,
                 **stock_inputs(hist, annual, fields),
+                "intraday":audit.get("decisions",{}).get(tk,{}).get("intraday"),
                 "eps_period":fields.get("eps_period"),
                 "eps_forward":fields.get("eps_forward"),"surprise":event[1] if event else None,
                 "trailing_pe":audit.get("decisions",{}).get(tk,{}).get("pe"),

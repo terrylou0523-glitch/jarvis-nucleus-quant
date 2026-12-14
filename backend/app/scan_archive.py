@@ -299,7 +299,7 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     upgrade = (
         same_day and history[-1].get("ready") is False and ready and started[:10] == day
     )
-    if audit.get("session_confirmed") and (not audit["daily_observation"] or upgrade):
+    if audit.get("session_confirmed") and not audit.get("intraday") and (not audit["daily_observation"] or upgrade):
         if upgrade:
             history.pop()
         write_gzip(daily / (day + ".json.gz"), obs)

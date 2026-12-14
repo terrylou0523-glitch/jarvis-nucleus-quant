@@ -29,10 +29,10 @@ FIELDS = {
 }
 
 
-def recover_quotes(roster, now):
+def recover_quotes(roster, now, *, for_closing_model=False):
     root = history_dir()
     local = now.astimezone(ET)
-    if not root or 570 <= local.hour * 60 + local.minute < 960 or not roster:
+    if not root or not roster or (not for_closing_model and 570 <= local.hour * 60 + local.minute < 960):
         return None
     closed = local.date()
     if local.hour < 16:
@@ -49,6 +49,7 @@ def recover_quotes(roster, now):
             or audit.get("quote_reference_session") != day
             or not audit.get("session_confirmed")
             or audit.get("quote_recovery")
+            or audit.get("close_source")
         ):
             continue
         # A partial page, a subset and a list of winners are never an eligible panel.

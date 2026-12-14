@@ -121,7 +121,7 @@ def evaluate_market_regime(
             data = dict(_REGIME_CACHE["data"])
         else:
             try:
-                dl = yf.download(["SPY", "QQQ", "IWM", "^VIX", "^SOX", "^IRX"], period="1y", auto_adjust=False, group_by="ticker", progress=False, threads=True)
+                dl = yf.download(["SPY", "QQQ", "IWM", "^VIX", "^SOX", "^IRX"], period="1y", auto_adjust=False, group_by="ticker", progress=False, threads=False)
                 spy_df = _extract_ticker_df(dl, "SPY")
                 qqq_df = _extract_ticker_df(dl, "QQQ")
                 vix_df = _extract_ticker_df(dl, "^VIX")
@@ -434,6 +434,10 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
         viable = [t for t in missing if t in prev and session_date(quotes.get(t, {})) == current_day
                   and (quotes[t].get("regularMarketPrice") or 0)>0
                   and set(screen_gaps(quotes[t])[1]) & (set(TECH) | {"averageDailyVolume3Month"})]
+        # A price/volume chart cannot provide market cap. Keep every such
+        # listing in the full quote retry queue without consuming chart slots.
+        repair["chart_deferred_market_cap"] = sum(quotes[t].get("marketCap") is None for t in viable)
+        viable = [t for t in viable if quotes[t].get("marketCap") is not None]
         repair["chart_calls"] = repair["chart_restored"] = 0
         for t in sorted(viable, key=lambda x: (prev[x].get("last_chart") or "", x))[:24]:
             repair["chart_calls"] += 1
@@ -453,15 +457,57 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
                 repair["failures"] += 1
                 if repair["failures"] >= 4:
                     break
-    all_quotes = list(quotes.values())
     elapsed = round(time.time() - t0, 2)
+    reference_day = recovery["day"] if recovery else current_day.isoformat() if current_day else None
+    panel = _screen_panel(roster,quotes,reference_day,repair,elapsed,pages,total_reported,recovery,attempted,restored)
+    if history_dir() and not recovery:
+        return _separate_intraday(panel,roster,_now_utc())
+    return panel
+
+
+def _separate_intraday(panel, roster, now):
+    """Keep the live pass for every symbol. PIT scoring requires a completed bar."""
+    from app.session_quotes import ET, recover_quotes, UNDECIDED
+    local = now.astimezone(ET)
+    if not (570 <= local.hour * 60 + local.minute < 960 and
+            panel["quote_reference_session"] == local.date().isoformat()):
+        return panel
+    saved = recover_quotes(roster,now,for_closing_model=True)
+    if not saved:
+        raise RuntimeError("No matching completed panel for intraday research. Keep previous publication.")
+    quotes, source = saved
+    # New symbols still get an explicit decision, even without a prior close.
+    for ticker in panel["decisions"]:
+        if ticker not in quotes:
+            quotes[ticker] = {"symbol":ticker}
+    close = _screen_panel(roster,quotes,source["day"],panel["quote_repair"],panel["duration_sec"],
+                          panel["pages_fetched"],panel["provider_reported"],None)
+    close["close_source"] = source
+    counts = Counter(r["status"] for r in panel["decisions"].values())
+    close["intraday"] = dict(day=panel["quote_reference_session"],captured=local.isoformat(timespec="seconds"),
+                              total=len(panel["decisions"]),counts=dict(counts),
+                              decided=sum(n for k,n in counts.items() if k not in UNDECIDED))
+    for ticker, r in panel["decisions"].items():
+        snapshot = dict(status=r["status"], missing_fields=r["missing_fields"])
+        if r.get("quote_time") and r.get("price") and r.get("currency") == "USD":
+            stamp = datetime.fromtimestamp(r["quote_time"],ET)
+            if stamp.date() == local.date() and stamp <= local and stamp.hour*60 + stamp.minute >= 570:
+                snapshot.update(price=r["price"],quote_time=r["quote_time"],time_et=stamp.strftime("%H:%M:%S"))
+        close["decisions"][ticker].update(intraday=snapshot, repair_attempted=r["repair_attempted"],
+                                           chart_attempted=r["chart_attempted"])
+    return close
+
+
+def _screen_panel(roster,quotes,reference_day,repair,elapsed,pages,total_reported,recovery,attempted=(),restored=None):
+    restored = restored or {}
+    from app.session_quotes import screen_gaps
+    all_quotes = list(quotes.values())
     exchange_tz = ZoneInfo("America/New_York")
     quote_days = {q["symbol"]: datetime.fromtimestamp(q["regularMarketTime"],exchange_tz).date().isoformat()
                   for q in all_quotes if isinstance(q.get("regularMarketTime"),(float,int)) and q.get("symbol")}
     observed_days = Counter(quote_days.values())
     if not observed_days:
         raise RuntimeError("Market data provider returned no dated quotes")
-    reference_day = recovery["day"] if recovery else current_day.isoformat()
     valid = [q for q in all_quotes if (q.get("regularMarketPrice") or 0)>0 and quote_days.get(q.get("symbol"),"")==reference_day]
     adv = sum(1 for x in valid if (x.get("regularMarketChangePercent") or 0) > 0)
     dec = sum(1 for x in valid if (x.get("regularMarketChangePercent") or 0) < 0)
@@ -836,10 +882,16 @@ def run_full_market_scan(
     from app.trader_lab import trend_signal
     regime = dict(regime)
     bill_day=full_audit.get("quote_reference_session")
-    discount=regime.pop("bill_rates",{}).get(bill_day)
-    full_audit["bill"]=dict(date=bill_day,discount_pct=discount,source="^IRX") if discount and 0<discount<30 else None
+    from app.benchmarks import treasury_bill
+    rates=regime.pop("bill_rates",{})
+    full_audit["bill"]=treasury_bill(bill_day,rates) if live_network else None
     for key in ("spy_prices","sox_prices"):
         full_audit[key] = regime.pop(key,{})
+    if full_audit.get("intraday"):
+        closes=full_audit["spy_prices"]
+        prior=sorted(d for d in closes if d<bill_day)
+        full_audit["spy_total"]=(dict(start=prior[-1], end=bill_day, factor=closes[bill_day]/closes[prior[-1]])
+                                 if bill_day in closes and prior else None)
     full_audit["trend10"]=trend_signal(full_audit["spy_prices"],full_audit.get("quote_reference_session") or today_date)
 
     ingest_stats = {
@@ -1005,7 +1057,7 @@ def run_full_market_scan(
             r["fraction"] is not None and r["fraction"]>=MIN_COVERAGE and (r["company_fraction"] or 0)>=MIN_COVERAGE for r in full_audit["groups"].values())
         approved=[t for t,rec in full_audit["decisions"].items() if rec.get("deep_status")=="SCORED"
                   and not rec.get("model") and t not in ingest_stats["quote_holds"]]
-        allow_entries=full_audit["ranking_ready"] and regime["new_entries_allowed"] and regime["source"]=="YAHOO_FINANCE_LIVE"
+        allow_entries=not full_audit.get("intraday") and full_audit["ranking_ready"] and regime["new_entries_allowed"] and regime["source"]=="YAHOO_FINANCE_LIVE"
         allow_entries=allow_entries and regime.get("regime_verified",False) and regime.get("macro_day")==session
         full_audit["entry_ready"]=bool(allow_entries)
         conn.execute("INSERT OR REPLACE INTO session_entry_policy VALUES (?,?,?)",(as_of_date,int(allow_entries),json.dumps(approved)))

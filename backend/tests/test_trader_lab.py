@@ -361,3 +361,87 @@ def test_relative_drift_needs_five_closes_after_reaction():
     assert result["drift"] == pytest.approx(0.04)
     assert result["drift_vs_sector"] == pytest.approx(-0.06)
     assert result["vs_sector"] == pytest.approx(0.10)
+
+
+def test_treasury_exact_day_discount_only(monkeypatch):
+    import httpx
+    from app.benchmarks import treasury_bill
+
+    source = (
+        'Date,"13 WEEKS BANK DISCOUNT","13 WEEKS COUPON EQUIVALENT"\n'
+        "12/14/2026,4.50,4.60\n12/11/2026,4.26,4.36\n12/10/2026,4.25,4.35\n"
+    )
+
+    def reply(url, **kwargs):
+        return httpx.Response(200, request=httpx.Request("GET", url), text=source)
+
+    monkeypatch.setattr(httpx, "get", reply)
+    day = "2026-12-11"
+    bill = treasury_bill(day, {day: 4.245})
+    assert bill["source"] == "US_TREASURY_13W" and bill["discount_pct"] == 4.26
+    source = source.replace("4.26", "N/A")
+    assert treasury_bill(day, {day: 4.245}) == dict(
+        source="^IRX", date=day, discount_pct=4.245
+    )
+    assert treasury_bill(day, {"2026-12-10": 4.25}) is None
+
+
+def test_intraday_keeps_full_screen_and_frozen_closes_separate(tmp_path, monkeypatch):
+    from app import market_scanner as m
+    import gzip
+
+    monkeypatch.setenv("SCAN_PENDING_PATH", str(tmp_path / "pending.json"))
+    (tmp_path / "scans").mkdir()
+    now = pd.Timestamp("2026-12-14T10:10:00-05:00")
+    prev = pd.Timestamp("2026-12-11T16:00:00-05:00")
+    roster = {str(i): {"venue": "NASDAQ"} for i in range(25)}
+    records = {
+        t: dict(
+            price=10,
+            quote_time=prev.timestamp(),
+            currency="USD",
+            volume_3m=1e6,
+            market_cap=3e8,
+            pe=12,
+            eps=1,
+            in_directory=True,
+        )
+        for t in roster
+    }
+    with gzip.open(tmp_path / "scans" / "1.json.gz", "wt") as out:
+        json.dump(
+            dict(
+                date="2026-12-11",
+                captured_at=prev.isoformat(),
+                audit=dict(
+                    quote_reference_session="2026-12-11",
+                    session_confirmed=True,
+                    total_exchange_equities=25,
+                    decisions=records,
+                ),
+            ),
+            out,
+        )
+    roster["NEW"] = {"venue": "NYSE"}
+    quotes = {
+        t: dict(
+            symbol=t,
+            regularMarketTime=now.timestamp(),
+            regularMarketPrice=20,
+            currency="USD",
+            marketCap=10,
+        )
+        for t in roster
+    }
+    panel = m._screen_panel(roster, quotes, "2026-12-14", {}, 1, 1, len(quotes), None)
+    close = m._separate_intraday(panel, roster, now)
+    assert len(close["decisions"]) == close["intraday"]["total"] == 26
+    assert close["decisions"]["NEW"]["status"] == "MISSING_QUOTE"
+    assert close["decisions"]["NEW"]["intraday"]["price"] == 20
+    assert (
+        close["decisions"]["1"]["price"] == 10
+        and close["decisions"]["1"]["status"] == "QUALIFIED"
+    )
+    assert close["decisions"]["1"]["intraday"]["status"] == "BELOW_LIQUIDITY"
+    assert close["quote_reference_session"] == "2026-12-11"
+    assert m._separate_intraday(panel, roster, now.replace(hour=18)) is panel

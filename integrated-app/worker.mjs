@@ -262,7 +262,7 @@ const safe = v=>typeof v==='string'?v.slice(0,100):Number.isSafeInteger(v)?Strin
 const num=v=>(typeof v==='number'||(typeof v==='string'&&v.trim()))&&Number.isFinite(+v)?+v:null
 const pick=(row,keys)=>Object.fromEntries(keys.map(k=>[k,num(row[k])]))
 const ymd=d=>safe(d).replace(/^(\d{4})(\d\d)(\d\d)$/,'$1-$2-$3').slice(0,10)
-async function dispatch(body,token) {
+async function dispatch(body,token,env,owner) {
   const {action}=body
   const quotes=action==='quote'
   check(quotes||action==='accounts'||action==='portfolio','unsupported',400)
@@ -309,7 +309,10 @@ async function dispatch(body,token) {
   check(acc_id,'account',400)
   const currency=body.currency
   check(['HKD','USD'].includes(currency),'currency',400)
-  const out={}
+  // Stable only within this owner and deployment. Never use as a lookup credential.
+  const mac=await crypto.subtle.importKey('raw',bytes(env.SESSION_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign'])
+  const accountRef=b64(await crypto.subtle.sign('HMAC',mac,bytes(JSON.stringify(['local-risk',owner,acc_id]))))
+  const out={accountRef}
   try {
     const funds=await call('funds',{acc_id,currency})
     check(!funds.currency||funds.currency===currency,'currency')
@@ -448,7 +451,7 @@ export default {
          throw new Problem('reauth',401)
        }
      }
-     try {return json(await dispatch(body,token))}
+     try {return json(await dispatch(body,token,env,request.headers.get('oai-authenticated-user-id')))}
      catch(e) { if(e.status===401) store.clear('session');throw e }
    } catch(e) {
      if(path==='/futu/return') return redirect('/?auth=oauth')

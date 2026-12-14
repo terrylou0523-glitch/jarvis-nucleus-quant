@@ -520,8 +520,29 @@
       };
 
       function saveUserPortfolio() {
-        try { localStorage.setItem(USER_PORT_KEY, JSON.stringify(STATE.userPortfolio)); } catch {}
+        try {
+          const raw=JSON.stringify(STATE.userPortfolio);
+          localStorage.setItem(USER_PORT_KEY, raw);
+          if (localStorage.getItem(USER_PORT_KEY)!==raw) throw new Error('storage');
+          STATE.unsaved=false;
+          return true;
+        } catch {
+          STATE.unsaved=true;
+          return false;
+        }
       }
+      function setCapital(value,source) {
+        const rm=STATE.userPortfolio.risk_manager;
+        if(!Number.isFinite(value)||value<=0) return;
+        rm.peak_equity=rm.capital_source===source?Math.max(value,rm.peak_equity||0):value;
+        rm.account_equity=value;
+        rm.capital_source=source;
+        rm.capital_time=new Date().toISOString();
+        STATE.tpEquity=null;
+      }
+      const mismatches=new Set();
+      const verifiedClose=(ticker,row)=>!!(row?.price>0 && row.quote_hold===false &&
+        row.quote_date===META.as_of_date && META.full_market_audit?.session_confirmed===true && !mismatches.has(ticker));
       function saveScheduler() {
         try { localStorage.setItem(SCHED_KEY, JSON.stringify(STATE.scheduler)); } catch {}
       }
@@ -636,8 +657,8 @@
         const secMap = {};
         const posList = openPos.map((p) => {
           const stk = STOCKS[p.ticker]?.row;
-          const verified = !!stk?.price && !stk.quote_hold && stk.quote_date === META.as_of_date;
-          const px = Number(stk?.price || p.current_price || p.avg_cost_basis);
+          const verified = verifiedClose(p.ticker,stk);
+          const px = Number((verified && stk.price) || p.current_price || p.avg_cost_basis);
           const beta = Number(stk?.beta || 1.05);
           const shares = Number(p.shares_held);
           const entry = Number(p.avg_cost_basis);
@@ -647,7 +668,7 @@
           const cost = entry * shares;
           invested += mv; costSum += cost;
           const openRisk = Math.max(0, (px - stopPx) * shares);
-          const isFree = Boolean(p.free_roll_active) || stopPx >= entry;
+          const isFree = stopPx >= entry;
           if (isFree) freeRolled++;
           const princRisk = isFree ? 0 : Math.max(0, (entry - stopPx) * shares);
           totalOpenRisk += openRisk; totalPrincRisk += princRisk; gap135 += openRisk * 1.35;
@@ -692,6 +713,17 @@
         const effTier = (!regime.allowed || ddMult === 0) ? 0 : Number((baseTier * regime.mult * ddMult).toFixed(5));
         const openIds = new Set(openPos.map((p) => p.position_id));
         const activeAlerts = (STATE.userPortfolio.alerts || []).filter((a) => a.acknowledged === 0 && openIds.has(a.position_id));
+        // Recompute from the current snapshot on every render. Do not save or execute these notices.
+        for(const p of posList) {
+          const breach=p.verified && p.currPx<=p.stopPx;
+          if(!p.verified || breach) activeAlerts.push({
+            transient:true,position_id:p.position_id,ticker:p.ticker,severity:breach?'CRITICAL':'WARNING',
+            rule_code:breach?'已觸及止蝕價':'報價待核實',
+            recommended_action:breach
+              ? META.as_of_date+' 美東收市 $'+p.currPx.toFixed(2)+' ≤ 止蝕 $'+p.stopPx.toFixed(2)+'。請到富途核對，未有下單。'
+              : (mismatches.has(p.ticker)?'同日收市差異超過 1%。':'缺少已核實收市價。')+'止蝕狀態不明，損益及權重只供試算。'
+          });
+        }
         const critAlerts = activeAlerts.filter((a) => a.severity === 'CRITICAL').length;
 
         let status = '安全正常';
@@ -838,9 +870,11 @@
         if (isl) { isl.textContent = rk.regime.shortZh; isl.className = rk.regime.regime === 'BULL_CONFIRMED' ? 'text-[#00f5a0]' : rk.regime.regime === 'VOLATILE_CAUTION' ? 'text-[#ffb020]' : 'text-[#ff3b5c]'; }
 
         const hp = document.getElementById('hdr-heat-pill');
-        hp.textContent = `熱度 ${rk.principalHeatPct}%`;
+        hp.textContent = rk.posList.length ? '本機 '+rk.principalHeatPct+'%' : '本機未計';
+        hp.title='本機本金熱度，按成本與止蝕差額計算，並非富途全戶風險';
         hp.className = `px-2 py-1 rounded-lg font-semibold ${rk.principalHeatPct >= STATE.riskPolicy.maxHeatPct ? 'badge-crimson' : 'badge-cyan'}`;
 
+        if(STATE.unsaved) { hp.textContent='未儲存'; hp.className='badge-crimson p-1'; }
         const ac = document.getElementById('hdr-alert-count');
         ac.textContent = String(rk.activeAlerts.length);
         ac.classList.toggle('hidden', rk.activeAlerts.length === 0);
@@ -1993,17 +2027,19 @@
 
       function executeUserAutoDerisk() {
         const before = computeUserRisk();
+        const closes=before.activeAlerts.filter(a=>!a.transient&&a.severity==='CRITICAL'&&a.sell_pct>=1);
+        const raises=before.posList.filter(p=>p.verified && p.currPx>p.stopPx && p.rMult>=1.5 && p.stopPx<p.avg_cost_basis && !closes.some(a=>a.position_id===p.position_id));
+        const preview=[...closes.map(a=>a.ticker+' 本機清倉'),...raises.map(p=>p.ticker+' 止蝕上移至 $'+(p.avg_cost_basis*1.002).toFixed(2))];
+        if(!preview.length) {STATE.banner='沒有適用的本機調整。富途持倉不變。';renderMy();return;}
+        if(!confirm('只會更新本機，不會向富途落單。確認以下改動？\n'+preview.join('\n')))return;
         const closed = [], upgraded = [];
-        before.activeAlerts.filter((a) => a.severity === 'CRITICAL' && a.sell_pct >= 1.0).forEach((a) => {
+        closes.forEach((a) => {
           closed.push(a.ticker); a.acknowledged = 1;
           const p = STATE.userPortfolio.positions.find((x) => x.position_id === a.position_id);
           if (p) { p.shares_held = 0; p.is_open = 0; }
         });
-        STATE.userPortfolio.positions.filter((p) => p.is_open === 1).forEach((p) => {
-          const px = Number(STOCKS[p.ticker]?.row.price || p.current_price || p.avg_cost_basis);
-          const initS = Number(p.initial_stop_loss || p.avg_cost_basis * 0.92);
-          const rMult = (px - p.avg_cost_basis) / Math.max(0.01, p.avg_cost_basis - initS);
-          if (rMult >= 1.5 && (!p.free_roll_active || Number(p.current_stop_loss || 0) < p.avg_cost_basis)) {
+        STATE.userPortfolio.positions.forEach((p) => {
+          if (raises.some(r=>r.position_id===p.position_id)) {
             p.free_roll_active = 1;
             p.current_stop_loss = Math.max(Number(p.current_stop_loss || initS), Number((p.avg_cost_basis * 1.002).toFixed(2)));
             upgraded.push(p.ticker);
@@ -2313,10 +2349,24 @@
       }
 
       // Only copy selected long USD shares. Keep manual records and stops.
-      function addFutuPositions(rows) {
+      function addFutuPositions(rows,account=null,equity=null) {
         const pf = STATE.userPortfolio;
         let added = 0;
         for (const r of rows) {
+          if(account && r.existing) {
+            const position=pf.positions.find(p=>p.position_id===r.existing && p.is_open===1 && p.ticker===r.ticker);
+            if(!position || (position.accountRef && position.accountRef!==account))continue;
+            if(r.remove) {
+              if(position.accountRef!==account)continue;
+              position.shares_held=0;position.is_open=0;
+            } else if(r.qty>0 && r.cost>0) {
+              position.accountRef=account;
+              position.shares_held=r.qty; position.avg_cost_basis=r.cost;
+              position.free_roll_active=+(position.current_stop_loss>=r.cost);
+              if(r.price>0)position.current_price=r.price;
+            } else continue;
+            added++;continue;
+          }
           if (!/^[A-Z][A-Z0-9.-]{0,13}$/.test(r.ticker) ||
               !Number.isFinite(r.qty) || r.qty <= 0 || !Number.isFinite(r.cost) || r.cost <= 0 ||
               pf.positions.some(p => p.ticker === r.ticker && p.is_open === 1)) continue;
@@ -2328,17 +2378,19 @@
             position_id: Math.max(0, ...pf.positions.map(p => p.position_id)) + 1,
             ticker: r.ticker, company_name: info?.name || r.ticker,
             gics_sector: info?.sector || '未分類', engine_type: 'RESONANCE', strategy_tag: r.date ? 'LOCAL_IMPORT' : 'FUTU_READ',
+            ...(account?{accountRef:account}:{}),
             entry_date: date, shares_initial: r.qty, shares_held: r.qty,
-            avg_cost_basis: r.cost, current_price: info?.price || r.price || r.cost,
+            avg_cost_basis: r.cost, current_price: r.price || info?.price || r.cost,
             initial_stop_loss: stop, current_stop_loss: activeStop, free_roll_active: activeStop>=r.cost?1:0, partial_sold_2r: 0, is_open: 1,
           });
           added++;
         }
-        if (!added) return;
+        if(account && equity>0 && pf.positions.every(p=>!p.is_open || p.accountRef===account)) setCapital(equity,account);
+        else if (!added) return;
         saveUserPortfolio();
         STATE.tab = 'my';
         STATE.mySubTab = 'holdings';
-        STATE.banner = '已加入 ' + added + ' 隻美股到本機持倉。原有紀錄及本金不變。請核對入倉日及預設風控價。';
+        STATE.banner = '本機已處理 '+added+' 項。'+(equity && pf.risk_manager.capital_source===account?'已採用美元總資產。':'本金不變。')+'請核對新倉日期及風控價。';
         render();
       }
 
@@ -2378,6 +2430,7 @@
       }
 
       function renderMy() {
+        syncHeader();
         const rk = computeUserRisk();
         const pol = STATE.riskPolicy;
         const heatFill = Math.min(100, Math.round((rk.principalHeatPct / Math.max(1, pol.maxHeatPct)) * 100));
@@ -2390,7 +2443,7 @@
             <!-- Personal Portfolio KPI -->
             <section class="hud-card p-3.5 space-y-2.5">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-mono font-bold text-[#00e5ff]">💼 我的個人實盤持倉</span>
+                <span class="text-xs font-mono font-bold text-[#00e5ff]">💼 本機持倉試算</span>
                 <div class="flex items-center gap-1.5">
                   ${rk.posList.length > 0 ? `<button id="btn-clear-my-pos" type="button" class="px-2.5 py-1.5 rounded-xl text-xs font-bold btn-crimson">清空全部</button>` : ''}
                   <button id="btn-add-my-pos" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold btn-gold">+ 新增持倉</button>
@@ -2419,13 +2472,14 @@
                   <div class="text-sm font-semibold text-[#e6f4ff]">尚未輸入個人持倉</div>
                   <div class="text-xs text-[#84a9c9]">點擊「📸 富途牛牛截圖一鍵匯入」上載持倉截圖，或者用「+ 新增持倉」手動登記，系統將即時套用 5 層風控監測。</div>
                 </div>
-              ` : rk.posList.map((p) => `
+              ` : rk.posList.slice().sort((a,b)=>Number(b.verified&&b.currPx<=b.stopPx)-Number(a.verified&&a.currPx<=a.stopPx)||b.princRisk-a.princRisk).map((p) => `
                 <div class="hud-card p-3 space-y-2 text-xs">
+                  <div class="text-[#ffb020]">${!p.verified?'價格待核實 · 止蝕狀態不明':p.currPx<=p.stopPx?'已觸及止蝕價 · 請核對富途':'計劃本金風險 US$'+p.princRisk.toFixed(2)}</div>
                   <div class="flex items-start justify-between gap-2">
                     <div>
                       <div class="flex items-center gap-1.5">
                         <span class="font-mono font-bold text-sm text-[#ffb020]">${esc(p.ticker)}</span>
-                        ${p.isFree ? badge('已保本 Free-Roll', 'success') : badge(`權重 ${p.weightPct.toFixed(1)}%`, 'primary')}
+                        ${p.isFree ? badge('止蝕已移至成本或以上', 'success') : badge(`權重 ${p.weightPct.toFixed(2)}%`, 'primary')}
                       </div>
                       <div class="text-[#84a9c9] font-mono mt-0.5">${p.shares_held} 股 · 成本 $${Number(p.avg_cost_basis).toFixed(2)} → ${p.verified ? '已核實收市價' : '待核實估值'} $${p.currPx.toFixed(2)}</div>
                     </div>
@@ -2464,7 +2518,7 @@
                 </div>
               </div>
               <button id="btn-auto-derisk" type="button" class="w-full py-2 rounded-xl font-bold btn-crimson">
-                🛡️ 一鍵自動風控減倉 &amp; 贏家保本上移
+                🛡️ 預覽本機減倉及止蝕調整
               </button>
             </section>
 
@@ -2509,14 +2563,14 @@
             <!-- L5 Exit Alerts -->
             <section class="hud-card p-3 space-y-2 text-xs font-mono">
               <div class="font-bold text-[#ff6b84]">L5 // 個人持倉主動警報 (${rk.activeAlerts.length})</div>
-              ${rk.activeAlerts.length === 0 ? `<div class="p-2 rounded-lg badge-emerald">目前個人倉無高危出貨警報</div>` : rk.activeAlerts.map((a) => `
+              ${rk.activeAlerts.length === 0 ? `<div class="p-2 rounded-lg hud-sub">${rk.posList.length?'本機持倉目前未觸發收市警報':'未有本機持倉，未能評估。'}</div>` : rk.activeAlerts.map((a) => `
                 <div class="hud-sub p-2 space-y-1.5">
                   <div class="flex items-center justify-between">
                     <div class="flex items-center gap-1.5">${badge(a.severity, a.severity === 'CRITICAL' ? 'error' : 'warning')}<strong>${esc(a.ticker)}</strong></div>
                     <span class="text-[#84a9c9]">${esc(a.rule_code)}</span>
                   </div>
                   <div class="text-[#84a9c9]">${esc(a.recommended_action)}</div>
-                  <div class="flex gap-2">
+                  <div class="flex gap-2" ${a.transient?'hidden style="display:none"':''}>
                     <button type="button" data-aid="${a.alert_id}" data-akind="execute" class="alert-act-btn px-2.5 py-1 rounded-lg btn-cyan font-semibold">執行減碼</button>
                     <button type="button" data-aid="${a.alert_id}" data-akind="acknowledge" class="alert-act-btn px-2.5 py-1 rounded-lg hud-sub">忽略</button>
                   </div>
@@ -2553,7 +2607,12 @@
             <button id="my-sub-holdings" type="button" data-mysub="holdings" class="my-sub-btn py-2 rounded-lg ${STATE.mySubTab === 'holdings' ? 'seg-active' : 'text-[#84a9c9]'}">本機持倉 (${rk.posList.length})</button>
             <button id="my-sub-shield" type="button" data-mysub="shield" class="my-sub-btn py-2 rounded-lg ${STATE.mySubTab === 'shield' ? 'seg-active-gold' : 'text-[#84a9c9]'}">風控警報 (${rk.activeAlerts.length})</button>
           </div>
-          ${STATE.banner ? `<div class="p-2.5 rounded-xl text-xs badge-emerald">${esc(STATE.banner)}</div>` : ''}
+          ${STATE.unsaved ? `<div role="alert" class="p-3 text-xs badge-crimson">本機未能儲存，離開會遺失改動。<button id="retry-save" class="btn-cyan p-2">重試儲存</button> <button id="backup-now" class="btn-gold p-2">匯出持倉</button></div>` : STATE.banner ? `<div class="p-2.5 rounded-xl text-xs badge-emerald">${esc(STATE.banner)}</div>` : ''}
+          ${STATE.mySubTab!=='futu'?`<section class="hud-sub p-3 text-xs space-y-2">
+            <strong>本機試算 · 美元</strong>　${!STATE.userPortfolio.risk_manager.capital_source?'本金未核對，請先設定':STATE.userPortfolio.risk_manager.capital_source==='manual'?'自訂本金':'按已確認富途總資產試算'}
+            <form id="capital-form" class="flex items-center gap-2"><label for="local-equity">本金</label><input type="number" step="any" min="0.01" id="local-equity" required class="min-w-0 flex-1 p-2 rounded-lg" value="${rk.eq}"><button class="btn-cyan p-2 rounded-lg">更新</button></form>
+            <div class="text-[#84a9c9]">只計本機紀錄 · ${esc(META.as_of_date)} 美東收市 · 熱度按成本至止蝕差額計算。調整只改本機，富途不會落單。</div>
+          </section>`:''}
           ${bodyHtml}
         `;
 
@@ -2566,15 +2625,26 @@
         if (STATE.mySubTab === 'futu' && window.jarvisBroker) {
           window.jarvisBroker.mount(document.getElementById('broker-slot'), {
             openStock: t => openStockDossier(t, 'biz'),
-            isHeld: t => STATE.userPortfolio.positions.some(p => p.is_open === 1 && p.ticker === t),
+            holdings: () => computeUserRisk().posList,
+            mismatch: (ticker,flag) => {if(flag)mismatches.add(ticker);else mismatches.delete(ticker);syncHeader();
+              document.getElementById('my-sub-shield').textContent='風控警報 ('+computeUserRisk().activeAlerts.length+')';},
             addPositions: addFutuPositions
           });
         }
+        document.getElementById('retry-save')?.addEventListener('click',()=>{if(saveUserPortfolio())STATE.banner='本機已儲存';render();});
+        document.getElementById('backup-now')?.addEventListener('click',exportLocalPositions);
+        document.getElementById('capital-form')?.addEventListener('submit',e=>{
+          e.preventDefault();
+          const eq=Number(document.getElementById('local-equity').value);
+          if(!(Number.isFinite(eq)&&eq>0))return;
+          setCapital(eq,'manual'); saveUserPortfolio();STATE.banner='已更新本機試算本金';render();
+        });
         document.getElementById('export-local')?.addEventListener('click', exportLocalPositions);
         document.getElementById('restore-local')?.addEventListener('change', e => restoreLocalPositions(e.target.files[0]));
         document.getElementById('btn-add-my-pos')?.addEventListener('click', () => openMyPosModal(null));
         document.getElementById('btn-futu-import')?.addEventListener('click', openFutuImportModal);
         document.getElementById('btn-clear-my-pos')?.addEventListener('click', () => {
+          if(!confirm('清空全部本機持倉及警報？富途不變。')) return;
           STATE.userPortfolio.positions = [];
           STATE.userPortfolio.alerts = [];
           saveUserPortfolio();
@@ -2593,6 +2663,7 @@
           const pid = Number(b.dataset.pid);
           const pos = STATE.userPortfolio.positions.find((p) => p.position_id === pid);
           if (!pos) return;
+          if(['trim','close'].includes(act)&&!confirm('確認只修改本機 '+pos.ticker+' 持倉？富途不會落單。'))return;
           if (act === 'edit') { openMyPosModal(pos); }
           else if (act === 'trim') {
             const cut = Math.max(1, Math.floor(pos.shares_held / 2));

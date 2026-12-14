@@ -146,6 +146,10 @@ function quote(data){
    if(!same)root.append(create('p','富途未有同日收市價，略過比對。','muted warn'))
    else {
      const delta=(same.close/row.close-1)*100
+     const conflict=Math.abs(delta)>1
+     if(conflict)discrepancies.add(symbol);else discrepancies.delete(symbol)
+     actions?.mismatch(symbol.slice(3),conflict)
+     if(lastPortfolio)renderPortfolio(lastPortfolio)
      pair(root,'富途同日收市 · '+same.date,money(same.close,cur))
      pair(root,'較 Jarvis 收市價',percent(delta),Math.abs(delta)>1?'warn':'good')
      if(Math.abs(delta)>1)root.append(create('p','差距超過 1%，請核對拆股及公司行動。原有研究數據維持不變。','muted warn'))
@@ -180,7 +184,7 @@ el('search').onsubmit=async e=>{
  selected=sym;renderMarket();reference(sym)
  if(quotes)await read({action:'quote',symbol:sym},el('result'),quote)
 }
-const clearPortfolio=()=>el('portfolioData').replaceChildren()
+const clearPortfolio=()=>{lastPortfolio=null;el('portfolioData').replaceChildren()}
 el('accounts').onclick=()=>{
  clearPortfolio()
  el('portfolio').hidden=true
@@ -199,9 +203,15 @@ el('accounts').onclick=()=>{
  })
 }
 el('currency').onchange=el('account').onchange=clearPortfolio
-function renderPortfolio({funds,positions,fundsError,positionsError}){
+const discrepancies=new Set()
+let lastPortfolio=null
+function renderPortfolio(payload){
+ const {funds,positions,fundsError,positionsError,accountRef}=payload
+ el('portfolioData').replaceChildren()
+ lastPortfolio=payload
+ const stamp=payload.received||=new Date()
  const root=el('portfolioData')
- root.append(create('small','查詢完成時間（香港） '+new Date().toLocaleString('zh-HK',{timeZone:'Asia/Hong_Kong',hour12:false})))
+ root.append(create('small','查詢完成時間（香港） '+stamp.toLocaleString('zh-HK',{timeZone:'Asia/Hong_Kong',hour12:false})))
  if(funds) {
    const totals=create('div',null,'stats')
    for(const [key,label] of Object.entries({total_assets:'總資產',cash:'現金',market_val:'持倉市值',unrealized_pl:'未實現盈虧'})){
@@ -212,53 +222,107 @@ function renderPortfolio({funds,positions,fundsError,positionsError}){
    root.append(totals)
  } else root.append(create('p','資產 · '+reason(fundsError),'warn'))
  if(!positions){root.append(create('p','持倉 · '+reason(positionsError),'warn'));return}
- if(!positions.length){root.append(create('p','呢個賬戶暫時冇持倉。'));return}
- const scroll=create('div',null,'scroll'),table=create('table'),head=create('tr')
- for(const h of ['股票','方向','原幣','數量','成本價','賬戶報價','市值','未實現盈虧','Jarvis 基準估值'])head.append(create('th',h))
- table.append(head)
- for(const p of positions){
-   const r=create('tr'),name=create('td')
-   if(/^(US\.[A-Z][A-Z0-9.-]{0,13}|HK\.\d{5})$/.test(p.code)){
-     const btn=create('button',p.code);btn.onclick=()=>choose(p.code);name.append(btn)
-   }else name.textContent=p.code||p.name||'—'
-   r.append(name)
-   const row=p.currency==='USD'?stock(p.code):null
-   for(const v of [p.side==='LONG'?'長倉':p.side==='SHORT'?'短倉':p.side||'—',p.currency||'—',p.qty??'—',amount(p.cost_price),amount(p.nominal_price),amount(p.market_val),amount(p.unrealized_pl),money(row?.iv)])r.append(create('td',v))
-   table.append(r)
- }
- scroll.append(table);root.append(scroll)
- if(actions) {
-   const details=create('details',null,'add')
-   const candidates=new Map()
-   for(const p of positions) {
-     if(p.side!=='LONG'||p.currency!=='USD'||!/^US\.[A-Z][A-Z0-9.-]{0,13}$/.test(p.code)||!(p.qty>0)||!(p.cost_price>0))continue
-     const ticker=p.code.slice(3)
-     if(actions.isHeld(ticker))continue
-     candidates.set(ticker,candidates.has(ticker)?null:{ticker,qty:p.qty,cost:p.cost_price,price:p.nominal_price})
-   }
-   const picks=[]
-   details.append(create('summary','揀選美股加入本機風控'))
-   details.append(create('p','只加入新嘅美元美股長倉，股數同成本會儲存喺呢部裝置。入倉日預設今日，風控價預設成本低 8%。請按實際情況調整。'))
-   for(const entry of candidates.values()) {
-     if(!entry)continue
-     const label=create('label',null,'pick'),cb=create('input')
-     cb.type='checkbox'
-     label.append(cb,create('span',entry.ticker+' · '+entry.qty+' 股 · 成本 '+money(entry.cost)))
-     details.append(label);picks.push({cb,entry})
-   }
-   if(picks.length){
-     const add=create('button','加入已選持倉','primary')
-     add.disabled=true
-     details.onchange=()=>{add.disabled=!picks.some(x=>x.cb.checked)}
-     add.onclick=()=>{
-       const chosen=picks.filter(x=>x.cb.checked&&!actions.isHeld(x.entry.ticker)).map(x=>x.entry)
-       if(!chosen.length)return
-       actions.addPositions(chosen)
-       details.remove()
+ if(!positions.length)root.append(create('p','呢個賬戶暫時冇持倉。'))
+ const local=actions?.holdings()||[]
+ const same=p=>accountRef && p?.accountRef===accountRef
+ const seen=new Map(), changes=[]
+ for(const p of positions)seen.set(p.code,(seen.get(p.code)||0)+1)
+ const equity=funds?.currency==='USD'&&funds.total_assets>0?funds.total_assets:null
+ let risk=0,included=0
+ const cards=positions.map(p=>{
+   const valid=/^US\.[A-Z][A-Z0-9.-]{0,13}$/.test(p.code)
+   const ticker=valid?p.code.slice(3):''
+   const prior=local.find(x=>x.ticker===ticker)
+   const matched=same(prior)
+   const conflict=prior?.accountRef&&!matched
+   const eligible=valid&&p.side==='LONG'&&p.currency==='USD'&&p.qty>0&&p.cost_price>0&&seen.get(p.code)===1
+   const stop=eligible?(matched?prior.stopPx:Number((p.cost_price*.92).toFixed(2))):null
+   const basis=eligible?Math.max(0,p.cost_price-stop)*p.qty:null
+   const rec=eligible?stock(p.code):null
+   const suspect=discrepancies.has(p.code)
+   const triggered=rec?.close>0&&!suspect&&rec.close<=stop
+   const current=eligible&&p.nominal_price>0&&p.nominal_price<=stop
+   if(eligible){
+     included++;risk+=basis
+     if(!conflict&&(!matched||prior.shares_held!==p.qty||prior.avg_cost_basis!==p.cost_price)){
+       changes.push({ticker,qty:p.qty,cost:p.cost_price,price:p.nominal_price,existing:prior?.position_id,
+         text:(prior?(matched?'更新 ':'連結本機 '):'新增 ')+ticker+' · '+(prior?prior.shares_held+' → ':'')+p.qty+' 股 · 成本 '+(prior?amount(prior.avg_cost_basis)+' → ':'')+money(p.cost_price)})
      }
-     details.append(add)
-     root.append(details)
-   } else root.append(create('p','未有可新增嘅美元美股長倉，已持有、重複或資料不全嘅股票會略過。','muted'))
+   }
+   const card=create('article',null,'holding')
+   const head=create('div',null,'line')
+   const btn=create('button',p.code||p.name||'—')
+   btn.disabled=!valid&&!/^HK\.\d{5}$/.test(p.code)
+   btn.onclick=()=>choose(p.code)
+   head.append(btn,create('small',(p.side==='LONG'?'長倉':p.side==='SHORT'?'短倉':'方向待核對')+' · '+(p.qty??'—')+' 股 · '+(p.currency||'—')))
+   card.append(head)
+   const cash=n=>money(n,p.currency||'?')
+   pair(card,'賬戶報價 · 時效按權限',cash(p.nominal_price))
+   pair(card,'未實現盈虧',cash(p.unrealized_pl),p.unrealized_pl<0?'warn':'')
+   if(eligible){
+     pair(card,(matched?'自訂或已確認':'預設 −8%')+' 風控價',money(stop))
+     if(suspect)card.append(create('p','同日收市偏差逾 1% · 請核對拆股，暫停收市判斷。','warn'))
+     else if(!rec)card.append(create('p','收市資料待核實，未能判斷收市止蝕。','warn'))
+     if(triggered||current)card.append(create('p',(triggered?market.session+' 收市 '+money(rec.close)+' ':'')+(current?'賬戶報價 ':'')+'觸及風控價 · 請核對，未有落單。','warn'))
+     if(conflict)card.append(create('p','本機同名持倉屬另一賬戶，已分開計算，禁止覆蓋。','warn'))
+   }else card.append(create('p','未計入美元熱度 · 限獨立代號、正成本及正股數的美元美股長倉。','warn'))
+   const more=create('details')
+   more.append(create('summary','成本、市值及研究'))
+   pair(more,'每股成本',cash(p.cost_price));pair(more,'市值',cash(p.market_val))
+   if(rec){
+     pair(more,market.session+' 美東收市',money(rec.close))
+     pair(more,'研究基準估值',money(rec.iv))
+     more.append(create('small',rec.note||'估值只供研究','warn'))
+   }
+   card.append(more)
+   return {card,priority:triggered||current?2:suspect?1:0,basis:basis||0}
+ })
+ const scope='美元長倉 '+included+' / '+positions.length
+ const heat=equity&&included?amount(100*risk/equity)+'%':'未能計算'
+ pair(root,'富途試算 · '+scope,heat,included<positions.length||!equity?'warn':'good')
+ root.append(create('small',!equity?'請以美元查詢並核對正數總資產。':'計劃風險 '+money(risk)+' ÷ 總資產 '+money(equity)+'。未涵蓋倉位不計入，並非最大損失。'))
+ if(!actions)root.append(create('p','研究載入前僅按預設風控價試算。','warn'))
+ for(const {card} of cards.sort((a,b)=>b.priority-a.priority||b.basis-a.basis))root.append(card)
+ if(actions && accountRef){
+   for(const prior of local.filter(same)){
+     if(!seen.has('US.'+prior.ticker)&&positions.every(p=>p.code)){
+       changes.push({ticker:prior.ticker,existing:prior.position_id,remove:true,
+         text:'本次未見 '+prior.ticker+' · 核實已售出後才移除本機 '+prior.shares_held+' 股'})
+     }
+   }
+   const details=create('details',null,'add')
+   details.open=true
+   details.append(create('summary','核對本機差異 · '+changes.length+' 項'))
+   details.append(create('p','勾選才更新本機。只在本機保存匿名賬戶標記、股數及成本。新倉日期預設今日，風控價為成本低 8%，舊倉保留自訂止蝕。','muted'))
+   const picks=changes.map(entry=>{
+     const label=create('label',null,'pick'),cb=create('input')
+     cb.type='checkbox';label.append(cb,create('span',entry.text));details.append(label)
+     return {cb,entry}
+   })
+   const capital=create('input');capital.type='checkbox';capital.id='use-equity'
+   const cap=create('label',null,'equityChoice')
+   cap.append(capital,create('span','本機本金採用今次美元總資產 '+money(equity)))
+   if(equity)details.append(cap)
+   const add=create('button','確認更新本機試算','primary')
+   add.disabled=true
+   const refresh=()=>{
+     const links=new Set(picks.filter(x=>x.cb.checked).map(x=>x.entry.existing))
+     capital.disabled=!equity||local.some(x=>!same(x)&&!links.has(x.position_id))
+     if(capital.disabled)capital.checked=false
+     add.disabled=!capital.checked&&!picks.some(x=>x.cb.checked)
+   }
+   details.onchange=refresh;refresh()
+   if(local.some(x=>!same(x)))details.append(create('small','本機包含未連結或其他賬戶持倉，須先核對才可採用此本金。','warn'))
+   add.onclick=()=>{
+     refresh()
+     if(add.disabled)return
+     const selected=picks.filter(x=>x.cb.checked).map(x=>x.entry)
+     if(selected.some(x=>x.existing)&&!confirm('只會改動已勾選的本機紀錄，富途維持唯讀。確認更新？'))return
+     actions.addPositions(selected,accountRef,capital.checked?equity:null)
+     details.remove()
+   }
+   details.append(add)
+   root.append(details)
  }
  if(market?.confirmed)root.append(create('p','估值基於 '+market.session+' 研究。只匹配有可核實數據嘅美元美股。','muted'))
 }
@@ -305,6 +369,7 @@ window.jarvisBroker={
      })
      if(start)history.replaceState(null,'','/')
    }
+   if(lastPortfolio)renderPortfolio(lastPortfolio)
    dossier(selected)
  },
  selectSymbol(ticker){

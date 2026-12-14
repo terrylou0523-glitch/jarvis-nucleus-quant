@@ -44,3 +44,10 @@
 #broker-panel .pick{display:flex;align-items:center;gap:8px;min-height:43px}
 #broker-panel .pick input{width:18px;height:18px;accent-color:var(--cyan)}
 #broker-panel .add{margin-top:16px}
+#broker-panel .holding{padding:14px 0;border-top:1px solid var(--line);margin-top:10px}
+#broker-panel .holding button{color:var(--cyan)}
+#broker-panel .holding summary{color:var(--sub);padding:9px 0;cursor:pointer}
+#broker-panel .holding .pair{font-size:.88rem;gap:4px}
+#broker-panel .equityChoice{display:flex;align-items:center;gap:9px;padding:12px 0}
+#broker-panel .equityChoice input,#broker-panel .pick input{flex:0 0 19px;min-height:19px;accent-color:var(--cyan)}
+#broker-panel .equityChoice:has(input:disabled){opacity:.55}

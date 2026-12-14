@@ -47,7 +47,7 @@ async function simulate(route='',scope='quote:read trade:read',offline=false,mul
    if(body.action==='quote')return Response.json({symbol:body.symbol,snapshot:{name:'Stock',last_price:181.11},bars:[{date:'2026-12-10',close:168.22},{date:initial.meta.as_of_date,close:initial.stocks.KLAC.row.price*2}]})
    if(body.action==='accounts'&&multiple)return Response.json({accounts:[{label:'•••• 1234',key:'first'},{label:'•••• 9876',key:'second'}]})
    if(body.action==='accounts')return Response.json({accounts:[{label:'•••• 1234',key:'mock-handle'}]})
-   if(body.action==='portfolio')return Response.json({funds:{total_assets:10000,currency:'USD'},positions:[
+   if(body.action==='portfolio')return Response.json({accountRef:'opaque',funds:{total_assets:10000,currency:'USD'},positions:[
     {code:'US.AAPL',currency:'USD',qty:2,side:'LONG',nominal_price:321,cost_price:200,market_val:642},
     {code:'US.KLAC',currency:'USD',qty:1,side:'SHORT',cost_price:145},
     {code:'HK.00700',currency:'HKD',qty:100,side:'LONG',cost_price:611}
@@ -194,4 +194,52 @@ test('multiple accounts require a choice before any balance or position lookup',
   assert.deepEqual(calls.filter(x=>x.body?.action==='portfolio').map(x=>x.body.key),['second'])
   assert.deepEqual(errors,[])
  } finally {w.close()}
+})
+test('read-only live risk, USD capital opt-in, stop alert and confirmed reconciliation',async()=>{
+ const {el,w,d,errors}=await simulate('#futu')
+ try{
+   const orig=w.fetch;w.confirm=()=>true
+   const stock=initial.stocks.AAPL.row
+   const pos={code:'US.AAPL',qty:10,side:'LONG',currency:'USD',cost_price:400,nominal_price:338.45}
+   let positions=[pos],accountRef='opaque-one'
+   const funds={currency:'USD',total_assets:10000}
+   w.fetch=(path,opt)=>path==='/read'&&JSON.parse(opt.body).action==='portfolio'?Response.json({funds,positions,accountRef}):orig(path,opt)
+   el('accounts').click();await wait()
+   const check=async()=>{el('my-sub-futu').click();el('portfolio').requestSubmit();await wait()}
+   const pf=()=>JSON.parse(w.localStorage.getItem('jarvis_user_portfolio_v3'))
+   const apply=()=>{d.querySelector('.pick input').click();d.querySelector('.add button').click()}
+   await check()
+   assert.match(el('portfolioData').textContent,/3.20%/)
+   assert.equal(pf(),null)
+   el('use-equity').click();apply()
+   assert.equal(pf().risk_manager.account_equity,10000)
+   assert.match(el('hdr-heat-pill').textContent,/3.2%/)
+   el('my-sub-shield').click()
+   if(stock.price<=368)assert.match(el('jarvis-scroll').textContent,/已觸及止蝕價/)
+   accountRef='another';await check()
+   assert.equal(d.querySelectorAll('.pick').length,0)
+   assert.equal(el('use-equity').disabled,true)
+   accountRef='opaque-one';pos.cost_price=310;pos.qty=6
+   await check();apply()
+   assert.equal(pf().positions[0].shares_held,6)
+   assert.equal(pf().positions[0].current_stop_loss,368)
+   positions=[];await check()
+   assert.equal(pf().positions[0].is_open,1)
+   apply();assert.equal(pf().positions[0].is_open,0)
+   assert.deepEqual(errors,[])
+ }finally{w.close()}
+})
+test('storage denial is explicit and retryable',async()=>{
+ const {el,w,d}=await simulate('#futu')
+ try{
+   const orig=w.Storage.prototype.setItem
+   w.Storage.prototype.setItem=()=>{throw Error('quota')}
+   el('accounts').click();await wait();el('portfolio').requestSubmit();await wait()
+   d.querySelector('.pick input').click();d.querySelector('.add button').click()
+   assert.match(el('jarvis-scroll').textContent,/未能儲存/)
+   assert.doesNotMatch(el('jarvis-scroll').textContent,/本機已處理/)
+   w.Storage.prototype.setItem=orig
+   el('retry-save').click()
+   assert.ok(w.localStorage.getItem('jarvis_user_portfolio_v3'))
+ } finally { w.close() }
 })

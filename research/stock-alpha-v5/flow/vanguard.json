@@ -1,0 +1,394 @@
+[
+  {
+    "acc": "000095012314001756",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2013",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000095012314001756",
+    "sha256": "8e29dd0c779cfa40426a3d90e0ed125f09b7e58abfde5ee82aaa52776a954a53"
+  },
+  {
+    "acc": "000095012314005578",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2014",
+    "quarter": "1",
+    "url": "https://13f.info/data/13f/000095012314005578",
+    "sha256": "71bc6718de59262975e8f4d44aaaddfa8cdcd6f1dc03789f3e986cdf4109d9b3"
+  },
+  {
+    "acc": "000095012314008218",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2014",
+    "quarter": "2",
+    "url": "https://13f.info/data/13f/000095012314008218",
+    "sha256": "42b3aa1c5ee2d00285ff90798ca2ac05f9da1297db9fe4fe81233e341a232161"
+  },
+  {
+    "acc": "000095012314011471",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2014",
+    "quarter": "3",
+    "url": "https://13f.info/data/13f/000095012314011471",
+    "sha256": "f3c55ea57a6c5af97b3222cc7f0c1aa05b818aab79f47a4adaaf0b4b3c59c8f8"
+  },
+  {
+    "acc": "000095012315001662",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2014",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000095012315001662",
+    "sha256": "3317a975b58e91dfbac20b8d5e0c319a910c9b978fdc3c4bed5b9208fd2a7575"
+  },
+  {
+    "acc": "000095012315005854",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2015",
+    "quarter": "1",
+    "url": "https://13f.info/data/13f/000095012315005854",
+    "sha256": "fc98a4a792450969d473b6cba60cea854ffcc90ba28e0d2707f428146a352ad6"
+  },
+  {
+    "acc": "000095012315008811",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2015",
+    "quarter": "2",
+    "url": "https://13f.info/data/13f/000095012315008811",
+    "sha256": "373e751e99db0d2ac94d61e9ddc1d0ee81b313d7db811f747eefc2025316240e"
+  },
+  {
+    "acc": "000095012315011224",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2015",
+    "quarter": "3",
+    "url": "https://13f.info/data/13f/000095012315011224",
+    "sha256": "21e280b0f2be6d02f934bf9c096e573d1a8e77f0678a417d5cbb72aad3d8ec56"
+  },
+  {
+    "acc": "000095012316013563",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2015",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000095012316013563",
+    "sha256": "2552332a4978d63377e98e1cdeef309fa47ed089da71d47d113dc4769e3a53e2"
+  },
+  {
+    "acc": "000095012316016978",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2016",
+    "quarter": "1",
+    "url": "https://13f.info/data/13f/000095012316016978",
+    "sha256": "6e5e829d83aa513c6b80acf9acafde47620d1b8bb3d0a2f5f9a483711b506d5f"
+  },
+  {
+    "acc": "000095012316019102",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2016",
+    "quarter": "2",
+    "url": "https://13f.info/data/13f/000095012316019102",
+    "sha256": "ba63070958d2c62d59bf0ca8dd2692e4df74fbdb5018ff25867dbc4e47add0f9"
+  },
+  {
+    "acc": "000095012316022127",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2016",
+    "quarter": "3",
+    "url": "https://13f.info/data/13f/000095012316022127",
+    "sha256": "7557a19301bf99917cf10da6cb667dc79d6c0a5443961e4f73413486178b9be0"
+  },
+  {
+    "acc": "000095012317002379",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2016",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000095012317002379",
+    "sha256": "b3a6bbe48af9afd73598fe09654324fda70f6a55c920e7f15ba4c23e4bb19021"
+  },
+  {
+    "acc": "000095012317004736",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2017",
+    "quarter": "1",
+    "url": "https://13f.info/data/13f/000095012317004736",
+    "sha256": "389a39dd2f39ef8daf861bb843aaf44999484d4bb783a5eb118c1a8bdfa40b83"
+  },
+  {
+    "acc": "000095012317007433",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2017",
+    "quarter": "2",
+    "url": "https://13f.info/data/13f/000095012317007433",
+    "sha256": "fb6bbd2c56efa5cb75e072f031307cb1c717859e515efadb805e8590adc10339"
+  },
+  {
+    "acc": "000095012317010861",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2017",
+    "quarter": "3",
+    "url": "https://13f.info/data/13f/000095012317010861",
+    "sha256": "00012f2af6de8a9ff412220d9402bfff646c298b8fd902fadb0ad31d7483c8d9"
+  },
+  {
+    "acc": "000095012318002112",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2017",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000095012318002112",
+    "sha256": "bbd9ac3f1c1c3635effb69f270032f3f88301258eb25fcfde18deb04957d1392"
+  },
+  {
+    "acc": "000095012318005610",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2018",
+    "quarter": "1",
+    "url": "https://13f.info/data/13f/000095012318005610",
+    "sha256": "3667c062f5949943180f59ef5e3b931997ec6df5bb04bd4f80c7c93651256801"
+  },
+  {
+    "acc": "000095012318008557",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2018",
+    "quarter": "2",
+    "url": "https://13f.info/data/13f/000095012318008557",
+    "sha256": "0eef001b40be28003ed31e0946645bdd03c5fb233a58b5a6c3758e248b2958cb"
+  },
+  {
+    "acc": "000095012318011769",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2018",
+    "quarter": "3",
+    "url": "https://13f.info/data/13f/000095012318011769",
+    "sha256": "0d365dc64dabbf2c28b5fc60a16c0323b6e464a1e8eb0707d2382e8488f69268"
+  },
+  {
+    "acc": "000095012319001986",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2018",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000095012319001986",
+    "sha256": "f3d79219fa1bc317e887a96edebdae4289df02bfe3fbdae4e581ab9590288c85"
+  },
+  {
+    "acc": "000114420419026247",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2019",
+    "quarter": "1",
+    "url": "https://13f.info/data/13f/000114420419026247",
+    "sha256": "8b2df971af03fb32c4c748fba4fff6bdbfc5dacdca3d702219506c41bee4a393"
+  },
+  {
+    "acc": "000114420419039761",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2019",
+    "quarter": "2",
+    "url": "https://13f.info/data/13f/000114420419039761",
+    "sha256": "d7f60aabcca42dfd684fba9a51cfac66664d4e681e22657e8c15a1ee2838135d"
+  },
+  {
+    "acc": "000110465919063765",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2019",
+    "quarter": "3",
+    "url": "https://13f.info/data/13f/000110465919063765",
+    "sha256": "995553d04c56badbc65021deeb2674cd5b20ca29e5c6f45ad9bb6c6948b735d7"
+  },
+  {
+    "acc": "000110465920020869",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2019",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000110465920020869",
+    "sha256": "b24117f2a57c4a296cf95817edff24e83564d804df8b0543a28f7b23806571bc"
+  },
+  {
+    "acc": "000110465920062244",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2020",
+    "quarter": "1",
+    "url": "https://13f.info/data/13f/000110465920062244",
+    "sha256": "58506deed5c43483c59df8ef77ab0ba5ff5a2bc2622783ffadedcf0aaeb1fad3"
+  },
+  {
+    "acc": "000110465920095098",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2020",
+    "quarter": "2",
+    "url": "https://13f.info/data/13f/000110465920095098",
+    "sha256": "200c6e5afed5e55e623cc544b702fee50cf07a3d87589ce237ff1c377642028b"
+  },
+  {
+    "acc": "000110465920125446",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2020",
+    "quarter": "3",
+    "url": "https://13f.info/data/13f/000110465920125446",
+    "sha256": "fc8c8aabd9a8ad93bc28b390406b5624bf0e3b1563e97b849d12da2804fb9026"
+  },
+  {
+    "acc": "000110465921021334",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2020",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000110465921021334",
+    "sha256": "9e3a23a5b7d19366143b1555e7403a924fbd7848659e298ac9755a04cd2ef8b3"
+  },
+  {
+    "acc": "000110465921066511",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2021",
+    "quarter": "1",
+    "url": "https://13f.info/data/13f/000110465921066511",
+    "sha256": "04af11e9dd0293a9b47fbc9fb1c72716a717114bed5dd05680bc61a370fa684f"
+  },
+  {
+    "acc": "000110465921104704",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2021",
+    "quarter": "2",
+    "url": "https://13f.info/data/13f/000110465921104704",
+    "sha256": "e4ac1af70c4468c82257a8e757ccb2b22b6678794409e1569cf3d19bdde66ae1"
+  },
+  {
+    "acc": "000110465921137530",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2021",
+    "quarter": "3",
+    "url": "https://13f.info/data/13f/000110465921137530",
+    "sha256": "9ef5a55f5e9b3cdc071b5b6352b2f1c8858dcf286489ceadc36a491fb56577d9"
+  },
+  {
+    "acc": "000110465922021622",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2021",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000110465922021622",
+    "sha256": "9c2e0ee33622b561ba43abbce9f33456da530abf5f8ad439c3fa782ff317e8cb"
+  },
+  {
+    "acc": "000110465922059997",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2022",
+    "quarter": "1",
+    "url": "https://13f.info/data/13f/000110465922059997",
+    "sha256": "eae6f5c999333450cfc95ef96e19b6243ae5d65617b4f7ef219d096cce6a8611"
+  },
+  {
+    "acc": "000110465922089759",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2022",
+    "quarter": "2",
+    "url": "https://13f.info/data/13f/000110465922089759",
+    "sha256": "44d1027c70b7ac9a8fd18a50544758ef039187179bea79dcef4fada44f00f34b"
+  },
+  {
+    "acc": "000110465922117903",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2022",
+    "quarter": "3",
+    "url": "https://13f.info/data/13f/000110465922117903",
+    "sha256": "5aac25cd28074592a116561f40d93f3d74957b1be4e0597d8aa5f36bee0e9f1a"
+  },
+  {
+    "acc": "000110465923018441",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2022",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000110465923018441",
+    "sha256": "72e519326c82b31f17c9ade48804b9b8cf4d78e4e187ec2d25eecf47d0305d18"
+  },
+  {
+    "acc": "000110465923060680",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2023",
+    "quarter": "1",
+    "url": "https://13f.info/data/13f/000110465923060680",
+    "sha256": "a52fa0a6c80a414eb88b67b02251759e0788f65ab52910cd521cf161c4c7427b"
+  },
+  {
+    "acc": "000110465923090886",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2023",
+    "quarter": "2",
+    "url": "https://13f.info/data/13f/000110465923090886",
+    "sha256": "7d9d72a276b28043bced568c321286bee4c5220126677880a11f58d2cc9d8010"
+  },
+  {
+    "acc": "000110465923117765",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2023",
+    "quarter": "3",
+    "url": "https://13f.info/data/13f/000110465923117765",
+    "sha256": "3a2e06a4127e223836071bd67ab26b73c715542b64e4c1b425d40e86d9da976d"
+  },
+  {
+    "acc": "000110465924023150",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2023",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000110465924023150",
+    "sha256": "08446c9eca893e2eea1197cc50c5e37cc66c94873c075c915fa9a0307259b977"
+  },
+  {
+    "acc": "000110465924059892",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2024",
+    "quarter": "1",
+    "url": "https://13f.info/data/13f/000110465924059892",
+    "sha256": "ccd37d1e56ccbbaf21e555b991c9eae33895bb543f0a77536e30b0188cc54780"
+  },
+  {
+    "acc": "000110465924088892",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2024",
+    "quarter": "2",
+    "url": "https://13f.info/data/13f/000110465924088892",
+    "sha256": "41926365529ae2dff960760f761c63377953746c16495f210485ffd1cdfc91ad"
+  },
+  {
+    "acc": "000175272424248565",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2024",
+    "quarter": "3",
+    "url": "https://13f.info/data/13f/000175272424248565",
+    "sha256": "4f1056902d5d1f84e476397286cf32201dcb1133e96350e7ab5ce7afed3af961"
+  },
+  {
+    "acc": "000175272425022205",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2024",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000175272425022205",
+    "sha256": "161839b142bf42b0db7c9213fa4560403e4b0bf6421263fb00c35118f2e9a8e6"
+  },
+  {
+    "acc": "000175272425099331",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2025",
+    "quarter": "1",
+    "url": "https://13f.info/data/13f/000175272425099331",
+    "sha256": "6e88d26a6d1a575a6bf75f69f8ecc5719788d59b4cc4fbaea8df74cad21bf463"
+  },
+  {
+    "acc": "000175272425185843",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2025",
+    "quarter": "2",
+    "url": "https://13f.info/data/13f/000175272425185843",
+    "sha256": "fee14719a00ee6e0dbc884f34134b7e75731c369c3ac15824aee6b65d0492aab"
+  },
+  {
+    "acc": "000010290925000353",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2025",
+    "quarter": "3",
+    "url": "https://13f.info/data/13f/000010290925000353",
+    "sha256": "880e700ecf33efe351a7043cbe2bed6bf33af810aabeb6e8f1499c7c73b77916"
+  },
+  {
+    "acc": "000010290926000031",
+    "manager": "0000102909-vanguard-group-inc",
+    "year": "2025",
+    "quarter": "4",
+    "url": "https://13f.info/data/13f/000010290926000031",
+    "sha256": "1498760f4dee52bde59cd606db15852826072d27118bd3708eaa1572c8626e28"
+  }
+]

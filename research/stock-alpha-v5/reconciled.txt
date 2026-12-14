@@ -1,0 +1,8 @@
+panel rows 60139 monthly records 466
+revision holdout 33 38 top_net 0.15901744719990984 stress 0.12334333409394257 spread 3.732848139380759e-05 adjusted 0.0006783417917072363
+flow holdout 43 43 top_net 0.19347256708446448 stress 0.15127159267709575 spread 0.006684426115409028 adjusted -0.0008249004446199284
+sector holdout 43 43 top_net -0.05018502185816316 stress -0.08377030792989779 spread -0.024341453432841127 adjusted -0.023027670747816288
+accel holdout 43 43 top_net 0.16134558683681552 stress 0.12028061664823587 spread 0.0006700570785294256 adjusted -0.0011885944458652185
+confirmed all four bootstrap, Holm and target decisions
+unchanged pre-holdout monthly records 304
+validated 42 annual 15 segments 45 event records

@@ -1,0 +1,686 @@
+{
+  "source": "https://www.sec.gov/data-research/sec-markets-data/form-13f-data-sets",
+  "files": [
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/01dec2024-28feb2025_form13f.zip",
+      "bytes": 86543810,
+      "sha256": "11c6a1461051983f63839a655d4c9e4473a2ce963783f9d482af36e9b85551ea"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/01dec2025-28feb2026_form13f.zip",
+      "bytes": 90264650,
+      "sha256": "ff340fc5dc0bc60539b03c3a97fffa3fe4ab0d728d6507a4aadabb4a888fbe01"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/01jan2024-29feb2024_form13f.zip",
+      "bytes": 73048066,
+      "sha256": "ea5e5a9a0124a3d068d723cff502dc33b4ecbf7d0bf1b1ddad9e216a815ed6d9"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/01jun2024-31aug2024_form13f.zip",
+      "bytes": 83912121,
+      "sha256": "b4f31fb944016f6317fcc20d42227c9bd27c16ae94b73cc489dccd24849c3597"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/01jun2025-31aug2025_form13f.zip",
+      "bytes": 86295095,
+      "sha256": "9468ae5e90278e847d5035f5efe4294b104a2a25f35169f532b83cea6de19365"
+    },
+    {
+      "url": "https://www.sec.gov/files/datastandardsinnovation/data/form-13f-data-sets/01jun2026-31aug2026_form13f.zip",
+      "bytes": 100719015,
+      "sha256": "4db97d5652e262de51617971104e06313211de4d092e6bcb5d7bf34ee7efe054"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/01mar2024-31may2024_form13f.zip",
+      "bytes": 78174865,
+      "sha256": "fe723ad7d3e58f7e5f0bb3d5e46158c4c3bacc8a23a69b2d6eef3c97782d5cf8"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/01mar2025-31may2025_form13f.zip",
+      "bytes": 88273029,
+      "sha256": "9dc2a285fb489b4d815be009f8cb94e0ff5fd12323bf976712a7e76c89e82e1d"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/01mar2026-31may2026_form13f.zip",
+      "bytes": 99411274,
+      "sha256": "05f4da8f526cd471a387af45661a8cb3bbfaf345d3ec9c2cefd31349aa257e63"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/01sep2024-30nov2024_form13f.zip",
+      "bytes": 81665193,
+      "sha256": "1a34fe4db7865656e2fe5ac2f27fca30e8712e2fd3ceeba4a5fa867fdd9345c1"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/01sep2025-30nov2025_form13f.zip",
+      "bytes": 85618099,
+      "sha256": "7753ae28988c076baeb30a94656622ff0b3c5f55c90078d9d69fc14ba3d3b682"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2013q2_form13f.zip",
+      "bytes": 1957345,
+      "sha256": "569d56e978f7dee3775e544a1e46019389e22adcf482386fcfaba51ceb6c7e84"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2013q3_form13f.zip",
+      "bytes": 36457022,
+      "sha256": "aa20c79d552722cb7bae8cefe3e63cd61a0929a4d5234c0b5d9ce1c75309a616"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2013q4_form13f.zip",
+      "bytes": 36180145,
+      "sha256": "9186266a699c04b06918697e73251c027df10ab5e674abf9ff64a5a291306f14"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2014q1_form13f.zip",
+      "bytes": 38064793,
+      "sha256": "1eed2271b257a12de95d5cdf3d74d87c7752c044070f9556c67a1c1d0d56fe47"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2014q2_form13f.zip",
+      "bytes": 38394622,
+      "sha256": "68d1d5056f34f8466b3061d685849f9b632e883bbd8735aba8641196db6cda58"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2014q3_form13f.zip",
+      "bytes": 39558922,
+      "sha256": "32959be32cc31c2aba9a7420976463efa6d620fef0369335d29a4635c5c0d417"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2014q4_form13f.zip",
+      "bytes": 39130598,
+      "sha256": "2e51b1f7e9b7d3678524faa3e4e10c2645468712e5bb5808b124951781027c13"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2015q1_form13f.zip",
+      "bytes": 42434965,
+      "sha256": "96ab4cb60063beb98317ce3e2558b3539546e54485fdb1c68adcd33b5634a6ee"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2015q2_form13f.zip",
+      "bytes": 41338202,
+      "sha256": "6a92f5971dd489d5c48abb7d54a3a050ebed658a3138e670b7b798edd80d26d8"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2015q3_form13f.zip",
+      "bytes": 42561924,
+      "sha256": "803906334ee70310962eb8a119f7fd30eb53606dfd57e5a09f1df54a6a21d09f"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2015q4_form13f.zip",
+      "bytes": 41233326,
+      "sha256": "6594076b6d8b02bbb0d71e4ef9a8d843bca9d4397b3b57a7f7c52e9e555619f7"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2016q1_form13f.zip",
+      "bytes": 41729498,
+      "sha256": "c9be070b3dd907eed28ac5bcc419bbc61d2aae44d276d69880febb57ae3271b1"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2016q2_form13f.zip",
+      "bytes": 42055671,
+      "sha256": "bf17a0f9fa963e8393fcf52666dd6ffe4b3bb5c0e01ed5d7641c0791c8b2e9a4"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2016q3_form13f.zip",
+      "bytes": 42085649,
+      "sha256": "6fcce363037d2ffc15cde5b7c1a23c1d5117b9f0f2624002c43ce8424ab3f491"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2016q4_form13f.zip",
+      "bytes": 41801560,
+      "sha256": "40dea4a7e1e7d7ba118ffed32ab1941e365a2835d748e7ae682af8b1dc8f1be4"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2017q1_form13f.zip",
+      "bytes": 43724820,
+      "sha256": "edeb7e682ca82cf49a1cded13ae82177126f3284a0464d46d7b58849e652c587"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2017q2_form13f.zip",
+      "bytes": 43293228,
+      "sha256": "39298fa803677758b6d1854af89be0825c7a82baf596b872505066a267e60c5b"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2017q3_form13f.zip",
+      "bytes": 42564220,
+      "sha256": "1de344c8412737f99a9f5cc413d1c821afca32fde6c342d00937f212362452f9"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2017q4_form13f.zip",
+      "bytes": 43456280,
+      "sha256": "c036cda331f08bad711bc7ba2046fa7a4ede6efc261d9c13b5dc9c6c68a23d7b"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2018q1_form13f.zip",
+      "bytes": 45338425,
+      "sha256": "a233fd802ed028f47743af5a82974adea2e44223ac02978bb6db4ef6e2af6cff"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2018q2_form13f.zip",
+      "bytes": 46487556,
+      "sha256": "050fa0c1c7737fe00827bfda83ae14f54f6a840a2c29642f450935d3b64662ce"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2018q3_form13f.zip",
+      "bytes": 46594809,
+      "sha256": "9c957e53225dfb3a496c50c7016580567e037ae7a5d3c14a3ac7a97a7916f6d0"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2018q4_form13f.zip",
+      "bytes": 48470720,
+      "sha256": "6d8609212b0171ea18e4bcfebf320de308d60c44988c1ac48e7c321015d97991"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2019q1_form13f.zip",
+      "bytes": 46510727,
+      "sha256": "ddc49b87210a9f12efac87468c293809b49f4ccd8d7c022cdfff5321e423f5c8"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2019q2_form13f.zip",
+      "bytes": 54098902,
+      "sha256": "4d45846cdec0fe86e2c2db2347fd6028beb110f26c4022b96f0a393175773e02"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2019q3_form13f.zip",
+      "bytes": 49891647,
+      "sha256": "4a5934848f8015baf94da053c48de4d7b498cb1730224e8ed31d6677bdb528cb"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2019q4_form13f.zip",
+      "bytes": 49522599,
+      "sha256": "385b4cff8585524fc596da42e7460543697d7b26eea158fae767656ca40e57bd"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2020q1_form13f.zip",
+      "bytes": 50411043,
+      "sha256": "126e228c522a385eaa8f3daa2af732992d727844d545ceb791ee5bb97fa5a8dd"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2020q2_form13f.zip",
+      "bytes": 49653613,
+      "sha256": "6aa1320d7acc38920a4245dd5167c20eeea3138792deb53bceb90241ed8c9382"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2020q3_form13f.zip",
+      "bytes": 49051852,
+      "sha256": "2bcc0bebb7f9eb66b757e44583c0b51069941b9f87a3b4b107a24abe2b7cd7f3"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2020q4_form13f.zip",
+      "bytes": 50154265,
+      "sha256": "c1701a139cd9097af65255e212811aab691f3d74a80d59e02f1d1de161ebacd7"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2021q1_form13f.zip",
+      "bytes": 56569074,
+      "sha256": "8ec0c2bd8083bd2a6cb979b746ac205b7eb09d36d33264797067c5fe5f2a80e6"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2021q2_form13f.zip",
+      "bytes": 56211280,
+      "sha256": "362785998a12e654edd3098f4e61f3bbc7fb27c00183ff257522baecae8a6c61"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2021q3_form13f.zip",
+      "bytes": 62859962,
+      "sha256": "70cb463e1a63c87e69ff8c5b22719bbc106ca9872f7845a4146aa18383d389f1"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2021q4_form13f.zip",
+      "bytes": 60838096,
+      "sha256": "25030b6c8d4f04760a26235181facb2b18fa4b266bf00b3da634a70f77ea4927"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2022q1_form13f.zip",
+      "bytes": 64100013,
+      "sha256": "d2b47bc3f5a677d42c4370e50d3bcdd13029f2683604963f4f5058567a8fe4e6"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2022q2_form13f.zip",
+      "bytes": 62698411,
+      "sha256": "166fe7f8ea6b4b3a2000a74165de62f8677aa95cdf9301d4a5b705e00fc0a48f"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2022q3_form13f.zip",
+      "bytes": 63065916,
+      "sha256": "f09e3588a93aa5fca7bef17009be924de9c3c5179b36c5c8749d3cb0f7fc61ad"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2022q4_form13f.zip",
+      "bytes": 62847968,
+      "sha256": "9275e86ec07d95b8958cfd6a0617a4eb72e3f6769490d7f008ea09e9cc999fe9"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2023q1_form13f.zip",
+      "bytes": 71770077,
+      "sha256": "b7dbfa5b3bde3a5e822872885becfb486a498a037c18e151267ebc01d8a69dd7"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2023q2_form13f.zip",
+      "bytes": 68860103,
+      "sha256": "0b360c45cd805471d33fb6dc0945dfc68494fb96a35cfacd6118055d9d6f8b39"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2023q3_form13f.zip",
+      "bytes": 70206149,
+      "sha256": "68d4a299ff5d1b8224695fc017ffce3030d972cfe9ccd0e450a99001a1cc171f"
+    },
+    {
+      "url": "https://www.sec.gov/files/structureddata/data/form-13f-data-sets/2023q4_form13f.zip",
+      "bytes": 73022463,
+      "sha256": "aaccf592ab3c329fbb02a8d99eb1ed59aaeb1d578c57676273fcb89a69bdd6c4"
+    }
+  ],
+  "crosswalk": [
+    {
+      "acc": "000095012314001168",
+      "manager": "0000093751-state-street-corp",
+      "year": "2013",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000095012314001168",
+      "sha256": "5c0933c0c4432e0393793f6237cacb46a532c2de8844250b142fb1819a010c76"
+    },
+    {
+      "acc": "000095012314005626",
+      "manager": "0000093751-state-street-corp",
+      "year": "2014",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000095012314005626",
+      "sha256": "c549f2083bb3c121d66b1634546f58b795bcc5701eabd464a175bacf30f59e29"
+    },
+    {
+      "acc": "000095012314008382",
+      "manager": "0000093751-state-street-corp",
+      "year": "2014",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000095012314008382",
+      "sha256": "9068ca7cfdbdba03683299abdf42836012d3122222af303ce615b1aa3d7e4a8c"
+    },
+    {
+      "acc": "000095012314011200",
+      "manager": "0000093751-state-street-corp",
+      "year": "2014",
+      "quarter": "3",
+      "url": "https://13f.info/data/13f/000095012314011200",
+      "sha256": "02118f03a879a67fb312d681c6652a5985d7016bf86376c3df0ce583fdf0e3ac"
+    },
+    {
+      "acc": "000095012315001420",
+      "manager": "0000093751-state-street-corp",
+      "year": "2014",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000095012315001420",
+      "sha256": "4f40347ea4d5b15a6bf5c3136e3bd7084ab9060c2c699ed2d4c57b28c2116635"
+    },
+    {
+      "acc": "000162828015004225",
+      "manager": "0000093751-state-street-corp",
+      "year": "2015",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000162828015004225",
+      "sha256": "04ca83bce3257ae64fc0690ec462fe39117d4c2873fc88434ab12c57dfba4b6f"
+    },
+    {
+      "acc": "000009375115000188",
+      "manager": "0000093751-state-street-corp",
+      "year": "2015",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000009375115000188",
+      "sha256": "17516586351379dd14c253d3de5d66df69db52500e3259d47508842ef0c47d53"
+    },
+    {
+      "acc": "000009375115000232",
+      "manager": "0000093751-state-street-corp",
+      "year": "2015",
+      "quarter": "3",
+      "url": "https://13f.info/data/13f/000009375115000232",
+      "sha256": "634c077ff6f811ce222b8c51042d614ff561f90bbb016f8010a5d15c25bc224c"
+    },
+    {
+      "acc": "000009375116000421",
+      "manager": "0000093751-state-street-corp",
+      "year": "2015",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000009375116000421",
+      "sha256": "23652c185df0d10db81767406cb363d31dfcf3a7673a7398bc3e143239a731f2"
+    },
+    {
+      "acc": "000162828016016261",
+      "manager": "0000093751-state-street-corp",
+      "year": "2016",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000162828016016261",
+      "sha256": "46a4d2679748b854c8c3c4eac0ad6412c2726863084055a85d4617c78978ff49"
+    },
+    {
+      "acc": "000162828016018963",
+      "manager": "0000093751-state-street-corp",
+      "year": "2016",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000162828016018963",
+      "sha256": "04d6458a8a4f97e763bcf4a98698ceca0d27539f94aff0d5ca3d9ab669957b4b"
+    },
+    {
+      "acc": "000162828016021307",
+      "manager": "0000093751-state-street-corp",
+      "year": "2016",
+      "quarter": "3",
+      "url": "https://13f.info/data/13f/000162828016021307",
+      "sha256": "fac62aa330b19d1f296184928407098d4baaad6e7a819baced990c07f77ce34a"
+    },
+    {
+      "acc": "000162828017001039",
+      "manager": "0000093751-state-street-corp",
+      "year": "2016",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000162828017001039",
+      "sha256": "f6a07202265e0872cd16e947aead5bc1be8bbe34b2a811599dedb314d2550a75"
+    },
+    {
+      "acc": "000162828017005541",
+      "manager": "0000093751-state-street-corp",
+      "year": "2017",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000162828017005541",
+      "sha256": "282417ffbedbfeacee1bccaaf560f6d339e9f2c1446e66991aa77a4de75a9c03"
+    },
+    {
+      "acc": "000162828017008647",
+      "manager": "0000093751-state-street-corp",
+      "year": "2017",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000162828017008647",
+      "sha256": "31e9e33854a404c5a2e5ff6ac094779b73948aa2249594088f310e47cc48ede1"
+    },
+    {
+      "acc": "000162828017011534",
+      "manager": "0000093751-state-street-corp",
+      "year": "2017",
+      "quarter": "3",
+      "url": "https://13f.info/data/13f/000162828017011534",
+      "sha256": "51b8b4266e88239df3c687204ba1674b62a0e83748b6a8803b58c35c454abc9b"
+    },
+    {
+      "acc": "000162828018001640",
+      "manager": "0000093751-state-street-corp",
+      "year": "2017",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000162828018001640",
+      "sha256": "e5aad0373c58b4dc99033515695bd99ae2fca09bd799463b89eaa95cb0a50179"
+    },
+    {
+      "acc": "000162828018006787",
+      "manager": "0000093751-state-street-corp",
+      "year": "2018",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000162828018006787",
+      "sha256": "c0cbc1527301191a1163321f2429102982ca75ad9ff4609e0af763656f50eef7"
+    },
+    {
+      "acc": "000162828018011092",
+      "manager": "0000093751-state-street-corp",
+      "year": "2018",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000162828018011092",
+      "sha256": "06899fa3c9c66baaaad94259c30d198941b932672298985d73577c19c8ae46d1"
+    },
+    {
+      "acc": "000162828018014086",
+      "manager": "0000093751-state-street-corp",
+      "year": "2018",
+      "quarter": "3",
+      "url": "https://13f.info/data/13f/000162828018014086",
+      "sha256": "0a0b72db6bee5e693839cf678c727ea49191fbd745503a33a6f99c49ebe1e00b"
+    },
+    {
+      "acc": "000009375119000024",
+      "manager": "0000093751-state-street-corp",
+      "year": "2018",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000009375119000024",
+      "sha256": "1c04ff6d830a1fbe25f823e333061ac947af72708781551632acafcc86c0d6b9"
+    },
+    {
+      "acc": "000009375119000415",
+      "manager": "0000093751-state-street-corp",
+      "year": "2019",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000009375119000415",
+      "sha256": "e6e5fa33604db494996d35ce2407d3782dce22bf86d1977ffe678fd938d40e6f"
+    },
+    {
+      "acc": "000009375119000529",
+      "manager": "0000093751-state-street-corp",
+      "year": "2019",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000009375119000529",
+      "sha256": "6521d88695b64ac42477c3f931f4484ca6d67ade88811e4b29dd5813e7d6d154"
+    },
+    {
+      "acc": "000009375119000629",
+      "manager": "0000093751-state-street-corp",
+      "year": "2019",
+      "quarter": "3",
+      "url": "https://13f.info/data/13f/000009375119000629",
+      "sha256": "726a23e583d52a957c6ea95fe646ac5aefe0e14b4f7585ab32647428ecac28f4"
+    },
+    {
+      "acc": "000009375120000012",
+      "manager": "0000093751-state-street-corp",
+      "year": "2019",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000009375120000012",
+      "sha256": "6b4f01102788f41db20c9f0ac80e37114d38f75d81fce9942c60278b2d6b5177"
+    },
+    {
+      "acc": "000009375120000768",
+      "manager": "0000093751-state-street-corp",
+      "year": "2020",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000009375120000768",
+      "sha256": "46743c7a40e184e63d5768f555021236868ba8456e732e4fd036f6f0f625b3cb"
+    },
+    {
+      "acc": "000009375120000921",
+      "manager": "0000093751-state-street-corp",
+      "year": "2020",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000009375120000921",
+      "sha256": "7b025fef241c981a49c6e08770a168009bb00b51f0af57d11af4ed6424c8fcf8"
+    },
+    {
+      "acc": "000009375120000992",
+      "manager": "0000093751-state-street-corp",
+      "year": "2020",
+      "quarter": "3",
+      "url": "https://13f.info/data/13f/000009375120000992",
+      "sha256": "58a52f3e3e8fd38484d10f3d8ab7a14f2e3e8461f9883d8a8bd48e46b5d13e5c"
+    },
+    {
+      "acc": "000009375121000441",
+      "manager": "0000093751-state-street-corp",
+      "year": "2020",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000009375121000441",
+      "sha256": "aa2a97d6d81f89e036d739381bc011bcdc7e12a37383a8891a8007e9badd297f"
+    },
+    {
+      "acc": "000009375121000556",
+      "manager": "0000093751-state-street-corp",
+      "year": "2021",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000009375121000556",
+      "sha256": "6e9ed09c48365be422a35119ee66fbeeec2183965eff5cd466850be2713ea88f"
+    },
+    {
+      "acc": "000009375121000640",
+      "manager": "0000093751-state-street-corp",
+      "year": "2021",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000009375121000640",
+      "sha256": "9060fdf4d3c9a81aa5265637a09974997a997c083063fab0dee7d28516a0bb28"
+    },
+    {
+      "acc": "000009375121000697",
+      "manager": "0000093751-state-street-corp",
+      "year": "2021",
+      "quarter": "3",
+      "url": "https://13f.info/data/13f/000009375121000697",
+      "sha256": "8c0bd42ecff19724a26a80fecf8faf8d472c3409c7c3d319dce38e543d8ef5c5"
+    },
+    {
+      "acc": "000009375122000401",
+      "manager": "0000093751-state-street-corp",
+      "year": "2021",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000009375122000401",
+      "sha256": "8122c2ef0f9bd6a55b359db159401fe2300f7ab86587dc0eb5388ec8670cdf6f"
+    },
+    {
+      "acc": "000009375122000509",
+      "manager": "0000093751-state-street-corp",
+      "year": "2022",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000009375122000509",
+      "sha256": "98ae82c4780869ca33cabee0cba3855991beefba78b5d1dc93ad7c3a68c8594b"
+    },
+    {
+      "acc": "000009375122000593",
+      "manager": "0000093751-state-street-corp",
+      "year": "2022",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000009375122000593",
+      "sha256": "90cbffb02050fc1f2d8956e8223705e80b9c33959bcd4cc2ff0870fcd688cc7e"
+    },
+    {
+      "acc": "000009375122000636",
+      "manager": "0000093751-state-street-corp",
+      "year": "2022",
+      "quarter": "3",
+      "url": "https://13f.info/data/13f/000009375122000636",
+      "sha256": "69dc63accf2344cfa3017a168e5cd86e672c29f6ff5aa882d2b74cc881bf13cd"
+    },
+    {
+      "acc": "000009375123000476",
+      "manager": "0000093751-state-street-corp",
+      "year": "2022",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000009375123000476",
+      "sha256": "cb3f47e994ff0ee037d3c2d87ffae107adda8b5ef7667013d42c85d1e6095072"
+    },
+    {
+      "acc": "000009375123000580",
+      "manager": "0000093751-state-street-corp",
+      "year": "2023",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000009375123000580",
+      "sha256": "a7190c9809edd6b718e1c1d1feae775a5b16fd73a661db2d485b1c305c325b02"
+    },
+    {
+      "acc": "000009375123000666",
+      "manager": "0000093751-state-street-corp",
+      "year": "2023",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000009375123000666",
+      "sha256": "b4a03f1e3594448f7f741e9b4022f5728568cc81cd2130b8a2670d98d2be3777"
+    },
+    {
+      "acc": "000009375123000703",
+      "manager": "0000093751-state-street-corp",
+      "year": "2023",
+      "quarter": "3",
+      "url": "https://13f.info/data/13f/000009375123000703",
+      "sha256": "3c32aba699ae7854efefe380733d2dae493ed4826a78c37c2be5a9470abbe381"
+    },
+    {
+      "acc": "000009375124000484",
+      "manager": "0000093751-state-street-corp",
+      "year": "2023",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000009375124000484",
+      "sha256": "528c9ed6d9227ba561149a6ab818a15bbccc5ea4f2cae622690450ec997f1eff"
+    },
+    {
+      "acc": "000009375124000592",
+      "manager": "0000093751-state-street-corp",
+      "year": "2024",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000009375124000592",
+      "sha256": "2cbc51960f4b5f3e32d1f7852f4465dc3cb56fdd6579f772bb446d08a229b46f"
+    },
+    {
+      "acc": "000009375124000681",
+      "manager": "0000093751-state-street-corp",
+      "year": "2024",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000009375124000681",
+      "sha256": "41ce2f8f49ff50796e191c0bb4a2040c444c6d448ec481ca785b97ab9ed9bcc0"
+    },
+    {
+      "acc": "000009375124000933",
+      "manager": "0000093751-state-street-corp",
+      "year": "2024",
+      "quarter": "3",
+      "url": "https://13f.info/data/13f/000009375124000933",
+      "sha256": "03c593b67cbe77bc0ec816f4ecd2e42bcac180de22e82ad0a277a1aee7a526b9"
+    },
+    {
+      "acc": "000009375125000123",
+      "manager": "0000093751-state-street-corp",
+      "year": "2024",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000009375125000123",
+      "sha256": "9e59bc242dcbd90a6de9d15ef7f0b680c8fd62ea2bd38580acca0848ba6bc4e1"
+    },
+    {
+      "acc": "000009375125000351",
+      "manager": "0000093751-state-street-corp",
+      "year": "2025",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000009375125000351",
+      "sha256": "643ee86fae6f60238163f8114491b178f654e2d451a254b4af385dcbb3034b67"
+    },
+    {
+      "acc": "000009375125000521",
+      "manager": "0000093751-state-street-corp",
+      "year": "2025",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000009375125000521",
+      "sha256": "b23141fe9186218442b79a198e6c51987d24d0f5461ec1c1c4f4406b44c96eba"
+    },
+    {
+      "acc": "000009375125000651",
+      "manager": "0000093751-state-street-corp",
+      "year": "2025",
+      "quarter": "3",
+      "url": "https://13f.info/data/13f/000009375125000651",
+      "sha256": "8146778438ef80d31ae299ddb7bc6f283b13c2ea3f48e8cb0481cf963200fe22"
+    },
+    {
+      "acc": "000009375126000100",
+      "manager": "0000093751-state-street-corp",
+      "year": "2025",
+      "quarter": "4",
+      "url": "https://13f.info/data/13f/000009375126000100",
+      "sha256": "5d2ae2198a71ed3c33fc6284c8e3fd5ad49581fc47632c2bb79d89c7bd0416b4"
+    },
+    {
+      "acc": "000009375126000315",
+      "manager": "0000093751-state-street-corp",
+      "year": "2026",
+      "quarter": "1",
+      "url": "https://13f.info/data/13f/000009375126000315",
+      "sha256": "c0d688d319ecb6fa6a5ef7ac9cfba4707036b9bb211ffac4dac0bdf1137b7712"
+    },
+    {
+      "acc": "000009375126000507",
+      "manager": "0000093751-state-street-corp",
+      "year": "2026",
+      "quarter": "2",
+      "url": "https://13f.info/data/13f/000009375126000507",
+      "sha256": "45ef298dab07281e3b299887b0d56879212faafc1aca87a48bd3cc6111edcd5f"
+    }
+  ],
+  "universe_sha256": "27523680a7c5010bdc123da114d3e34c0f77de8bb8d29d9399eb6cb7a8a0bbc4"
+}

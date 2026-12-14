@@ -1,0 +1,19 @@
+{
+  "source_url": "https://www.dolthub.com/api/v1alpha1/post-no-preference/earnings",
+  "sql": "SELECT commit_hash,date,message FROM dolt_log WHERE message LIKE '%eps_estimate%' LIMIT 500",
+  "source_license": "CC BY-SA 4.0",
+  "mirror": "https://huggingface.co/datasets/siddharthmb/stocks-earnings-eps_estimate/commit/ca2ee315ce1cf7f9743cb36b7e849e031a084b0a",
+  "mirror_sha256": "95f3f496be079f750de6a03c7b6bf68646f8a40e053cd9564f3883f681016ed5",
+  "commit_log_sha256": "6f1588396450707d50dacbe3e672ed7d4cb23972f924829ba87ed79ae5aacb72",
+  "mirror_dates": 453,
+  "matched_dates": 237,
+  "first": {
+    "date": "2021-04-25",
+    "available": "2021-04-26"
+  },
+  "last": {
+    "date": "2026-01-25",
+    "available": "2026-01-26"
+  },
+  "notes": "Matching commit messages only. Exclude same-day use. No guarantee that mirror rows were never edited. No currency or GAAP methodology fields."
+}

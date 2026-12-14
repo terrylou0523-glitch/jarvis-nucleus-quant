@@ -1,0 +1,14 @@
+period,code,bps,test,passed
+linked,C06-50,10,beats_vti,False
+linked,C06-50,10,target,False
+linked,C06-50,10,majority,False
+linked,C06-50,10,omit_best,False
+linked,C06-50,25,beats_vti,False
+linked,C06-50,25,target,False
+linked,C06-50,25,majority,False
+linked,C06-50,25,omit_best,False
+linked,C06-50,25,risk,False
+first,C06-50,10,beats_vti,False
+first,C06-50,25,beats_vti,False
+later,C06-50,10,beats_vti,False
+later,C06-50,25,beats_vti,False

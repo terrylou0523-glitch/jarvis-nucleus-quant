@@ -1,0 +1,84 @@
+n,asof_date,issuer,rank,security
+78,2004-09-30,Metropolitan Life Insurance Co.,79,2a57505eff59
+161,2004-09-30,"Computer Associates International, Inc.",162,7b29973b3525
+382,2004-09-30,Green Point Financial Corp.,383,e09917ebd641
+496,2004-09-30,"* Millennium Pharmaceuticals, Inc.",497,d6c382b72ff6
+552,2004-12-31,*Google Inc.,53,f5a732130112
+584,2004-12-31,Metropolitan Life Insurance Co.,85,2a57505eff59
+645,2004-12-31,"Computer Associates International, Inc.",146,7b29973b3525
+1086,2005-03-31,Metropolitan Life Insurance Co.,87,2a57505eff59
+1172,2005-03-31,"Computer Associates International, Inc.",173,7b29973b3525
+1532,2005-06-30,* Comcast Corp. Class A,33,3b7d8348da2d
+1700,2005-06-30,"Computer Associates International, Inc.",201,7b29973b3525
+1740,2005-06-30,* Liberty GLobal Inc. Class A,241,c6104ca8f230
+1771,2005-06-30,* Broadcom Corp.,272,824991347d28
+2211,2005-09-30,"Computer Associates International, Inc.",212,7b29973b3525
+2550,2005-12-31,*Comcast Corp. Class A,51,3b7d8348da2d
+2715,2005-12-31,"Computer Associates International, Inc.",216,7b29973b3525
+2858,2005-12-31,Kraft Foods Inc.,359,bad20b9b2e87
+3015,2006-03-31,Intel Corp.,16,1ecd5887349f
+3716,2006-06-30,* Broadcom Corp.,217,824991347d28
+3988,2006-06-30,Carolina Group,489,0c00d7e7db50
+4034,2006-09-30,* Comcast Corp. Class A,35,3b7d8348da2d
+4899,2006-12-31,Carolina Group,400,0c00d7e7db50
+5362,2007-03-31,Carolina Group,363,0c00d7e7db50
+5372,2007-03-31,C.H. Robinson Worldwide Inc.,373,493ae2a4dff6
+5520,2007-06-30,* Google Inc.,21,f5a732130112
+5874,2007-06-30,Carolina Group,375,0c00d7e7db50
+6346,2007-09-30,Carolina Group,347,0c00d7e7db50
+6822,2007-12-31,Carolina Group,323,0c00d7e7db50
+7251,2008-03-31,* Liberty Media Corp.,252,6e2555c476da
+7327,2008-03-31,Carolina Group,328,0c00d7e7db50
+7740,2008-06-30,* Liberty Media Corp.,241,6e2555c476da
+8204,2008-09-30,* Liberty Media Corp.,205,6e2555c476da
+8299,2008-09-30,"H & R Block, Inc.",300,1cee1da0c185
+8493,2008-09-30,* TD Ameritrade Holding Corp.,494,59ce0c768178
+8707,2008-12-31,* Liberty Media Corp.,208,6e2555c476da
+9166,2009-03-31,* Liberty Media Corp.,167,6e2555c476da
+9482,2009-03-31,UGI Corp. Holding Co.,483,3b8f5a7ea842
+9544,2009-06-30,Comcast Corp. Class A,45,3b7d8348da2d
+9654,2009-06-30,* Liberty Media Corp.,155,6e2555c476da
+9801,2009-06-30,"* Vertex Pharmaceuticals, Inc.",302,da24978b02d8
+9994,2009-06-30,"* Brocade Communications Systems, Inc.",495,85c05a3fb6b7
+9995,2009-06-30,* Discovery Communications Inc. Class A,496,54d485f6cb1a
+10001,2009-09-30,Microsoft Corp.,2,a771b1aa5282
+10081,2009-09-30,News Corp. Class A,82,6f542061610a
+10672,2009-12-31,* Broadcom Corp. Class A,173,824991347d28
+11169,2010-03-31,Broadcom Corp. Class A,170,824991347d28
+13012,2011-03-31,* Google Inc. Class A,13,f5a732130112
+13066,2011-03-31,News Corp. Class A,67,6f542061610a
+14011,2011-09-30,* Google Inc. Class A,12,f5a732130112
+14040,2011-09-30,Comcast Corp. Class A,41,3b7d8348da2d
+14304,2011-09-30,Comcast Corp.,305,7b1467541c82
+15061,2012-03-31,News Corp. Class A,62,6f542061610a
+15674,2012-06-30,Broadcom Corp. Class A,175,824991347d28
+16031,2012-09-30,Comcast Corp. Class A,32,3b7d8348da2d
+16055,2012-09-30,News Corp. Class A,56,6f542061610a
+16420,2012-09-30,* Liberty Global Inc.,421,8f9a64a3fa06
+16510,2012-12-31,* Google Inc. Class A,11,f5a732130112
+16530,2012-12-31,Comcast Corp. Class A,31,3b7d8348da2d
+16555,2012-12-31,News Corp. Class A,56,6f542061610a
+16642,2012-12-31,Johnson Controls Inc.,143,a9dd21fb5834
+16743,2012-12-31,Comcast Corp.,244,7b1467541c82
+17028,2013-03-31,Comcast Corp. Class A,29,3b7d8348da2d
+17120,2013-03-31,Viacom Inc. Class B,121,c8e18d1a411f
+17530,2013-06-30,Comcast Corp. Class A,31,3b7d8348da2d
+17550,2013-06-30,News Corp. Class A,51,6f542061610a
+17701,2013-06-30,Broadcom Corp. Class A,202,824991347d28
+17740,2013-06-30,* Liberty Global plc Class A,241,c6104ca8f230
+17850,2013-06-30,* Onyx Pharmaceuticals Inc.,351,dc8d061bfe01
+17991,2013-06-30,* Discovery Communications Inc.,492,616f5177f981
+18030,2013-09-30,Comcast Corp. Class A,31,3b7d8348da2d
+18118,2013-09-30,Kraft Foods Group Inc.,119,c5df37fd92ef
+18421,2013-09-30,* Pharmacyclics Inc.,422,876754e16963
+18793,2013-12-31,* Liberty Media Corp. Class A,294,7cf95535a8ae
+21974,2015-06-30,* Weatherford International plc,475,69e6f81d1125
+24389,2016-09-30,* Dell Technologies Inc - VMware Inc,390,4d44ef36dde4
+24851,2016-12-31,* Dell Technologies Inc. Class V,352,4d44ef36dde4
+25320,2017-03-31,* Dell Technologies Inc. Class V,321,4d44ef36dde4
+25845,2017-06-30,* Dell Technologies Inc. Class V,346,4d44ef36dde4
+26292,2017-09-30,* Dell Technologies Inc. Class V,293,4d44ef36dde4
+26795,2017-12-31,* Dell Technologies Inc. Class V,296,4d44ef36dde4
+27329,2018-03-31,* Dell Technologies Inc. Class V,330,4d44ef36dde4
+27802,2018-06-30,* Dell Technologies Inc. Class V,303,4d44ef36dde4
+28280,2018-09-30,* Dell Technologies Inc. Class V,281,4d44ef36dde4

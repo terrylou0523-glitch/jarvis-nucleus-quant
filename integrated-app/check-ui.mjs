@@ -450,10 +450,13 @@ test('net return comparison starts with the longer record, handles all costs loc
     assert.match(summary.textContent,/42.37%.*40% 上限/)
     root.querySelector('[data-study-fee="50"]').click()
     assert.equal(net(),'23.39%')
+    assert.match(el('p10-early').textContent,/4.11%.*69.10%/s)
+    assert.equal(el('p10-early').querySelectorAll('tbody tr').length,3)
     select('study-period',3)
     assert.match(summary.textContent,/不足三年/)
     root.querySelector('[data-study-fee="25"]').click()
     assert.equal(net(),'36.85%')
+    assert.match(el('p10-early').textContent,/6.02%.*64.36%/s)
     select('study-period',4)
     assert.equal(net(),'23.34%')
     select('study-period',5)
@@ -484,7 +487,7 @@ test('net return comparison starts with the longer record, handles all costs loc
           assert.doesNotMatch(summary.innerHTML,/NaN|undefined|Infinity/)
           assert.ok(summary.querySelector('svg[role=img]').getAttribute('aria-label'))
           assert.equal(summary.querySelectorAll('polyline').length,2)
-          const fiscalYears=summary.querySelectorAll('tbody tr').length
+          const fiscalYears=summary.querySelectorAll('#study-annual tbody tr').length
           assert.ok(fiscalYears>=2)
           for(const p of summary.querySelectorAll('polyline')){
             assert.equal(p.getAttribute('points').split(' ').length,4*fiscalYears+1)
@@ -559,6 +562,65 @@ test('P10 is a separate preview with full-market coverage, a comparison shortcut
   assert.match(el('p10-track').textContent,/未有同日數據/)
   assert.equal(el('p10-track').querySelectorAll('tbody tr').length,0)
   assert.ok(!calls.some(x=>x.path==='/read'))
+  assert.deepEqual(errors,[])
+ }finally{w.close()}
+})
+
+test('P10 explanations, every ranked page and ticker lookup stay on the frozen close and make no requests',async()=>{
+ const {w,d,el,errors,calls}=await simulate()
+ try{
+  const meta=w.__META__,a=meta.full_market_audit,stock=Object.keys(w.__STOCKS__)[0]
+  const obs=meta.as_of_date+'T21:30:00Z',coverage={digest:'evidence',inspected:501,domestic:501,priced:501}
+  const entries=Array.from({length:500},(_,i)=>{
+   const t=i===0?stock:'X'+String(i+1).padStart(3,'0')
+   return [t,{price:100,momentum:.5-i/1000,cap_rank:i+1,rank:i<22?i+1:undefined,
+     reason:i<22?'PASS':i===22?'HIGH':'SHORT_HISTORY',name:i===0?'<svg onload=alert(1)>':t,ex_best:.2,vs_high:i===22?-.16:-.1}]
+  })
+  const list=entries.slice(0,20).map(([ticker,r])=>({...r,ticker}))
+  const view={version:'P10-20261214',day:meta.as_of_date,observed:obs,digest:coverage.digest,stocks:Object.fromEntries(entries),outside:{SIZE:['EXTRA']}}
+  a.p10={version:view.version,day:view.day,observed:obs,coverage,index:{bull:false,close:3000,distance:-.06},issues:[],
+    ready:true,shortlist:list,assessed:500,size:500,qualified:22,short_history:[],forward:{fills:0}}
+  a.p10_lookup=view
+  el('nav-scan').click()
+  const card=el('p10-track')
+  card.querySelector('summary').click()
+  const total=calls.length
+  const query=t=>{
+   el('p10-symbol').value=t
+   el('p10-find').dispatchEvent(new w.Event('submit',{cancelable:true}))
+   return el('p10-result').textContent
+  }
+  assert.match(query('us.x021'),/第 21 名/)
+  assert.match(query('x023'),/低於 252 日/)
+  assert.match(query('x024'),/歷史不足/)
+  assert.match(query('extra'),/未入首 500/)
+  assert.match(query('none'),/查無紀錄/)
+  assert.match(query('bad<svg>'),/請輸入/)
+  assert.ok(query(stock).includes('<svg onload=alert(1)>'))
+  assert.equal(el('p10-result').querySelector('svg'),null)
+  assert.ok(card.querySelector('[data-page="-1"]').disabled)
+  card.querySelector('[data-page="1"]').click()
+  assert.ok(card.querySelector('[data-page="1"]').disabled)
+  assert.equal(card.querySelectorAll('tbody tr').length,2)
+  assert.equal(card.querySelector('tbody tr td').textContent,'21')
+  const why=card.querySelector('button.p10-why')
+  why.click()
+  assert.match(card.querySelector('.p10-info').textContent,/扣除最大升幅日/)
+  assert.equal(why.getAttribute('aria-expanded'),'true')
+  why.click()
+  assert.ok(!card.querySelector('.p10-info'))
+  card.querySelector('[data-page="-1"]').click()
+  assert.equal(card.querySelectorAll('tbody tr').length,20)
+  assert.equal(calls.length,total)
+  for(const field of ['observed','digest','day','version']){
+   a.p10_lookup={...view,[field]:'stale'}
+   el('nav-scan').click()
+   assert.equal(el('p10-find'),null)
+  }
+  a.p10_lookup=view
+  a.p10.ready=false
+  el('nav-scan').click()
+  assert.equal(el('p10-find'),null)
   assert.deepEqual(errors,[])
  }finally{w.close()}
 })

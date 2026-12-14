@@ -19,6 +19,7 @@ from tempfile import TemporaryDirectory
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.p10_market import acquire, positive, read_cache, write_cache
+from app.p10_lookup import location, read_lookup
 from app.p10_tracking import dates_through, publish, when
 from app.pages_snapshot import write_snapshot
 
@@ -113,11 +114,18 @@ def refresh(root, cache):
         }
         write_cache(dest, entry)
         payload["meta"]["full_market_audit"]["p10"] = signal
+        lookup = read_lookup(stage, signal)
+        if lookup:
+            payload["meta"]["full_market_audit"]["p10_lookup"] = lookup
         write_snapshot(stage, root, payload["meta"], payload["stocks"])
         if read_cache(stage / "jarvis-data.json.gz") != payload:
             raise ValueError("Public snapshot serialization mismatch")
         if evidence(root, datetime.now(UTC))[3] != source:
             raise ValueError("Newer market scan detected")
+        if lookup:
+            target = location(root, day)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            location(stage, day).replace(target)
         for name in [
             path,
             "jarvis-charts.json.gz",

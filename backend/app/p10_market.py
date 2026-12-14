@@ -166,32 +166,44 @@ def valid_quote(row, day):
     )
 
 
-def universe(audit, ciks, dates):
+def universe(audit, ciks, dates, *, excluded_by_reason=None):
     """Revisit every exchange decision, including names rejected by the main model."""
     rows = audit.get("decisions") or {}
     day = audit["quote_reference_session"]
     eligible = []
     unpriced = []
     missing_ids = 0
+
+    def exclude(t, reason):
+        if excluded_by_reason is not None:
+            excluded_by_reason.setdefault(reason, []).append(t)
+
     for ticker, row in rows.items():
         listing = row.get("listing") or {}
         if not row.get("in_directory") or not listing or not SYMBOL.fullmatch(ticker):
+            exclude(ticker, "DIRECTORY")
             continue
         if "$" in listing.get("listing_symbol", "") or INVALID.search(
             listing.get("name", "")
         ):
+            exclude(ticker, "TYPE")
             continue
         cik = str(ciks.get(ticker) or "").lstrip("0")
         if not cik:
             missing_ids += 1
+            exclude(ticker, "ISSUER")
             continue
         if cik not in dates or not dates[cik] < day:
+            exclude(ticker, "REPORT")
             continue
         if not valid_quote(row, day) or not positive(row.get("market_cap")):
             unpriced.append(ticker)
+            exclude(ticker, "UNPRICED")
             continue
         eligible.append((ticker, cik, row["market_cap"], row["price"]))
     eligible.sort(key=lambda r: (-r[2], r[0]))
+    if excluded_by_reason is not None:
+        excluded_by_reason["SIZE"] = [r[0] for r in eligible[CAP_LIMIT:]]
     total = len(eligible) + len(unpriced)
     return eligible[:CAP_LIMIT], {
         "inspected": len(rows),

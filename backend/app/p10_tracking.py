@@ -150,6 +150,16 @@ def corroborate(inputs, day, checked, held):
     return accepted
 
 
+def window(days, prices):
+    """Use only the exchange sessions ending at the signal date."""
+    moves = []
+    for prev, cur in zip(days[-253:-1], days[-252:]):
+        a = prices.get(prev, [None, None])[1]
+        b = prices.get(cur, [None, None])[1]
+        moves.append(b / a - 1 if positive(a) and positive(b) else MISSING)
+    return [prices.get(d, [MISSING])[0] for d in days[-20:]], moves
+
+
 def screen(day, days, scope, series):
     """Retain explicit unavailable, short-history and failed categories for all 500 names."""
     if len(days) < 253 or days[-1] != day or sorted(set(days)) != days:
@@ -166,12 +176,7 @@ def screen(day, days, scope, series):
             unresolved.append(sym)
             results[sym] = "CLOSE_MISSING" if not now else "PRICE_CONFLICT"
             continue
-        moves = []
-        for prev, cur in zip(days[-253:-1], days[-252:]):
-            a = prices.get(prev, [None, None])[1]
-            b = prices.get(cur, [None, None])[1]
-            moves.append(b / a - 1 if positive(a) and positive(b) else MISSING)
-        raw = [prices.get(d, [MISSING])[0] for d in days[-20:]]
+        raw, moves = window(days, prices)
         if sum(map(math.isfinite, moves)) < 240 or not all(
             map(math.isfinite, moves[-126:])
         ):
@@ -607,4 +612,8 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
         )
     ):
         write_cache(root / (day + ".json.gz"), record)
+        if signal["ready"]:
+            from app.p10_lookup import write_lookup
+
+            write_lookup(out, record, audit, days, ids, dates, inputs)
     return signal

@@ -8,8 +8,27 @@ from datetime import datetime, timedelta
 import pytest
 
 from app import p10_tracking as paper
-from app.p10 import CAP_LIMIT, bull_state, rank, rate, targets
+from app.p10 import CAP_LIMIT, assess, bull_state, rank, rate, targets
+from app.p10_lookup import location, matches_signal, read_lookup
 from app.p10_market import acquire, parse_master, reporting, universe
+
+
+def test_explanation_uses_the_first_failed_condition():
+    prices = [10.0] * 20
+    rates = [0.003] * 252
+    assert assess(prices, rates)["momentum"] == rate(prices, rates)
+    assert assess(prices, rates)["ex_best"] == pytest.approx(1.003**125 - 1)
+    assert assess(prices[:-1] + [4.99], rates)["reason"] == "PRICE"
+    assert assess([math.nan] * 3 + prices[3:], rates)["reason"] == "TRADING"
+    assert assess(prices, rates[:-1])["reason"] == "HISTORY"
+    for reason, changes in (
+        ("MOMENTUM", [-0.001] * 252),
+        ("ONE_DAY", [0.0] * 251 + [0.4]),
+        ("TREND", [0.0] * 82 + [-0.60] + [0.0] * 43 + [0.001] * 126),
+        ("HIGH", rates[:-1] + [-0.17]),
+    ):
+        assert rate(prices, changes) is None
+        assert assess(prices, changes)["reason"] == reason
 
 
 def test_no_one_day_winner_bad_data_or_lookahead():
@@ -316,6 +335,7 @@ def test_end_to_end_full_directory_retry_and_fill(tmp_path, monkeypatch):
     entry["ingestion"]["S420"] = True
     bad = run(entry)
     assert bad["event"] == "INCOMPLETE_MONTH" and not bad["ready"]
+    assert read_lookup(tmp_path, bad) is None and not location(tmp_path, D0).exists()
     assert bad["missing"] == ["S420"] and bad["forward"]["first"] is None
     entry["ingestion"].clear()
     entry["full_market_audit"]["decisions"]["S300"]["quote_time"] -= 100
@@ -328,6 +348,18 @@ def test_end_to_end_full_directory_retry_and_fill(tmp_path, monkeypatch):
         syms
     )
     file = tmp_path / "history" / "p10" / (D0 + ".json.gz")
+    view = read_lookup(tmp_path, clean)
+    assert view["stocks"]["S001"]["rank"] == 1
+    assert view["stocks"]["S500"]["rank"] == 500
+    assert view["outside"]["SIZE"] == ["S501", "S502", "S503"]
+    assert not matches_signal(view, dict(clean, observed="later"))
+    assert not matches_signal(view, dict(clean, ready=False))
+    assert not matches_signal(view, dict(clean, shortlist=[]))
+    assert not matches_signal(
+        dict(view, outside={"SIZE": ["S001", "S501", "S502"]}), clean
+    )
+    assert not matches_signal(dict(view, stocks={"S001": None}), clean)
+    lookup_bytes = location(tmp_path, D0).read_bytes()
     initial = file.read_bytes()
     again = snapshot(D0)
     again["full_market_audit"]["decisions"]["S503"]["market_cap"] = 10000.0
@@ -337,6 +369,8 @@ def test_end_to_end_full_directory_retry_and_fill(tmp_path, monkeypatch):
         not changed["recheck"]["match"] and changed["shortlist"] == clean["shortlist"]
     )
     assert initial == file.read_bytes()
+    assert location(tmp_path, D0).read_bytes() == lookup_bytes
+    assert read_lookup(tmp_path, changed) == view
     fill = snapshot(D1)
     fill["full_market_audit"]["decisions"]["S001"].update(price=25.0, market_cap=1.0)
     assert run(fill)["event"] == "FILL_MISSING" and "S001" in calls[-1]

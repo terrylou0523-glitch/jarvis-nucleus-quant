@@ -273,6 +273,23 @@
     .p10-track td small{display:block;color:#65e6b7;font-weight:400}
     .p10-track .p10-stock{min-height:34px;text-align:left}
     .p10-track :is(summary,button):focus-visible{outline:2px solid #5cefff;outline-offset:-2px}
+    .p10-track #p10-find,.p10-track #p10-pages{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:10px 0 5px}
+    .p10-track #p10-find input{width:100%;min-width:0;flex:1;color:#e2f2ff;background:#041322;border:1px solid #285268;border-radius:8px;padding:9px 10px;font-size:1rem;min-height:44px}
+    .p10-track :is(#p10-find,#p10-pages) button{border:1px solid #27617a;background:#0b2a3e;min-height:44px;border-radius:8px;padding:7px 11px;white-space:nowrap}
+    .p10-track #p10-pages{margin:6px 0;font-size:.85rem}
+    .p10-track #p10-pages button:disabled{opacity:.45;cursor:default}
+    .p10-track .p10-why{color:#94e5f7;min-height:40px;text-align:right;white-space:nowrap}
+    .p10-track .p10-why:after{content:'';display:inline-block;width:6px;height:6px;margin:0 3px 3px 8px;border-right:1px solid #8ecddc;border-bottom:1px solid #8ecddc;transform:rotate(45deg)}
+    .p10-track .p10-why[aria-expanded=true]:after{transform:rotate(225deg);margin-bottom:0}
+    .p10-track table{scroll-margin-top:8px}
+    .p10-track .p10-info{scroll-margin-bottom:12px}
+    .p10-track .p10-proof{border:1px solid #214e60;background:#071422;padding:10px 12px;margin:7px 0 10px;border-radius:9px;text-align:left;font-size:.88rem}
+    .p10-track .p10-proof .p10-fine{margin:3px 0 0}
+    .p10-track .p10-proof .p10-line{font-size:.96rem;color:#dff6ff}
+    .p10-proof dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin:10px 0 0}
+    .p10-proof dt{color:#97bace;font-size:.8rem}
+    .p10-proof dd{color:#eaf7ff;font-size:.93rem;font-weight:600;margin:0}
+    @media(max-width:355px){.p10-track table{font-size:.78rem}.p10-track .p10-why:after{margin-left:4px}.p10-track :is(#p10-find,#p10-pages) button{padding:7px 8px}}
     .p10-track+.hud-card #scr-search{font-size:1rem}
     .study-review:focus{outline:none}
     .study-review .study-fees button[hidden]{display:none}
@@ -1772,6 +1789,106 @@
         return {signal,items,legacy:!batch,reason:items.length?'':'本輪未有同時符合策略及風險條件嘅股票。'};
       }
 
+      function p10Lookup(s){
+        const x=META.full_market_audit?.p10_lookup;
+        if(!s?.ready||s.issues?.length||s.assessed!==500||s.size!==500||s.day!==META.as_of_date||
+           !x?.stocks||!x?.outside||!x.digest||x.version!==s.version||x.observed!==s.observed||
+           x.day!==s.day||x.digest!==s.coverage?.digest)return null;
+        const entries=Object.entries(x.stocks);
+        if(entries.length!==500||entries.some(([t,r])=>!/^[A-Z0-9-]{1,12}$/.test(t)||!r?.reason))return null;
+        const ranked=entries.filter(([t,r])=>r.reason==='PASS').map(([ticker,r])=>({...r,ticker})).sort((a,b)=>a.rank-b.rank);
+        if(ranked.length!==s.qualified||ranked.some((r,i)=>r.rank!==i+1||!Number.isFinite(r.price)||r.price<=0||
+          !Number.isFinite(r.momentum)||r.momentum<=0||(i<20&&r.ticker!==s.shortlist?.[i]?.ticker)))return null;
+        return {...x,ranked};
+      }
+      function p10Rows(rows,preview,explain){
+        return rows.map(r=>{
+          const t=esc(r.ticker);
+          const key=Object.hasOwn(STOCKS,r.ticker)?
+            `<button type="button" class="p10-stock" data-p10-open="${t}" aria-label="${t} 個股分析">${t}</button>`:
+            explain?`<button type="button" class="p10-stock" data-p10-why="${t}" aria-expanded="false" aria-label="${t} 入選原因">${t}</button>`:`<b>${t}</b>`;
+          const move=studyPct(100*r.momentum);
+          const detail=explain?`<button type="button" class="p10-why" data-p10-why="${t}" aria-expanded="false" aria-label="${t} 半年升幅 ${move}，查看原因">${move}</button>`:move;
+          const close=Number.isFinite(r.official)&&r.official>0?r.official:r.price;
+          return `<tr><td>${r.rank}</td><td>${key}${preview.includes(r.ticker)?'<small>候選</small>':''}</td><td>${Number(close).toFixed(2)}</td><td>${detail}</td></tr>`;
+        }).join('');
+      }
+      function p10Reason(view,ticker){
+        const item=Object.hasOwn(view.stocks,ticker)?view.stocks[ticker]:null;
+        const why=item?.reason||Object.keys(view.outside).find(k=>Array.isArray(view.outside[k])&&view.outside[k].includes(ticker));
+        const t=esc(ticker),fmt=x=>Number.isFinite(x)?studyPct(100*x):'待核';
+        const reasons={
+          DIRECTORY:'未能確定交易所上市紀錄或代碼。',
+          TYPE:'證券類別未符合普通股條件。',
+          ISSUER:'未能核實發行人。',
+          REPORT:'未找到訊號日前 185 日內符合條件嘅 10-K 或 10-Q 申報。',
+          UNPRICED:'缺當日有效美元報價或市值，無法確定排名。',
+          SIZE:'有報價及市值，市值未入首 500 名。',
+          SHORT_HISTORY:'可用歷史不足，未能評估完整走勢。',
+          HISTORY:'有效回報日數不足。',
+          PRICE:'股價低於 5 美元。',
+          TRADING:'最近 20 個交易日少於 18 個有效收市價。',
+          MOMENTUM:'最近 126 個交易日含息回報未高於零。',
+          ONE_DAY:'扣走升幅最大嘅一日，半年回報未高於零。',
+          TREND:'復權價未高於 200 日平均線。',
+          HIGH:'復權價低於 252 日高位嘅 85%。',
+          DUPLICATE:'同一發行人只保留排名最高嘅 '+esc(item?.kept)+'。',
+          PASS:'通過動能、均線同高位測試。觀察排名唔代表已買入。'
+        };
+        const outcome=why==='PASS'?'第 '+Number(item.rank)+' 名':why==='DUPLICATE'?'同公司合併':
+          ['ISSUER','DIRECTORY','UNPRICED','HISTORY','SHORT_HISTORY','TRADING'].includes(why)?'資料不足':why?'未入選':'查無紀錄';
+        const data=item?[['市值排名',Number.isInteger(item.cap_rank)?'第 '+item.cap_rank+' 名':'待核'],
+          ['收市價',Number.isFinite(item.official||item.price)?'$'+Number(item.official||item.price).toFixed(2):'待核'],
+          ...[['半年含息回報',item.momentum],['扣除最大升幅日',item.ex_best],['距 200 日線',item.vs_sma],['距 252 日高位',item.vs_high]].filter(([_,v])=>Number.isFinite(v)).map(([k,v])=>[k,fmt(v)])]:[];
+        const quoteNote=Number.isFinite(item?.official)&&Math.abs(item.official-item.price)>=.005?
+          `<p class="p10-fine">收市價採用交易所資料。首次日線為 $${Number(item.price).toFixed(2)}，半年回報按復權日線計。</p>`:'';
+        return `<div class="p10-proof"><div class="p10-line"><strong>${t}</strong><b>${outcome}</b></div>
+          ${item?.name?`<div class="p10-fine">${esc(item.name)}</div>`:''}
+          <p>${Object.hasOwn(reasons,why)?reasons[why]:'首次完整收市名單無此代碼，請核對美股代碼。'}</p>
+          ${data.length?`<dl>${data.map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`:''}${quoteNote}</div>`;
+      }
+      function bindP10Lookup(card){
+        const form=card.querySelector('#p10-find');
+        if(!form)return;
+        const s=META.full_market_audit.p10,view=p10Lookup(s);
+        if(!view)return;
+        const input=form.querySelector('input'),result=card.querySelector('#p10-result');
+        form.addEventListener('submit',event=>{
+          event.preventDefault();
+          const raw=input.value.trim().toUpperCase().replace(/^US[.:]/,'');
+          const t=Object.hasOwn(view.stocks,raw)?raw:raw.replaceAll('.','-');
+          result.innerHTML=/^[A-Z0-9$^_-]{1,16}$/.test(t)?p10Reason(view,t):'<p class="p10-alert">請輸入美股代碼，例如 AAPL。</p>';
+        });
+        input.addEventListener('input',()=>{result.textContent='';});
+        const table=card.querySelector('table'),pager=card.querySelector('#p10-pages');
+        if(!table)return;
+        let page=0;
+        const preview=s.index?.bull===true?Object.keys(s.preview||{}):[];
+        table.addEventListener('click',event=>{
+          const btn=event.target.closest('[data-p10-why]');
+          if(!btn)return;
+          const expanded=btn.getAttribute('aria-expanded')==='true';
+          table.querySelector('.p10-info')?.remove();
+          table.querySelectorAll('[data-p10-why]').forEach(b=>b.setAttribute('aria-expanded','false'));
+          if(expanded)return;
+          const line=btn.closest('tr');
+          line.querySelectorAll('[data-p10-why]').forEach(b=>b.setAttribute('aria-expanded','true'));
+          line.insertAdjacentHTML('afterend',`<tr class="p10-info"><td colspan="4">${p10Reason(view,btn.dataset.p10Why)}</td></tr>`);
+          line.nextElementSibling.scrollIntoView?.({block:'nearest'});
+        });
+        pager?.addEventListener('click',event=>{
+          const button=event.target.closest('[data-page]');
+          if(!button||button.disabled)return;
+          page=Math.max(0,Math.min(Math.ceil(view.ranked.length/20)-1,page+Number(button.dataset.page)));
+          const first=page*20,rows=view.ranked.slice(first,first+20);
+          table.tBodies[0].innerHTML=p10Rows(rows,preview,true);
+          pager.querySelector('[data-page="-1"]').disabled=!page;
+          pager.querySelector('[data-page="1"]').disabled=first+20>=view.ranked.length;
+          pager.querySelector('span').textContent=`第 ${first+1}–${first+rows.length} 名`;
+          table.focus({preventScroll:true});
+          table.scrollIntoView?.({block:'start'});
+        });
+      }
       function p10Card(){
         const snapshot=META.full_market_audit?.p10;
         const ok=snapshot?.day===META.as_of_date&&snapshot?.version==='P10-20261214';
@@ -1789,11 +1906,8 @@
         const reason=Array.isArray(s?.issues)?s.issues.map(key=>issues[key]||'資料待核').join('、'):'';
         const mode=!s?'未有同日數據':s.ready?'收市預覽':s.sources?.limited?'報價限流':s.issues?.length===1&&s.issues[0]==='PREVIEW_ONLY'?'上次收市':'部分資料';
         const progress=b.due&&b.due<=s?.day?'等候核實 '+esc(b.due)+' 成交日價格':b.due?'已鎖定，等候 '+esc(b.due)+' 收市':b.fills?'已記錄 '+count(b.fills)+' 次調倉':'等候首個完整月末訊號';
-        const list=available.map(r=>{
-          const t=esc(r.ticker),key=Object.hasOwn(STOCKS,r.ticker)?
-            `<button type="button" class="p10-stock" data-p10-open="${t}" aria-label="${t} 個股分析">${t}</button>`:`<b>${t}</b>`;
-          return `<tr><td>${r.rank}</td><td>${key}${preview.includes(r.ticker)?'<small>候選</small>':''}</td><td>${Number(r.price).toFixed(2)}</td><td>${pct(r.momentum)}</td></tr>`;
-        }).join('');
+        const lookup=p10Lookup(s);
+        const list=p10Rows(lookup?lookup.ranked.slice(0,20):available,preview,!!lookup);
         const allocation=bear?'若月末仍為熊市，目標為 25% SPY、75% 短債。個股只供觀察。':bull?'若月末仍為牛市，最多持有十隻股票，各佔 10%。餘額持短債。':'等候標普 500 指數確認，暫時無配置訊號。';
         const complete=s?.ready===true && (bull||bear) && s.assessed===500 && s.size===500 && !reason && c;
         const leading=complete?available.slice(0,3):[];
@@ -1820,7 +1934,12 @@
             <button type="button" id="p10-review" class="p10-review">查看 P10 回測與風險</button>
             ${c?`<h4>${!complete?'部分觀察名單 · 排名待核':bull?'牛市候選排名':'個股觀察排名'}</h4>
               <p>已檢查 ${count(s.assessed)} / ${count(s.size)} 隻大型股，${count(s.qualified)} 間公司通過。${s.short_history?.length?count(s.short_history.length)+' 隻歷史太短。':''}</p>
-              ${list?`<table><caption>按半年含息升幅排序 · 收市價為美元</caption><thead><tr><th>排名</th><th>股票</th><th>收市價</th><th>半年升幅</th></tr></thead><tbody>${list}</tbody></table>`:'<p>暫無可展示嘅股票。</p>'}
+              ${lookup?`<form id="p10-find" role="search" aria-label="查 P10 篩選原因">
+                <input id="p10-symbol" type="search" maxlength="20" placeholder="輸入美股代碼" aria-label="查美股篩選原因" autocapitalize="characters" autocomplete="off" spellcheck="false">
+                <button type="submit">查原因</button></form>
+                <div id="p10-result" role="status" aria-live="polite"></div>`:''}
+              ${list?`<table tabindex="-1"><caption>按半年含息升幅排序 · 收市價為美元${lookup?' · 按升幅睇原因':''}</caption><thead><tr><th>排名</th><th>股票</th><th>收市價</th><th>半年升幅</th></tr></thead><tbody>${list}</tbody></table>`:'<p>暫無可展示嘅股票。</p>'}
+              ${lookup?.ranked.length>20?`<div id="p10-pages"><button type="button" data-page="-1" disabled>上一頁</button><span aria-live="polite">第 1–20 名</span><button type="button" data-page="1">下一頁</button></div>`:''}
               <p class="p10-fine">掃描全市場 ${count(c.inspected)} 隻。按美國 10-K 或 10-Q 申報及上市類別篩選，${count(c.priced)} / ${count(c.domestic)} 隻有同日市值，${count(c.missing_cap)} 隻缺資料。另有 ${count(c.missing_ids)} 隻未能辨認公司。市值或以整間公司計，只能近似歷史股票池。</p>
               ${s.missing?.length?`<p class="p10-alert">待核對日線　${esc(s.missing.slice(0,16).join('、'))}${s.missing.length>16?' 等':''}</p>`:''}`:'<p>暫未收到同日 P10 完整觀察，仍可查閱歷史測試。</p>'}
             <p class="p10-fine">標普 500 高過 200 日線逾 1% 轉牛，低至少 1% 轉熊，之間沿用原狀態。收市後更新，月末才決定調倉，最快下一交易日收市模擬成交。每邊成本 0.25%。獨立於主選股及富途持倉，唔會落單。</p>
@@ -1830,9 +1949,11 @@
       function bindP10(){
         const card=document.getElementById('p10-track');
         if(!card)return;
-        for(const button of card.querySelectorAll('[data-p10-open]')){
-          button.addEventListener('click',()=>openStockDossier(button.dataset.p10Open,'biz'));
-        }
+        bindP10Lookup(card);
+        card.addEventListener('click',event=>{
+          const link=event.target.closest('[data-p10-open]');
+          if(link&&Object.hasOwn(STOCKS,link.dataset.p10Open))openStockDossier(link.dataset.p10Open,'biz');
+        });
         card.querySelector('#p10-review').addEventListener('click',()=>{
           Object.assign(studyView,{model:'P10',period:0,fee:25});
           STATE.tab='auto';STATE.autoSubTab='lab';STATE.banner='';render();
@@ -2319,12 +2440,17 @@
           <p class="study-sub study-line">每次向前移一個月，相鄰期間有重疊。最大跌幅按每日淨值計。</p>`:''}
           <p class="study-note">${note}${short}${proxy}${esc(studyGuide[model][2])}</p>
           ${r.unknown?`<p class="study-note">有 ${r.unknown} 筆結算未能核實，按最後估值七成計。</p>`:''}
-          <details><summary>逐年回報同計算方法</summary>
+          <details id="study-annual"><summary>逐年回報同計算方法</summary>
             <p class="study-line">${esc(studyGuide[model][1])}</p>
             <p class="study-sub study-line">每邊成本按實際成交額計，未計稅項。基準為同期含息回報。${s.title.includes("基金首")?"基金名單採用當時已公開嘅 Vanguard 全美股市基金首 500 隻。":""}各段從現金開始。</p>
             <table><caption class="study-sub">差距以百分點表示</caption><thead><tr><th>年份</th><th>策略</th><th>基準</th><th>差距</th></tr></thead><tbody>${annual}</tbody></table>
             ${s.end.startsWith('2026')?`<p class="study-sub study-line">* 2026 年只計至 ${s.end}。</p>`:''}
-          </details>`;
+          </details>
+          ${model==='P10'?`<details id="p10-early"><summary>早期壓力測試 · 1970–1994</summary>
+          <p class="study-sub study-line">另計 25 年，沿用每邊 ${studyPct(studyView.fee/100)} 成本。當時未全期有 SPY，熊市股票部分改用美股市值加權回報。同期市場年化 10.59%。</p>
+          <table><thead><tr><th>假設收回</th><th>扣費年化</th><th>最大跌幅</th></tr></thead><tbody>
+          ${({10:[[-9.86,98.77],[7.18,61.17],[14.28,36.62]],25:[[-10.85,98.87],[6.02,64.36],[13.04,36.62]],50:[[-12.47,99.03],[4.11,69.10],[11.00,36.63]]}[studyView.fee]||[]).map(([g,d],i)=>`<tr><td>${[0,70,100][i]}%</td><td>${studyPct(g)}</td><td>${studyPct(d)}</td></tr>`).join('')}</tbody></table>
+          <p class="study-sub study-line">53 宗退出未能核實實際對價。三種假設均未達 20%，呢段唔計入上方回測，亦無用嚟調整參數。</p></details>`:''}`;
       }
       function studyCard(){
         return `<section id="study-review" tabindex="-1" class="hud-card study-review" aria-labelledby="study-title">

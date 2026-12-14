@@ -17,20 +17,32 @@ RETAIN = 20
 
 def rate(prices: Sequence[float], changes: Sequence[float]) -> float | None:
     """Return six-month total return if the price/history/trend screen passes."""
+    result = assess(prices, changes)
+    return result["momentum"] if result["reason"] == "PASS" else None
+
+
+def assess(prices: Sequence[float], changes: Sequence[float]) -> dict:
+    """Explain the first failing rule in the same order as the monthly scorer."""
     if len(changes) != 252 or len(prices) != 20:
-        return None
+        return {"reason": "HISTORY"}
     if not isfinite(prices[-1]) or prices[-1] < 5:
-        return None
+        return {"reason": "PRICE"}
     if sum(isfinite(p) and p > 0 for p in prices) < 18:
-        return None
+        return {"reason": "TRADING"}
     last = changes[-126:]
     if not all(isfinite(r) and r > -1.0 for r in last):
-        return None
+        return {"reason": "HISTORY"}
     gross = prod(1.0 + r for r in last)
-    if not isfinite(gross) or gross <= 1.0 + max(0.0, max(last)):
-        return None
+    if not isfinite(gross):
+        return {"reason": "HISTORY"}
     if sum(isfinite(r) and r > -1.0 for r in changes[:126]) < 114:
-        return None
+        return {"reason": "HISTORY"}
+    best = max(last)
+    stats = {"momentum": gross - 1.0, "ex_best": gross / (1.0 + best) - 1.0}
+    if gross <= 1.0:
+        return {"reason": "MOMENTUM", **stats}
+    if gross <= 1.0 + best:
+        return {"reason": "ONE_DAY", **stats}
     # The oldest of 252 closing levels includes the first return. Work backwards
     # to avoid quantizing intermediate adjusted closes or using a terminal price.
     level = 1.0
@@ -39,9 +51,14 @@ def rate(prices: Sequence[float], changes: Sequence[float]) -> float | None:
         if isfinite(change) and change > -1.0:
             level /= 1.0 + change
         trail.append(level)
-    if fsum(trail[:200]) >= 200.0 or 0.85 * max(trail) > 1.0:
-        return None
-    return gross - 1.0
+    total = fsum(trail[:200])
+    high = max(trail)
+    stats.update(vs_sma=200.0 / total - 1.0, vs_high=1.0 / high - 1.0)
+    if total >= 200.0:
+        return {"reason": "TREND", **stats}
+    if 0.85 * high > 1.0:
+        return {"reason": "HIGH", **stats}
+    return {"reason": "PASS", **stats}
 
 
 def rank(candidates: Iterable[tuple[str | int, str | int, float]]) -> list:

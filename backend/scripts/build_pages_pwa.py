@@ -496,6 +496,12 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         from app.market_ledger import publish_health
         publish_health(out_dir,scan_res,stocks_payload)
         scan_res["full_market_audit"].pop("decisions",None)
+        # Include only the lookup tied to the first complete observation, after
+        # archiving the scan. No extra stock-specific network requests are needed.
+        from app.p10_lookup import read_lookup
+        lookup = read_lookup(out_dir, audit.get("p10"))
+        if lookup:
+            audit["p10_lookup"] = lookup
         for run in scanner_status.get("recent_runs",[]):
             run.get("regime_snapshot",{}).pop("full_market_audit",None)
     meta_payload = {

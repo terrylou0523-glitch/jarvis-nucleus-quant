@@ -7,3 +7,5 @@
 * [第二套計法](verify.py) 以股數、開收市價及求根法重建交易費。ETF 另由日線獨立再算分數和市場狀態。訓練期的 [覆核紀錄](out/check_train.csv) 可比較逐日淨值差異。
 * [開發期](in/settlements_training.csv) 與 [最後檢驗期](in/settlements_validation.csv) 的收購結算表附 SEC 證據，僅供已持有而缺少下一個市價的標的以合約對價退出。換股以當時未經後續拆股調整的接收方開市價估算，非流通或有權利估值為零，並對全筆結算金額扣成本。20 個交易日仍無可追溯終值或樣本截止未能估值，將本金撇銷。中斷報價日不能新買或假設可賣。資料覆蓋、識別碼、分拆和舊版本價源仍有限制。
 * 報價、持倉檔及供應商原始資料不放進 Git。重算時使用相同輸入資料，先跑 `python fit.py` 及 `python verify.py`，之後 `python evaluate.py` 會核對分段、參數和檔案雜湊。若資料版本變了要另外開一輪，保留舊測試證據。獨立單元測試可直接用 `python -m pytest -q test_strategy.py`。
+
+[結果與限制](../../docs/strategy-results-v6.md) 包含五個事前入圍者及三個事後觀察組合。執行 `python postmortem.py` 會在原評估完成後輸出三個觀察組合的敏感度分析，不影響選擇或上線判斷。

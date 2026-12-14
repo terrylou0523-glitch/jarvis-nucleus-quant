@@ -1,0 +1,6 @@
+code,passes,wins,best_excess_year,remaining_total,spy_remaining_total,risk_limit,failed,pass_development,pass_walk,pass_normal,pass_stress,pass_beat_normal,pass_beat_stress,pass_risk_normal,pass_risk_stress,pass_consistency,pass_omit_best
+A112J,False,3,2025,0.222872415694,1.03169554868,0.38717263786,walk|normal|stress|beat_normal|beat_stress|risk_normal|risk_stress|consistency|omit_best,True,False,False,False,False,False,False,False,False,False
+B212J,False,2,2024,0.19599715541,0.891549222485,0.38717263786,normal|stress|beat_normal|beat_stress|consistency|omit_best,True,True,False,False,False,False,True,True,False,False
+C212J,False,0,2025,0.182647347261,1.03169554868,0.38717263786,normal|stress|beat_normal|beat_stress|consistency|omit_best,True,True,False,False,False,False,True,True,False,False
+D203J,False,2,2022,0.947746329768,1.91614185966,0.38717263786,normal|stress|beat_normal|beat_stress|consistency|omit_best,True,True,False,False,False,False,True,True,False,False
+E103J,False,1,2020,0.0561235264483,1.0288652873,0.38717263786,normal|stress|beat_normal|beat_stress|consistency|omit_best,True,True,False,False,False,False,True,True,False,False

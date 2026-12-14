@@ -101,6 +101,7 @@ def simulate(
     exclude=None,
     no_cash=False,
     detail=False,
+    decide_order=next_order,
 ):
     assert 0.0 <= fallback <= 1 and bps >= 0 and delay in (0, 1)
     assert not delay or fixed is not None
@@ -126,7 +127,7 @@ def simulate(
         if fixed is not None:
             order = fixed.get(h - delay)
         else:
-            order = next_order(p, h, settings, book, bull)
+            order = decide_order(p, h, settings, book, bull)
             if order is not None:
                 plan[h] = order
         locked = set()

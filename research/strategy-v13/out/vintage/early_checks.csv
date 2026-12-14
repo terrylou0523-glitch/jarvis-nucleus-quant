@@ -1,0 +1,3 @@
+code,bps,wins,periods,highest_year,other_total,other_us,majority,omit_best,best_asset,one_day_later,one_day_later_dd,one_day_later_unknown,no_interest,no_interest_dd,no_interest_unknown,omit_top,omit_top_dd,omit_top_unknown
+D08W,10,4,7,2008,1.08269057967,0.995044985229,True,True,645b0648558c,0.124239328921,0.295018748375,0,0.093412661322,0.305449414492,0,0.0826807753521,0.303921749721,0
+D08W,25,4,7,2008,0.815388896693,0.995044985229,True,False,645b0648558c,0.102368392059,0.303189565608,0,0.0721256231937,0.313495639061,0,0.0620262680567,0.325900305253,0

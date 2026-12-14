@@ -1,0 +1,3 @@
+code,bps,wins,periods,highest_year,other_total,other_us,majority,omit_best,best_asset,one_day_later,one_day_later_dd,one_day_later_unknown,no_interest,no_interest_dd,no_interest_unknown,omit_top,omit_top_dd,omit_top_unknown
+D08W,10,2,2,2026,0.240342758905,0.173209067461,True,True,WDC,0.245310238424,0.346276742201,0,0.198216367487,0.357282759839,0,0.107205424126,0.357282759839,0
+D08W,25,2,2,2026,0.217672898272,0.173209067461,True,True,WDC,0.219234885429,0.35174286492,0,0.173130325055,0.362653740396,0,0.084315635063,0.362653740396,0

@@ -1,0 +1,30 @@
+{
+  "archive": {
+    "url": "https://www.sec.gov/Archives/edgar/daily-index/bulkdata/submissions.zip",
+    "size": 1585130406,
+    "last_modified": "Sat, 12 Dec 2026 05:58:52 GMT",
+    "sha256": "6afb3649c235d1d68e58e407c8221dd935b0c01888b09cb743f3281409195f31"
+  },
+  "extraction": {
+    "members": 1002323,
+    "docs": 34003,
+    "matched": 29714,
+    "requested": 29714,
+    "raw_hits": 420372,
+    "no_items": 3,
+    "missing_files": []
+  },
+  "local_checksums": {
+    "need.csv": "fd603186e9c1f6658117dfbf2f35c862b16743288eb2f84cebd3d0a37e174a2b",
+    "events.csv.gz": "58f2b457b5965be7bc5e0c465ed9d68194073bf1ab3e8377fe7df6654b5e24a1",
+    "vintage.csv.gz": "54718acda81037fec789d7a50b00e4f92e32bba81f6c02e13408df3c45c63480",
+    "transfer.csv.gz": "d055a612cf07e3102cfa13172a0ff4d174a063540d6f5e2b24274a7d8adb69bb",
+    "company.csv": "187698e037201ad1ed9f44eba42659f19f4ec54d8be30b8694013ae2bdea723b",
+    "names.json": "94b09898a05d81881b7f3fe3359eb04a2079247c5ca3aa95196b379a5709ac0f",
+    "vintage_orders.json": "d840d714d33cddd6d1910aab803b872498af0a683c0bb86e87708af7d488f893",
+    "vanguard_orders.json": "90ede6d0cb14d67179f4f84bf5a08176d539dfe6597d208c7c47e70ea3f942cb",
+    "sp500_orders.json": "ff8f3dbecf40dbed5325442983cce8aed2b1e645732f874b53db6c0723525d42",
+    "notices.csv.gz": "332f4f7645dd90506358cecbefc5016d2491ece3539e97e8486665cf79689c02",
+    "review-sec.json": "d32a0bdcf3627b78ad54445932ff5a2c8b680877a2414e3cf34dae57a2f357f1"
+  }
+}

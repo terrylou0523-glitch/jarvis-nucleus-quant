@@ -16,6 +16,18 @@ import statistics, math
 from app.forward_research import ET, MODES, ranked_candidates, replay
 
 
+def strategy_candidates(day, side, targets):
+    """Expose the ranked ticker lists for this close without any order parameters."""
+    return {
+        "day": day,
+        "side": side,
+        "by_mode": {
+            mode: [pick["ticker"] for pick in picks]
+            for mode, picks in targets.items()
+        },
+    }
+
+
 def write_gzip(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     with gzip.open(path, "wt", encoding="utf-8") as stream:
@@ -228,6 +240,9 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         persist_source(out, "SPY", day, spy_close, [])
     ready = audit.get("ranking_ready", False)
     audit["candidate_counts"] = {key: len(value) for key, value in targets.items()}
+    audit["strategy_candidates"] = strategy_candidates(
+        day, regime.get("market_side"), targets
+    )
     obs = dict(
         ready=ready,
         universe_momentum=market_momentum(audit.get("discovered_candidates", [])),

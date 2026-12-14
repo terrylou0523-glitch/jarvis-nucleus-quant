@@ -27,7 +27,7 @@ if(!process.env.JARVIS_TEST_SNAPSHOT){
  }
 }
 const wait=()=>new Promise(resolve=>setImmediate(resolve))
-async function simulate(route='',scope='quote:read trade:read',offline=false,multiple=false) {
+async function simulate(route='',scope='quote:read trade:read',offline=false,multiple=false,earlyScan=false) {
  const dom=new JSDOM(root,{url:origin+'/'+route,runScripts:'outside-only'})
  const w=dom.window,d=w.document
  const el=id=>d.getElementById(id)
@@ -40,6 +40,7 @@ async function simulate(route='',scope='quote:read trade:read',offline=false,mul
   const body=opts?.body?JSON.parse(opts.body):null
   calls.push({path,body})
   if(path==='/snapshot')return offline?Response.json({},{status:502}):Response.json(initial)
+  if(path==='/charts')return Response.json({version:initial.meta.chart_version,charts:{}})
   if(path==='/market')return Response.json({stocks:{},confirmed:false})
   if(path==='/status')return Response.json({scope,csrf:'protected-value'})
   if(path==='/read'){
@@ -60,6 +61,7 @@ async function simulate(route='',scope='quote:read trade:read',offline=false,mul
  const append=d.body.append.bind(d.body)
  d.body.append=child=>{append(child);if(child.src===origin+'/main.js'){try{w.eval(main);child.onload()}catch(e){console.error(e.stack);throw e}}}
  w.eval(await (await real('/boot.js')).text())
+ if(earlyScan)el('nav-scan').click()
  await wait()
  assert.deepEqual(errors,[])
  return {dom,w,d,el,calls,errors}
@@ -259,7 +261,7 @@ test('Gemini key is not loaded without opt-in and can be removed',async()=>{
 test('scenario and strategy tabs render without activating any broker reads',async()=>{
  const {w,d,el,calls,errors}=await simulate()
  try{
-   el('nav-stock').click();el('dd-sub-chart').click()
+   el('nav-stock').click();el('dd-sub-chart').click();await wait()
    assert.ok(el('sl-hurdle')||el('jarvis-scroll').textContent.includes('核實'))
    el('nav-auto').click();d.querySelector('[data-asub="lab"]').click()
    assert.ok(el('jarvis-scroll').textContent.includes('策略對照'))
@@ -311,5 +313,111 @@ test('regime research separates ETF holdout and paper stocks, no broker read',as
    await wait()
    assert.equal(calls.filter(c=>c.path==='/read').length,0)
    assert.deepEqual(errors,[])
+ }finally{w.close()}
+})
+
+function mockClose(w, side) {
+  const meta=w.__META__, day=meta.as_of_date
+  const signal={rule:'E',day,side,close:side==='BULL'?105:95,sma200:100}
+  Object.assign(meta.risk_dashboard.regime,{
+    signal,market_side:side,regime_verified:true,new_entries_allowed:true,
+    natural_regime:side==='BULL'?'BULL_CONFIRMED':'BEAR_DEFENSIVE',
+  })
+  const a=meta.full_market_audit
+  Object.assign(a,{market_signal:signal,market_side:side,quote_reference_session:day,
+    ranking_ready:true,entry_ready:false,session_confirmed:true,intraday:null,
+    strategy_candidates:{side,day,by_mode:{
+      VALUE:['HIGH','RISK','OLD','EXIT','TRIM','PREF-PH'],VALUE_MOMENTUM:['HIGH'],
+      BLEND_FIXED:['MED','LOW'],BLEND_FULL:['MED','LOW'],BLEND_CASH:['MED','LOW'],
+      GARP:['MED','LAG','STOP','BAD','PENDING','STALE'],QUALITY_GROWTH:['ZZZ','AAA','TEST'],
+    }}})
+  for(const t of new Set(Object.values(a.strategy_candidates.by_mode).flat())){
+    w.__STOCKS__[t]={row:{ticker:t,name:t,price:24,stop:t==='STOP'?25:19,
+      quote_date:t==='OLD'?'2000-01-01':day,gate:'PASS',quote_hold:t==='STALE',
+      financial_hold:t==='PENDING',trade_hold:t==='BAD',supplement:t==='LAG'?'extra':null,
+      regime_hold:false,defensive_ok:t!=='RISK',action:t==='EXIT'?'EXIT_OVERVALUED_FULL':t==='TRIM'?'TRIM_50_PERCENT':'HOLD_MONITOR',
+      research_action:['RISK','HIGH'].includes(t)?'STRONG_BUY':undefined,
+      res_score:({RISK:78,HIGH:77,MED:68,LOW:94})[t]||56,sector:'Tech',rs:65,mcap:2000000000}}
+  }
+  delete w.__STOCKS__.TEST.row.quote_date
+  return a
+}
+const priorityCodes=d=>Array.from(d.querySelectorAll('.priority-pick'),b=>b.dataset.openTicker)
+test('auto ranking uses the verified side, collapses repeated budgets and separates observation from orders',async()=>{
+ const {w,d,el,calls,errors}=await simulate()
+ try{
+   for(const side of ['BEAR','BULL']){
+     const a=mockClose(w,side)
+     el('nav-scan').click()
+     const want=['HIGH','MED','LOW','AAA','ZZZ']
+     if(side==='BULL')want.unshift('RISK')
+     assert.deepEqual(priorityCodes(d),want)
+     assert.equal(el('priority-route').dataset.side,side)
+     assert.match(el('priority-route').textContent,/只供觀察/)
+     assert.equal(d.querySelector('[data-open-ticker="MED"]').dataset.tier,'1')
+     assert.equal(d.querySelector('[data-open-ticker="LOW"]').dataset.tier,'2')
+     const q=el('scr-search'); q.value='aaa'; q.dispatchEvent(new w.Event('input'))
+     assert.deepEqual(priorityCodes(d),['AAA'])
+     el('clear-priority').click();assert.deepEqual(priorityCodes(d),want)
+     a.strategy_candidates.day='2001-01-01'
+     el('nav-scan').click();assert.deepEqual(priorityCodes(d),[])
+     assert.match(el('jarvis-scroll').textContent,/未同步/)
+   }
+   const a=mockClose(w,'BEAR')
+   a.ranking_ready=false
+   el('nav-scan').click(); assert.deepEqual(priorityCodes(d),[])
+   a.ranking_ready=true
+   w.__META__.risk_dashboard.regime.regime_verified=false
+   el('nav-scan').click();assert.match(el('priority-route').textContent,/待核實/)
+   assert.deepEqual(priorityCodes(d),[])
+   assert.deepEqual(errors,[])
+   assert.ok(!calls.some(x=>x.path==='/read'))
+ }finally{w.close()}
+})
+
+test('returning via the dock restores scan priorities and uses the close, not the manual risk trial',async()=>{
+ const {w,d,el,errors}=await simulate()
+ try{
+   el('nav-my').click();el('my-sub-shield').click()
+   d.querySelector('[data-regime="BULL_CONFIRMED"]').click(); await wait()
+   el('nav-scan').click();el('eng-value').click()
+   assert.equal(el('eng-value').getAttribute('aria-pressed'),'true')
+   mockClose(w,'BEAR')
+   el('nav-scan').click()
+   assert.equal(el('eng-priority').getAttribute('aria-pressed'),'true')
+   assert.equal(el('hdr-regime-pill').textContent,'熊市防守')
+   assert.ok(!priorityCodes(d).includes('RISK'))
+   assert.deepEqual(errors,[])
+ }finally{w.close()}
+})
+
+test('published watchlist opens the actual dossier, preserves automatic priority on back and avoids brokerage reads',async()=>{
+ const {w,d,el,calls,errors}=await simulate()
+ try{
+   el('nav-scan').click()
+   const codes=priorityCodes(d)
+   const a=w.__META__.full_market_audit
+   if(a.strategy_candidates && a.ranking_ready && a.market_signal){
+     console.log('Published auto ranking',a.quote_reference_session,a.market_side,codes.join(' '))
+     const data=new Set(Object.values(a.strategy_candidates.by_mode).flat())
+     assert.ok(codes.every(t=>data.has(t)))
+     assert.equal(codes.length,new Set(codes).size)
+     assert.ok(codes.every(t=>a.market_side!=='BEAR'||w.__STOCKS__[t].row.defensive_ok))
+     if(codes.length){
+       d.querySelector('.priority-pick').click()
+       assert.ok(el('dd-back'))
+       el('dd-back').click();assert.deepEqual(priorityCodes(d),codes)
+     }
+   }
+   assert.deepEqual(errors,[]);assert.ok(!calls.some(x=>x.path==='/read'))
+ }finally{w.close()}
+})
+
+test('a scan tap while snapshot is loading opens priorities when the data arrives',async()=>{
+ const {w,el,calls}=await simulate('','quote:read',false,false,true)
+ try{
+   assert.equal(el('eng-priority').getAttribute('aria-pressed'),'true')
+   assert.ok(el('priority-route'))
+   assert.deepEqual(calls.map(c=>c.path),['/snapshot'])
  }finally{w.close()}
 })

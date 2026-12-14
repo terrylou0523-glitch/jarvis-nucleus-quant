@@ -207,6 +207,34 @@
       border: none;
       background: transparent;
     }
+    .priority-route,.priority-pick{display:block;width:100%;text-align:left;border:1px solid #184157;border-radius:15px;background:linear-gradient(115deg,#0b2036,#081426);padding:12px 14px;color:#a9c5db;font-size:.875rem;line-height:1.55;font-variant-numeric:tabular-nums}
+    .priority-route{--accent:#ffbe54;background:linear-gradient(112deg,#10283b,#0b1929)}
+    .priority-route[data-side=BULL]{--accent:#50edaf}
+    .priority-line,.priority-symbol{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+    .priority-route strong,.priority-route b{color:var(--accent)}
+    .priority-route strong{font-size:1.125rem}
+    .priority-route strong span,.priority-mode{font-size:.875rem;font-weight:500}
+    .priority-route>p{margin:4px 0;font-size:.84rem}
+    .priority-route>.priority-line:last-child{display:block}
+    .priority-method{float:right;color:#b9ccdf;font-size:.875rem}
+    .priority-method[open]{float:none;padding-top:.5rem}
+    .priority-method summary{color:#5ce9fa;cursor:pointer}
+    .priority-method p{margin:.5rem 0}
+    .priority-pick{--rank:#a7bed4;--tint:#173147;cursor:pointer}
+    .priority-pick[data-tier="0"]{--rank:#4bf2b2;--tint:#093933;border-color:#20705e}
+    .priority-pick[data-tier="1"]{--rank:#59e5fa;--tint:#073848}
+    .priority-pick:focus-visible,.priority-pick:hover{border-color:var(--rank)}
+    .priority-index{font-family:monospace;color:var(--rank);font-size:1rem}
+    .priority-symbol strong,.priority-price{font-size:1.125rem;color:#f0f8ff}
+    .priority-symbol{flex-wrap:wrap;justify-content:flex-start}
+    .priority-level{font-weight:600;font-size:.85rem;padding:1px 7px;border-radius:6px;background:var(--tint);color:var(--rank)}
+    .priority-company{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+    .priority-signals{color:#e1f1ff;margin:8px 0;font-size:1rem}
+    .priority-stats{border-top:1px solid #19394e;padding-top:7px;flex-wrap:wrap}
+    .priority-toolbar{display:grid;grid-template-columns:1.3fr repeat(3,1fr);gap:3px;font-size:.875rem}
+    .priority-toolbar button{padding:10px 0;border-radius:9px}
+    .priority-route + .hud-card #scr-search{font-size:1rem}
+    .priority-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px}
   </style>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -474,11 +502,11 @@
         newsFilter: 'ALL',      // ALL | BEARISH | BULLISH
         macroBriefOpen: false,
         // Scan state
-        engineMode: 'resonance', // resonance | value | mm
+        engineMode: 'priority', // priority | resonance | value | mm
         preset: 'COMPOSITE_ALPHA',
         sector: 'ALL',
         search: '',
-        minMcap: 200000000,
+        minMcap: 0,
         onlyPass: false,
         onlyActionable: false,
         filtersOpen: false,
@@ -908,6 +936,11 @@
 
       function syncHeader() {
         const rk = computeUserRisk();
+        if (STATE.tab === 'scan') {
+          const side = confirmedRoute()?.side;
+          rk.regime = {regime:side==='BULL'?'BULL_CONFIRMED':side==='BEAR'?'BEAR_DEFENSIVE':'PENDING',
+            shortZh:side==='BULL'?'牛市進取':side==='BEAR'?'熊市防守':'待核實'};
+        }
         document.getElementById('hdr-sub').textContent = `${Object.keys(STOCKS).length} 美股 · ${META.as_of_date.slice(5)}`;
         const rp = document.getElementById('hdr-regime-pill');
         const isl = document.getElementById('island-regime');
@@ -1556,7 +1589,7 @@
             openStockDossier(b.dataset.ticker, 'biz');
           }));
           document.querySelectorAll('.jump-eng-btn').forEach((b) => b.addEventListener('click', () => {
-            STATE.engineMode = b.dataset.jumpEngine;
+            resetScan(b.dataset.jumpEngine);
             STATE.tab = 'scan';
             render();
           }));
@@ -1580,6 +1613,127 @@
       // ==========================================
       // TAB 2: 選股 (SCAN - Separated 3-Engine Screening)
       // ==========================================
+      // Only a complete close can drive this list. The SHIELD override is a local trial.
+      const priorityFamilies = {
+        RESONANCE:'雙引擎共振', VALUE:'價值折讓', MM_VCP:'動能收縮', MM_FIXED_1PCT:'動能收縮',
+        MOM_12_2:'中期動量', BLEND_FULL:'動量與盈利能力', BLEND_HALF:'動量與盈利能力',
+        BLEND_CASH:'動量與盈利能力', BLEND_FIXED:'動量與盈利能力',
+        VCP_STAGED:'確認突破', BREAKOUT_55:'55 日突破', QUALITY_GROWTH:'優質增長',
+        GARP:'合理估值增長', EPS_REVISION:'盈利預測上調', EARNINGS_DRIFT:'業績後延續', SECTOR_ROTATION:'行業強勢',
+      };
+
+      function confirmedRoute() {
+        const a = META.full_market_audit, b = META.risk_dashboard?.regime, s = a?.market_signal;
+        if (!s || !['BULL','BEAR'].includes(s.side) || s.rule !== 'E' ||
+            !Number.isFinite(s.close) || s.close <= 0 || !Number.isFinite(s.sma200) || s.sma200 <= 0 ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(s.day) || s.day !== META.as_of_date || a.quote_reference_session !== s.day ||
+            a.session_confirmed !== true || b?.regime_verified !== true ||
+            b.natural_regime !== (s.side === 'BULL' ? 'BULL_CONFIRMED' : 'BEAR_DEFENSIVE') ||
+            a.market_side !== s.side || (b.market_side && b.market_side !== s.side) ||
+            (b.signal && (b.signal.side !== s.side || b.signal.day !== s.day))) return null;
+        return s;
+      }
+
+      function priorityList() {
+        const a = META.full_market_audit, signal = confirmedRoute();
+        const empty = reason => ({signal, items:[], reason});
+        if (!signal) return empty('收市訊號未核實，暫停自動排名。可切換其他分頁查閱個股。');
+        if (a.ranking_ready !== true) return empty('深度評分未達覆蓋門檻，待補掃完成後再排名。');
+        const batch = a.strategy_candidates;
+        if (batch && (batch.day !== signal.day || batch.side !== signal.side || !batch.by_mode))
+          return empty('名單與收市訊號未同步，請重新載入。');
+        const bear = signal.side === 'BEAR';
+        const names = new Map((a.discovered_candidates || []).map(x => [x.ticker, x.company_name]));
+        const source = batch?.by_mode || a.lab?.candidates || {};
+        const hits = new Map();
+        function add(ticker, mode) {
+          if (!Object.hasOwn(priorityFamilies,mode)) return;
+          if (!hits.has(ticker)) hits.set(ticker,new Set());
+          hits.get(ticker).add(priorityFamilies[mode]);
+        }
+        // VALUE_MOMENTUM is a union of VALUE and MM_VCP. The four BLEND budgets
+        // and the two MM risk sizes must not be treated as independent votes.
+        for (const [mode,tickers] of Object.entries(source)) {
+          if (Array.isArray(tickers)) for (const ticker of tickers) add(ticker,mode);
+        }
+        const items = [];
+        for (const [ticker, stock] of Object.entries(STOCKS)) {
+          const r = stock?.row;
+          if (!r || r.ticker !== ticker || r.quote_date !== signal.day ||
+              !['PASS','SECTOR_ROUTED'].includes(r.gate) || r.quote_hold !== false ||
+              r.financial_hold !== false || r.trade_hold !== false || r.regime_hold !== false ||
+              r.supplement || a.fund_scores?.[ticker] || (bear && r.defensive_ok !== true) ||
+              !Number.isFinite(r.price) || !Number.isFinite(r.stop) || r.stop <= 0 || r.price <= r.stop ||
+              /-P[A-Z]$/.test(ticker) || /\b(preferred|preference)\b/i.test([r.name,names.get(ticker)].join(' '))) continue;
+          const action = r.research_action || r.action;
+          if (!['STRONG_BUY','ACTIONABLE_BUY','HOLD_MONITOR','WAIT_FOR_BASE'].includes(action) ||
+              /^(EXIT_|TRIM_)/.test(r.action)) continue;
+          const prime = (r.research_quad || r.quad) === 'PRIME_RESONANCE';
+          const value = ['STRONG_BUY','ACTIONABLE_BUY'].includes(action);
+          const momentum = r.st2 === true && r.vcp_p === true;
+          // Older snapshots only stored lab targets. Recover the three core
+          // signals for those closes without imputing unreported sleeve picks.
+          if (!batch) {
+            if (prime) add(ticker,'RESONANCE');
+            if (value) add(ticker,'VALUE');
+            if (momentum) add(ticker,'MM_VCP');
+          }
+          const reasons = Array.from(hits.get(ticker) || []);
+          if (!reasons.length) continue;
+          const primary = prime || value || momentum;
+          const tier = primary ? 0 : reasons.length > 1 ? 1 : 2;
+          const score = Number.isFinite(r.res_score) ? r.res_score : -Infinity;
+          items.push({r, tier, reasons, primary, score, prime});
+        }
+        items.sort((x,y) => x.tier - y.tier || Number(y.prime) - Number(x.prime) ||
+          y.reasons.length - x.reasons.length || y.score - x.score || x.r.ticker.localeCompare(y.r.ticker,'en'));
+        items.forEach((item,i) => {item.rank = i+1;});
+        return {signal,items,legacy:!batch,reason:items.length?'':'本輪未有同時符合策略及風險條件嘅股票。'};
+      }
+
+      function priorityIntro(board) {
+        const s=board.signal, a=META.full_market_audit;
+        const side=!s?'市況待核實':s.side==='BEAR'?'熊市防守':'牛市進取';
+        const watch=!s || a.entry_ready !== true || !!a.intraday || META.risk_dashboard.regime.new_entries_allowed !== true;
+        const gap=s?(s.close/s.sma200-1)*100:0;
+        return `<div id="priority-route" class="priority-route" data-side="${s?.side||'UNKNOWN'}">
+          <div class="priority-line"><strong>${side} <span>· 自動</span></strong><span>${s?esc(s.day)+' 收市':'等候收市'}</span></div>
+          ${s ? `<p>SPY $${s.close.toFixed(2)} · 200 日線 $${s.sma200.toFixed(2)} <b>${gap>0?'+':''}${gap.toFixed(2)}%</b></p>`:''}
+          <div class="priority-line"><span class="priority-mode">${watch?'只供觀察 · 未確認新買點':'策略候選 · 須另核對倉位風險'}</span>
+          <details class="priority-method"><summary>排名依據</summary>
+          <p>按 SPY 含息收市價自動切換。高於 200 日線 1% 轉牛市，低於或等於下界轉熊市。區間內沿用上次訊號。</p>
+          <p>牛市按原策略篩選。熊市另須過去 60 個共同交易日跑贏 SPY，波幅不高於 SPY。模擬股票上限 25%，每筆風險減半。</p>
+          <p>${board.legacy?'舊版快照只列可核實嘅核心訊號及實驗組候選。':'各模擬策略最多六隻，合併相同訊號。'}剔除資料待核、交易受限、優先股、減持或退出訊號，以及收市價已跌至止蝕位嘅股票。</p>
+          <p>高優先為共振、價值買入區或動能收縮，雙引擎共振排先。其餘由多組命中到單組觀察，依次按命中數、共振分及代號排序。優先度只代表研究次序。</p>
+          </details></div>
+        </div>`;
+      }
+
+      function priorityCard({r,rank,tier,reasons,score}) {
+        return `<button type="button" class="open-stock-btn priority-pick" data-open-ticker="${esc(r.ticker)}" data-rank="${rank}" data-tier="${tier}">
+          <div class="priority-line">
+            <span class="priority-symbol"><span class="priority-index">${String(rank).padStart(2,'0')}</span><strong>${esc(r.ticker)}</strong>
+            <span class="priority-level">${['高優先','中優先','低優先'][tier]}</span></span>
+            <strong class="priority-price">$${r.price.toFixed(2)}</strong>
+          </div>
+          <div class="priority-line"><span class="priority-company">${esc(r.name)}</span><span>收市價</span></div>
+          <div class="priority-signals">${reasons.map(esc).join(' · ')}</div>
+          <div class="priority-line priority-stats"><span>共振 ${formatMetric(score,1)}</span><span>RS ${formatMetric(r.rs,0)}</span><span>止蝕 $${r.stop.toFixed(2)}</span></div>
+        </button>`;
+      }
+
+      function resetScan(mode='priority') {
+        Object.assign(STATE,{engineMode:mode,preset:'COMPOSITE_ALPHA',sector:'ALL',search:'',
+          minMcap:0,onlyPass:false,onlyActionable:false,filtersOpen:false});
+      }
+
+      function matchesScan(r) {
+        const query = STATE.search.trim().toUpperCase();
+        return (STATE.sector === 'ALL' || r.sector === STATE.sector) &&
+          (!query || r.ticker.includes(query) || String(r.name || '').toUpperCase().includes(query)) &&
+          (r.mcap || 0) >= STATE.minMcap;
+      }
+
       function getScreenerRows() {
         let list = Object.values(STOCKS).map((s) => s.row);
         if (STATE.engineMode === 'value' && META.presets[STATE.preset]) {
@@ -1589,9 +1743,7 @@
           list = out;
         }
         list = list.filter((r) => {
-          if (STATE.sector !== 'ALL' && r.sector !== STATE.sector) return false;
-          if (STATE.search && !r.ticker.includes(STATE.search.toUpperCase()) && !r.name.toUpperCase().includes(STATE.search.toUpperCase())) return false;
-          if ((r.mcap || 0) < STATE.minMcap) return false;
+          if (!matchesScan(r)) return false;
           if (STATE.onlyPass && r.gate !== 'PASS' && r.gate !== 'SECTOR_ROUTED') return false;
           if (STATE.onlyActionable) {
             if (!eligible(r) || !getEffectiveRegime().allowed) return false;
@@ -1616,7 +1768,13 @@
       }
 
       function renderScan() {
-        const rows = getScreenerRows();
+        const auto = STATE.engineMode === 'priority';
+        const board = auto ? priorityList() : null;
+        const rows = auto ? board.items.filter(item => matchesScan(item.r)) : getScreenerRows();
+        const searchTicker = STATE.search.trim().toUpperCase();
+        const exactOther = auto && searchTicker && Object.hasOwn(STOCKS,searchTicker) &&
+          !rows.some(item => item.r.ticker === searchTicker);
+        const narrowed = !!(searchTicker || STATE.minMcap || STATE.sector !== 'ALL');
         const sectors = ['ALL', ...Array.from(new Set(Object.values(STOCKS).map((s) => s.row.sector)))];
         const presets = [
           ['COMPOSITE_ALPHA', '綜合 Alpha'], ['MAGIC_FORMULA', '神奇公式'], ['ACQUIRERS_MULTIPLE', '收購者倍數'],
@@ -1629,15 +1787,14 @@
         };
 
         const html = `
-          <!-- Clean 3-Engine Segmented Switch -->
-          <div class="seg-bar grid grid-cols-3 gap-1 text-xs">
-            <button id="eng-resonance" type="button" data-eng="resonance" class="eng-btn py-2 rounded-lg transition-colors ${STATE.engineMode === 'resonance' ? 'seg-active' : 'text-[#84a9c9]'}">⚡ 雙引擎共振</button>
-            <button id="eng-value" type="button" data-eng="value" class="eng-btn py-2 rounded-lg transition-colors ${STATE.engineMode === 'value' ? 'seg-active-gold' : 'text-[#84a9c9]'}">💎 純價值引擎</button>
-            <button id="eng-mm" type="button" data-eng="mm" class="eng-btn py-2 rounded-lg transition-colors ${STATE.engineMode === 'mm' ? 'seg-active' : 'text-[#84a9c9]'}">🚀 純動能 VCP</button>
+          <div class="seg-bar priority-toolbar" role="group" aria-label="選股方式">
+            ${[['priority','自動排名'],['resonance','共振'],['value','價值'],['mm','動能']].map(([id,title])=>
+              `<button id="eng-${id}" type="button" data-eng="${id}" aria-pressed="${STATE.engineMode===id}" class="eng-btn ${STATE.engineMode===id?'seg-active':'text-[#a9cde1]'}">${title}</button>`
+            ).join('')}
           </div>
-
+          ${auto ? priorityIntro(board) : ''}
           <section class="hud-card p-3 space-y-2.5">
-            <div class="text-xs text-[#84a9c9]">${descMap[STATE.engineMode]}</div>
+            ${auto?'':`<div class="text-xs text-[#a9cde1]">${descMap[STATE.engineMode]}</div>`}
 
             ${STATE.engineMode === 'value' ? `
               <div class="tab-strip flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-1">
@@ -1648,8 +1805,8 @@
             ` : ''}
 
             <div class="flex items-center gap-1.5">
-              <input id="scr-search" type="search" value="${esc(STATE.search)}" placeholder="搜尋代號或公司 (如 AAPL, LLY, KLAC)" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-xs" />
-              <button id="btn-toggle-filters" type="button" class="px-2.5 py-1.5 rounded-lg text-xs hud-sub text-[#00e5ff] shrink-0">篩選 ${STATE.filtersOpen ? '▴' : '▾'}</button>
+              <input id="scr-search" type="search" value="${esc(STATE.search)}" aria-label="搜尋代號或公司" placeholder="搜尋代號或公司" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-xs" />
+              <button id="btn-toggle-filters" type="button" class="px-2.5 py-1.5 rounded-lg text-xs hud-sub text-[#00e5ff] shrink-0">篩選${STATE.sector !== 'ALL' || STATE.minMcap ? ' •' : ''} ${STATE.filtersOpen ? '▴' : '▾'}</button>
               <button id="btn-open-custom" type="button" class="px-2.5 py-1.5 rounded-lg text-xs btn-gold font-bold shrink-0">+ 試算</button>
             </div>
 
@@ -1664,11 +1821,23 @@
                   <option value="200000000" ${STATE.minMcap === 200000000 ? 'selected' : ''}>市值 ≥ $200M</option>
                   <option value="10000000000" ${STATE.minMcap === 10000000000 ? 'selected' : ''}>市值 ≥ $10B</option>
                 </select>
-                <label class="inline-flex items-center gap-1.5"><input id="scr-pass" type="checkbox" ${STATE.onlyPass ? 'checked' : ''} /><span>只看法證過關</span></label>
-                <label class="inline-flex items-center gap-1.5"><input id="scr-act" type="checkbox" ${STATE.onlyActionable ? 'checked' : ''} /><span>只看精選買點</span></label>
+                ${auto?'':`<label class="inline-flex items-center gap-1.5"><input id="scr-pass" type="checkbox" ${STATE.onlyPass ? 'checked' : ''} /><span>只看法證過關</span></label>
+                <label class="inline-flex items-center gap-1.5"><input id="scr-act" type="checkbox" ${STATE.onlyActionable ? 'checked' : ''} /><span>只看精選買點</span></label>`}
               </div>
             ` : ''}
 
+            ${auto?`
+              <div class="priority-line text-sm">
+                <strong class="text-[#dbf2ff]" id="priority-count" aria-live="polite">${narrowed?`顯示 ${rows.length} / ${board.items.length} 隻`:`入選 ${rows.length} 隻`}</strong>
+                ${narrowed?'<button id="clear-priority" type="button" class="text-[#62e9ff]">清除篩選</button>':'<span class="text-[#a9cde1]">優先度由高至低</span>'}
+              </div>
+              ${exactOther?`<button type="button" data-open-ticker="${esc(searchTicker)}" class="open-stock-btn w-full text-left hud-sub p-3 text-sm text-[#5ce9fa]">${esc(searchTicker)} 未列於目前結果 · 查看個股資料</button>`:''}
+              ${rows.length?`<div class="priority-grid" id="priority-list">${rows.map(priorityCard).join('')}</div>`:
+                `<p class="text-sm text-[#c5ddf2]">${esc(board.reason || '目前篩選未有結果，試下清除篩選。')}</p>`}
+              <details class="text-sm"><summary class="text-[#a9cde1] py-2">全市場掃描進度及資料來源</summary>
+                ${coveragePanel(META.full_market_audit)}
+              </details>
+            `:`
             ${coveragePanel(META.full_market_audit)}
             ${rows.length?'':'<p class="text-sm">未有符合條件嘅股票。可切換到雙引擎共振，清除篩選再搜尋。</p>'}
             <div class="text-xs font-mono text-[#84a9c9]">共 ${rows.length} 檔美股 · 點選進入商業剖析、護城河與完整策略</div>
@@ -1722,11 +1891,17 @@
                 `;
               }).join('')}
             </div>
+            `}
           </section>
         `;
 
         document.getElementById('jarvis-scroll').innerHTML = html;
-        document.querySelectorAll('.eng-btn').forEach((b) => b.addEventListener('click', () => { STATE.engineMode = b.dataset.eng; renderScan(); }));
+        document.getElementById('clear-priority')?.addEventListener('click',()=>{resetScan();renderScan();});
+        document.querySelectorAll('.eng-btn').forEach((b) => b.addEventListener('click', () => {
+          if (b.dataset.eng === 'priority') resetScan();
+          else STATE.engineMode = b.dataset.eng;
+          renderScan();
+        }));
         document.querySelectorAll('.preset-btn').forEach((b) => b.addEventListener('click', () => { STATE.preset = b.dataset.preset; renderScan(); }));
         document.getElementById('btn-toggle-filters')?.addEventListener('click', () => { STATE.filtersOpen = !STATE.filtersOpen; renderScan(); });
         document.getElementById('btn-open-custom')?.addEventListener('click', () => document.getElementById('custom-modal').classList.remove('hidden'));
@@ -3238,7 +3413,7 @@
         document.getElementById('jarvis-scroll').scrollTop = 0;
       }
 
-      document.querySelectorAll('.dock-btn').forEach((b) => b.addEventListener('click', () => { STATE.tab = b.dataset.tab; STATE.banner = ''; render(); }));
+      document.querySelectorAll('.dock-btn').forEach((b) => b.addEventListener('click', () => { if (b.dataset.tab === 'scan') resetScan(); STATE.tab = b.dataset.tab; STATE.banner = ''; render(); }));
       document.getElementById('btn-frame-toggle')?.addEventListener('click', () => {
         STATE.wideFrame = !STATE.wideFrame;
         const sh = document.getElementById('jarvis-shell');
@@ -3307,6 +3482,10 @@
         const pIv = Number((price / Math.max(ivBase, 0.01)).toFixed(2));
         const plan = computeTradePlan({ equity: STATE.userPortfolio.risk_manager.account_equity, riskTier: 0.01, pivot, lastLow: low, atr14: atr });
 
+        if (Object.hasOwn(STOCKS,t) && STOCKS[t].row?.quote_date) {
+          alert('已有此股票嘅市場數據，請用另一個試算代號。');
+          return;
+        }
         STOCKS[t] = {
           row: {
             ticker: t, name: t + ' (自訂試算)', sector, price, mcap, beta: 1.05,
@@ -3338,6 +3517,7 @@
       });
 
       if (window.jarvisBroker?.startInFutu) showFutu(window.jarvisBroker.startSymbol);
+      else if (window.jarvisBroker?.startInScan) { STATE.tab='scan'; render(); }
       else render();
     })();
   </script>

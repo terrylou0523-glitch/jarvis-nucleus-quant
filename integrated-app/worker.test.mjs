@@ -273,3 +273,81 @@ test('snapshot only requests the complete fixed public data file and never forwa
  assert.match(r.headers.get('cache-control'),/no-store/)
  assert.deepEqual(await r.json(),data)
 })
+
+test('long numeric account IDs survive both MCP JSON layers, including SSE',async()=>{
+ const c=await login()
+ const wire='{"accounts":[{"acc_id":'+accountId+',"security_firm":"Broker","acc_type":"cash"}]}'
+ const formats=[
+   id=>new Response('{"jsonrpc":"2.0","id":"'+id+'","result":{"structuredContent":'+wire+'}}',{headers:{'content-type':'application/json'}}),
+   id=>Response.json({id,result:{content:[{type:'text',text:wire}]}}),
+   id=>new Response('event: message\ndata: {"id":'+id+',"result":{"structuredContent":{"data":'+wire+'}}}\n\n',{headers:{'content-type':'text/event-stream'}})
+ ]
+ for(const reply of formats){
+   const calls=mcp({account_authorized_trd_accs:reply})
+   const res=await run('/read',{action:'accounts'},c)
+   const body=await res.json()
+   assert.equal(res.status,200,body.error)
+   assert.equal(body.accounts.length,1)
+   assert.match(body.accounts[0].label,/3333$/)
+   assert.doesNotMatch(JSON.stringify(body),/99990000/)
+   const p=await run('/read',{action:'portfolio',key:body.accounts[0].key,currency:'USD'},c)
+   assert.equal(p.status,200)
+   assert.equal(calls.find(x=>x.name==='account_positions').arguments.acc_id,accountId)
+ }
+})
+test('text hints and wrapped JSON records do not hide an authorized account',async()=>{
+ const c=await login()
+ const record={accId:accountId,securityFirm:'Broker',accType:'margin'}
+ const wrap={accounts:[record]}
+ const fenced=['\u0060\u0060\u0060json',JSON.stringify({data:wrap}),'\u0060\u0060\u0060'].join('\n')
+ for(const result of [
+   {structuredContent:{},content:[{type:'text',text:'Authorized accounts'},{type:'text',text:fenced}]},
+   {structuredContent:{result:{data:{accounts:wrap}}}},
+   {structuredContent:{accountList:[record]}},
+   {content:[{type:'text',text:JSON.stringify(JSON.stringify(wrap))}]},
+   {content:[{type:'text',text:'Accounts:\n'+JSON.stringify(wrap)+'\nEnd of response.'}]},
+   {content:[{type:'text',text:JSON.stringify(record)}]},
+   {structuredContent:{data:[record]}}
+ ]){
+   mcp({account_authorized_trd_accs:id=>Response.json({id,result})})
+   const r=await run('/read',{action:'accounts'},c)
+   const data=await r.json()
+   assert.equal(r.status,200,data.error)
+   assert.match(data.accounts[0].label,/Broker.*margin.*3333/)
+   assert.doesNotMatch(JSON.stringify(data),/99990000/)
+ }
+})
+test('unknown account structure, rounded IDs and card numbers cannot authorize a query',async()=>{
+ const c=await login()
+ for(const payload of [
+    '{"accounts":[{"account_card_number":"9999000011112222"}]}',
+    '{"accounts":[{"acc_id":1.23456789901e+19}]}',
+    '{"accounts":[{"acc_id":"a/b"}]}',
+    '{"other":{"id":11112222}}',
+    'Unexpected response with private data'
+ ]){
+  const calls=mcp({account_authorized_trd_accs:id=>Response.json({id,result:{content:[{type:'text',text:payload}]}})})
+  const r=await run('/read',{action:'accounts'},c)
+  const out=await r.json()
+  assert.equal(r.status,502)
+  assert.ok(['accountList','accountId','accountText'].includes(out.error))
+  assert.doesNotMatch(JSON.stringify(out),/private|99990000|11112222/)
+  assert.equal(calls.length,1)
+ }
+})
+test('an empty authorized list is distinct from a broken reply',async()=>{
+ const c=await login()
+ mcp({account_authorized_trd_accs:id=>Response.json({id,result:{structuredContent:{accounts:[]}}})})
+ const r=await run('/read',{action:'accounts'},c)
+ assert.deepEqual(await r.json(),{accounts:[]})
+})
+test('buffered SSE from a plain-text gateway preserves numeric IDs and checks the RPC request ID',async()=>{
+ const c=await login()
+ for(const valid of [true,false]){
+   mcp({account_authorized_trd_accs:id=>new Response('event: message\ndata: {"id":'+(valid?id:id+1)+',"result":{"structuredContent":{"accounts":[{"acc_id":'+accountId+'}]}}}\n\n')})
+   const r=await run('/read',{action:'accounts'},c)
+   const out=await r.json()
+   if(valid)assert.match(out.accounts[0].label,/3333$/)
+   else assert.equal(out.error,'rpcReply')
+ }
+})

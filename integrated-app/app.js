@@ -19,6 +19,11 @@ const amount=(n,d=2)=>Number.isFinite(n)?n.toLocaleString('en-US',{minimumFracti
 const money=(n,c='USD')=>Number.isFinite(n)?(c==='USD'?'US$':c==='HKD'?'HK$':(c||'')+' ')+amount(n):'—'
 const percent=n=>(n>0?'+':'')+amount(n)+'%'
 const messages={
+  accountText:'富途未回傳可讀取嘅賬戶資料。請稍後重試，持續出錯可提供代碼 F01。',
+  accountList:'未能辨認富途嘅賬戶列表格式。請提供代碼 F02，毋須傳送賬戶資料。',
+  accountId:'未能精確核實富途賬戶編號，已停止查詢。請提供代碼 F03。',
+  mcpStart:'富途連線初始化失敗，請稍後重試。代碼 M01。',
+  rpcReply:'未能核實富途伺服器回覆，請重試。代碼 M02。',
   stale:'Jarvis已更新，請再撳一次連接或中斷按鈕。',origin:'頁面驗證已過期，請重新開啟Jarvis。',
   ok:'富途授權完成。你可以核對報價或讀取已授權賬戶。',bye:'本機已中斷連線。如要撤銷富途端授權，請到富途控制台處理。',
   cancel:'今次未完成授權。',state:'驗證已過期或瀏覽器唔相符，請喺同一瀏覽器重新連接。',
@@ -158,6 +163,7 @@ async function read(body,root,render){
  catch(e){
    if(e.message==='reauth'){location.replace('/?auth=reauth');return}
    root.append(create('p',reason(e.message),'warn'))
+  if(body.action==='accounts')el('accounts').textContent='重新讀取賬戶列表'
  }finally{wait.remove();busy=false;buttons.forEach(n=>n.disabled=false)}
 }
 el('search').onsubmit=async e=>{
@@ -176,6 +182,7 @@ el('accounts').onclick=()=>{
  el('portfolio').hidden=true
  el('account').replaceChildren()
  read({action:'accounts'},el('portfolioData'),({accounts})=>{
+  el('accounts').textContent='更新賬戶列表'
   if(!accounts.length){el('portfolioData').append(create('p','未有可讀取嘅賬戶，請核對富途授權範圍。'));return}
   for(const {key,label} of accounts)el('account').add(new Option(label,key))
   el('portfolio').hidden=false

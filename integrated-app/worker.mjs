@@ -91,9 +91,80 @@ async function callback(store,p) {
     return 'ok'
   } catch(e) {return ['scope','cookie','network'].includes(e.message)?e.message:'oauth'}
 }
+// Preserve the exact integer lexeme before a long broker ID can be rounded.
+// Match complete JSON strings first, so encoded inner text is left untouched
+// until its own parse. Never infer an ID from an account card number.
+function wireJSON(text) {
+  if(/\d{16}/.test(text)){
+    text=text.replace(/"(?:[^"\\]|\\.)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g,raw=>
+      /^\d{16,}$/.test(raw)?'"'+raw+'"':raw)
+  }
+  return JSON.parse(text)
+}
+function decodeText(value) {
+  const s=value.trim()
+  try {return wireJSON(s)} catch {}
+  // Some MCP responses include a code fence or descriptive lines.
+  const fence=s.match(/\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}/i)
+  const candidate=fence?.[1]??s.match(/(?:^|\n)\s*([\[{][\s\S]*[\]}])\s*(?:\n|$)/)?.[1]
+  if(candidate)try{return wireJSON(candidate)}catch{}
+  return undefined
+}
+const isRecord=o=>o!=null&&typeof o==='object'&&!Array.isArray(o)
+const accountKey=a=>a?.acc_id??a?.accId??a?.accID??a?.account_id??a?.accountId
+function fieldsFor(field){
+  if(field==='accounts')return ['accounts','account_list','accountList','acc_list','accList','trd_accs','trdAccs']
+  if(field==='positions')return ['positions','position_list','positionList']
+  if(field==='snapshot_list')return ['snapshot_list','snapshotList']
+  if(field==='kline_list')return ['kline_list','klineList']
+  return []
+}
+function decodeResult(result,field) {
+  const names=fieldsFor(field)
+  const accounts=field==='accounts'
+  let parsed=false
+  function unpack(o,depth=0){
+    if(depth>7||o==null)return
+    if(typeof o==='string')return unpack(decodeText(o),depth+1)
+    if(!Array.isArray(o)&&!isRecord(o))return
+    parsed=true
+    if(Array.isArray(o)){
+      if(o.length===1&&isRecord(o[0])&&names.some(k=>o[0][k]!=null))return unpack(o[0],depth+1)
+      if(!field)return o.length===1?unpack(o[0],depth+1):undefined
+      return o
+    }
+    if(o.success===false||o.isError===true||o.error||Number(o.ret_type||o.retType||0)!==0)
+      throw new Problem('broker')
+    if(!field&&(o.total_assets!=null||o.market_val!=null))return o
+    if(accounts&&accountKey(o)!=null)return [o]
+    for(const name of [...names,'data','result','payload']){
+      if(o[name]==null)continue
+      const answer=unpack(o[name],depth+1)
+      if(answer!==undefined)return answer
+    }
+    if(field==='positions'&&o.code&&o.qty!=null)return [o]
+    if(field==='snapshot_list'&&o.code&&o.last_price!=null)return [o]
+    if(field==='kline_list'&&o.close!=null&&(o.date||o.timeKey))return [o]
+  }
+  const structured=unpack(result.structuredContent)
+  if(structured!==undefined)return structured
+  const blocks=Array.isArray(result.content)?result.content:[]
+  const parts=[]
+  for(const item of blocks){
+    if(item?.type!=='text'||typeof item.text!=='string')continue
+    const value=unpack(item.text)
+    if(value!==undefined)parts.push(value)
+  }
+  if(parts.length)return field?parts.flat():parts[0]
+  if(blocks.length===0){
+    const direct=unpack(result)
+    if(direct!==undefined)return direct
+  }
+  throw new Problem(accounts?(parsed?'accountList':'accountText'):'format')
+}
 async function rpcResult(r,id) {
-  const match=obj=>obj?.id===id
-  if ((r.headers.get('content-type')||'').includes('text/event-stream')) {
+  const match=obj=>obj?.id===id||obj?.id===String(id)
+  if ((r.headers.get('content-type')||'').toLowerCase().includes('text/event-stream')) {
     const reader=r.body.getReader(),decoder=new TextDecoder()
     let buf='',size=0
     try {
@@ -106,8 +177,8 @@ async function rpcResult(r,id) {
         buf=done?'':frames.pop()
         for (const f of frames) {
           const json=f.split(/\r?\n/).filter(s=>s.startsWith('data:')).map(s=>s.slice(5).trimStart()).join('\n')
-          if(!json) continue
-          const parsed=JSON.parse(json)
+          if(!json||json==='[DONE]') continue
+          const parsed=wireJSON(json)
           if(match(parsed)) return parsed
         }
         if(done) break
@@ -115,8 +186,20 @@ async function rpcResult(r,id) {
     } finally { await reader.cancel().catch(()=>{}) }
     throw new Problem('format')
   }
-  const obj=await r.json()
-  check(match(obj))
+  const raw=await r.text()
+  check(raw.length<=4_000_000,'rpcReply')
+  // A few gateways omit the stream MIME type on complete, buffered events.
+  if (/^(?:event:|data:|:)/.test(raw.trimStart())){
+    for(const frame of raw.split(/\r?\n\r?\n/)){
+      const json=frame.split(/\r?\n/).filter(s=>s.startsWith('data:')).map(s=>s.slice(5).trimStart()).join('\n')
+      if(!json||json==='[DONE]')continue
+      const parsed=wireJSON(json)
+      if(match(parsed))return parsed
+    }
+    throw new Problem('rpcReply')
+  }
+  const obj=wireJSON(raw)
+  check(match(obj),'rpcReply')
   return obj
 }
 const READS = Object.freeze({
@@ -131,20 +214,22 @@ async function openMcp(token) {
     if(method!=='initialize') headers['MCP-Protocol-Version']=version
     const id=notify?undefined:++seq
     const r=await checkedFetch(ISSUER+'/mcp',{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',method,id,params})})
-    if(notify) {await r.body?.cancel();return}
+    if(notify) {await r.body?.cancel().catch(()=>{});return}
     if(method==='initialize') session=r.headers.get('Mcp-Session-Id')
-    const obj=await rpcResult(r,id)
+    let obj
+    try { obj=await rpcResult(r,id) }
+    catch { throw new Problem(method==='initialize'?'mcpStart':'rpcReply') }
     if (obj.error || obj.result?.isError) {
       const detail=JSON.stringify(obj.error||obj.result).slice(0,3000)
       if(/429|too many|rate.?limit|频率|頻率/i.test(detail)) throw new Problem('rate',429)
       if(/subscribe|订阅|訂閱|权限|權限|scope|permission/i.test(detail)) throw new Problem('permission',403)
       throw new Problem('broker')
     }
-    check(obj.result)
+    check(obj.result,'rpcReply')
     return obj.result
   }
   const init=await send('initialize',{protocolVersion:version,capabilities:{},clientInfo:{name:'Jarvis-Read-Only',version:'1.0'}})
-  check(/^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion))
+  check(/^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion),'mcpStart')
   version=init.protocolVersion
   await send('notifications/initialized',{},true)
   return async (op,args,field) => {
@@ -152,23 +237,7 @@ async function openMcp(token) {
     const quote=op==='snapshot'||op==='history'
     check(token.scope.split(' ').includes(quote?'quote:read':'trade:read'),'permission',403)
     const result=await send('tools/call',{name:READS[op],arguments:args})
-    let data=result.structuredContent
-    if (!data) {
-      const arr=(result.content||[]).filter(c=>c.type==='text').map(c=>JSON.parse(c.text))
-      check(arr.length)
-      data=arr.length===1?arr[0]:arr
-    }
-    for(let i=0;i<4;i++) {
-      if (typeof data==='string') data=JSON.parse(data)
-      if (Array.isArray(data)||data?.[field]!==undefined) break
-      if (data?.data!=null) data=data.data
-      else if (data?.result!=null) data=data.result
-      else break
-    }
-    if(!field) {check(data?.total_assets!=null||data?.market_val!=null);return data}
-    const rows=Array.isArray(data)?data:data?.[field]
-    check(Array.isArray(rows))
-    return rows
+    return decodeResult(result,field)
   }
 }
 const safe = v=>typeof v==='string'?v.slice(0,100):Number.isSafeInteger(v)?String(v):''
@@ -210,9 +279,12 @@ async function dispatch(body,token) {
   const call=await openMcp(token)
   const list=await call('accounts',{},'accounts')
   const accounts=await Promise.all(list.map(async a=>{
-    const id=safe(a.acc_id)
-    check(/^[\w.-]+$/.test(id))
-    return {id,key:await hash(token.nonce+'|'+id),label:[safe(a.security_firm),safe(a.acc_type),'•••• '+id.slice(-4)].filter(Boolean).join(' · ')}
+    const raw=accountKey(a)
+    const id=typeof raw==='string'?raw.trim():Number.isSafeInteger(raw)&&raw>0?String(raw):''
+    check(/^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(id)&&!/^\d+(?:\.\d+)?[eE][+-]?\d+$/.test(id)&&!/^\d+\.\d+$/.test(id),'accountId')
+    const label=[safe(a.security_firm??a.securityFirm),safe(a.acc_type??a.accType),
+      '•••• '+(id.length>4?id.slice(-4):'')].filter(Boolean).join(' · ')
+    return {id,key:await hash(token.nonce+'|'+id),label}
   }))
   if(action==='accounts') return {accounts:accounts.map(({key,label})=>({key,label}))}
   const acc_id=accounts.find(a=>a.key===body.key)?.id

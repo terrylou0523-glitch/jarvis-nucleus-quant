@@ -27,7 +27,7 @@ if(!process.env.JARVIS_TEST_SNAPSHOT){
  }
 }
 const wait=()=>new Promise(resolve=>setImmediate(resolve))
-async function simulate(route='',scope='quote:read trade:read',offline=false) {
+async function simulate(route='',scope='quote:read trade:read',offline=false,multiple=false) {
  const dom=new JSDOM(root,{url:origin+'/'+route,runScripts:'outside-only'})
  const w=dom.window,d=w.document
  const el=id=>d.getElementById(id)
@@ -45,6 +45,7 @@ async function simulate(route='',scope='quote:read trade:read',offline=false) {
   if(path==='/read'){
    assert.equal(opts.headers['X-Jarvis-CSRF'],'protected-value')
    if(body.action==='quote')return Response.json({symbol:body.symbol,snapshot:{name:'Stock',last_price:181.11},bars:[{date:'2026-12-10',close:168.22},{date:initial.meta.as_of_date,close:initial.stocks.KLAC.row.price*2}]})
+   if(body.action==='accounts'&&multiple)return Response.json({accounts:[{label:'•••• 1234',key:'first'},{label:'•••• 9876',key:'second'}]})
    if(body.action==='accounts')return Response.json({accounts:[{label:'•••• 1234',key:'mock-handle'}]})
    if(body.action==='portfolio')return Response.json({funds:{total_assets:10000,currency:'USD'},positions:[
     {code:'US.AAPL',currency:'USD',qty:2,side:'LONG',nominal_price:321,cost_price:200,market_val:642},
@@ -176,4 +177,21 @@ test('public client JSON export and authenticated local restore keep date, stops
  assert.deepEqual(next.calls.map(x=>x.path),['/snapshot','/status'])
  assert.deepEqual(next.errors,[])
  w.close();next.w.close()
+})
+
+test('multiple accounts require a choice before any balance or position lookup',async()=>{
+ const {w,el,calls,errors}=await simulate('#futu','quote:read trade:read',false,true)
+ try {
+  el('accounts').click();await wait()
+  assert.equal(el('account').value,'')
+  assert.equal(el('account').required,true)
+  assert.equal(el('account').options.length,3)
+  el('portfolio').requestSubmit();await wait()
+  assert.equal(calls.filter(x=>x.body?.action==='portfolio').length,0)
+  el('account').value='second'
+  el('account').dispatchEvent(new w.Event('change'))
+  el('portfolio').requestSubmit();await wait()
+  assert.deepEqual(calls.filter(x=>x.body?.action==='portfolio').map(x=>x.body.key),['second'])
+  assert.deepEqual(errors,[])
+ } finally {w.close()}
 })

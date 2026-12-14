@@ -119,6 +119,23 @@ function fieldsFor(field){
   if(field==='kline_list')return ['kline_list','klineList']
   return []
 }
+// Trading tools use {s:"ok", d: ...}, quotes use {ret_code:0, data: ...}.
+// Application errors can arrive inside a successful HTTP and MCP response.
+// Classify them locally; never forward a broker message or its account details.
+function checkEnvelope(o) {
+  const status=typeof o.s==='string'?o.s.toLowerCase():''
+  const code=Number(o.ret_code??o.retCode??o.errcode??o.errCode??0)
+  const failed=(status&&status!=='ok'&&status!=='success')||code!==0||
+    o.success===false||o.isError===true||o.error||Number(o.ret_type||o.retType||0)!==0
+  if(!failed)return
+  const reason=[o.errmsg,o.ret_msg,o.message,o.error?.code,o.error?.message].filter(v=>typeof v==='string').join(' ').slice(0,1024)
+  if([-11,-12,-13,429].includes(code)||/rate.?limit|quota|too many|频率|頻率|限流/i.test(reason))throw new Problem('rate',429)
+  if([-9,403].includes(code)||/permission|scope|access denied|not authorized|权限|權限|未授权|未授權/i.test(reason))throw new Problem('permission',403)
+  if(code===-10||status==='no_data')throw new Problem('unavailable')
+  if(code===-7)throw new Problem('symbol',400)
+  if(/invalid currency/i.test(reason))throw new Problem('currency')
+  throw new Problem('broker')
+}
 function decodeResult(result,field) {
   const names=fieldsFor(field)
   const accounts=field==='accounts'
@@ -133,15 +150,16 @@ function decodeResult(result,field) {
       if(!field)return o.length===1?unpack(o[0],depth+1):undefined
       return o
     }
-    if(o.success===false||o.isError===true||o.error||Number(o.ret_type||o.retType||0)!==0)
-      throw new Problem('broker')
+    checkEnvelope(o)
+    // Inspect the payload first. An ID on an outer envelope is not an account.
+    if(Object.hasOwn(o,'d')&&typeof o.s==='string')return unpack(o.d,depth+1)
     if(!field&&(o.total_assets!=null||o.market_val!=null))return o
-    if(accounts&&accountKey(o)!=null)return [o]
     for(const name of [...names,'data','result','payload']){
       if(o[name]==null)continue
       const answer=unpack(o[name],depth+1)
       if(answer!==undefined)return answer
     }
+    if(accounts&&accountKey(o)!=null)return [o]
     if(field==='positions'&&o.code&&o.qty!=null)return [o]
     if(field==='snapshot_list'&&o.code&&o.last_price!=null)return [o]
     if(field==='kline_list'&&o.close!=null&&(o.date||o.timeKey))return [o]
@@ -303,7 +321,8 @@ async function dispatch(body,token) {
   try {
     const rows=await call('positions',{acc_id},'positions')
     out.positions=rows.map(p=>({code:safe(p.code),name:safe(p.stock_name),side:safe(p.position_side),currency:safe(p.currency),
-      ...pick(p,['qty','nominal_price','cost_price','market_val','unrealized_pl'])}))
+      ...pick(p,['qty','nominal_price','market_val','unrealized_pl']),
+      cost_price:p.cost_price_valid===false?null:num(p.cost_price)}))
   } catch(e) {
     if(e.status===401) throw e
     out.positionsError=e instanceof Problem?e.message:'format'

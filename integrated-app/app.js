@@ -162,7 +162,11 @@ async function read(body,root,render){
  try{render(await request('/read',body))}
  catch(e){
    if(e.message==='reauth'){location.replace('/?auth=reauth');return}
-   root.append(create('p',reason(e.message),'warn'))
+   const message=body.action==='accounts'&&e.message==='permission'
+    ?'富途未授予此賬戶嘅查閱權限。請核對富途授權頁嘅賬戶選擇。代碼 F04。'
+    :body.action==='accounts'&&e.message==='broker'
+    ?'富途回覆查詢失敗，請稍後再試。代碼 F05。':reason(e.message)
+  root.append(create('p',message,'warn'))
   if(body.action==='accounts')el('accounts').textContent='重新讀取賬戶列表'
  }finally{wait.remove();busy=false;buttons.forEach(n=>n.disabled=false)}
 }
@@ -184,6 +188,12 @@ el('accounts').onclick=()=>{
  read({action:'accounts'},el('portfolioData'),({accounts})=>{
   el('accounts').textContent='更新賬戶列表'
   if(!accounts.length){el('portfolioData').append(create('p','未有可讀取嘅賬戶，請核對富途授權範圍。'));return}
+  if(accounts.length>1) {
+    const prompt=new Option('請選擇富途賬戶','',true,true)
+    prompt.disabled=true
+    el('account').add(prompt)
+  }
+  el('account').required=true
   for(const {key,label} of accounts)el('account').add(new Option(label,key))
   el('portfolio').hidden=false
  })
@@ -254,6 +264,7 @@ function renderPortfolio({funds,positions,fundsError,positionsError}){
 }
 el('portfolio').onsubmit=e=>{
  e.preventDefault();clearPortfolio()
+ if(!el('account').value)return
  read({action:'portfolio',key:el('account').value,currency:el('currency').value},el('portfolioData'),renderPortfolio)
 }
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})

@@ -351,3 +351,64 @@ test('buffered SSE from a plain-text gateway preserves numeric IDs and checks th
    else assert.equal(out.error,'rpcReply')
  }
 })
+
+// Public wire shape, synthetic values. Futu examples are under
+// https://open.futunn.com/api/trading/account/get-accounts
+test('Futu trading s/d envelope: select the second account, preserve uint64 and read both balances and positions',async()=>{
+ const c=await login()
+ const encoded='{"s":"ok","d":{"accounts":[{"account_id":100000000000000002,"security_firm":"Broker","acc_type":"cash"},{"account_id":180000000000000003,"security_firm":"Broker","acc_type":"margin","account_card_number":"PRIVATE"}]}}'
+ const mockText=value=>id=>Response.json({id,result:{content:[{type:'text',text:value}]}})
+ const calls=mcp({
+   account_authorized_trd_accs:mockText(encoded),
+   account_funds:id=>Response.json({id,result:{structuredContent:{s:'ok',d:{currency:'USD',total_assets:'125.35',cash:'50.20'}}}}),
+   account_positions:mockText(JSON.stringify({s:'ok',d:[
+     {code:'US.AAPL',qty:'1.5',currency:'USD',cost_price:'75.30',cost_price_valid:true},
+     {code:'HK.00700',qty:'2',currency:'HKD',cost_price:'200',cost_price_valid:false}
+   ]}))
+ })
+ const a=await (await run('/read',{action:'accounts'},c)).json()
+ assert.equal(a.accounts.length,2)
+ assert.notEqual(a.accounts[0].key,a.accounts[1].key)
+ assert.match(a.accounts[1].label,/margin.*0003/)
+ assert.doesNotMatch(JSON.stringify(a),/1800000000|PRIVATE/)
+ const p=await (await run('/read',{action:'portfolio',key:a.accounts[1].key,currency:'USD'},c)).json()
+ for(const method of ['account_funds','account_positions']){
+   assert.equal(calls.find(x=>x.name===method).arguments.acc_id,'180000000000000003')
+ }
+ assert.equal(p.funds.total_assets,125.35)
+ assert.equal(p.funds.cash,50.2)
+ assert.equal(p.positions[0].qty,1.5)
+ assert.equal(p.positions[0].cost_price,75.3)
+ assert.equal(p.positions[1].cost_price,null)
+ assert.equal(p.positions[1].currency,'HKD')
+})
+test('Futu success envelopes can include an explicitly empty account list',async()=>{
+ const c=await login()
+ mcp({account_authorized_trd_accs:id=>Response.json({id,result:{structuredContent:{s:'ok',d:{accounts:[]}}}})})
+ assert.deepEqual(await (await run('/read',{action:'accounts'},c)).json(),{accounts:[]})
+})
+test('Futu business failures never select embedded data and never leak errtext',async()=>{
+ const c=await login()
+ for(const [payload,expected] of [
+   [{s:'error',errcode:485210001,errmsg:'invalid currency'},'currency'],
+   [{s:'error',errcode:403,errmsg:'access denied'},'permission'],
+   [{s:'error',errcode:123,errmsg:'unknown failure'},'broker'],
+   [{ret_code:-11,ret_msg:'rate limited'},'rate'],
+   [{ret_code:-9,ret_msg:'access denied'},'permission']
+ ]){
+   const reply={...payload,d:{accounts:[{account_id:accountId}]},message:'private account details'}
+   mcp({account_authorized_trd_accs:id=>Response.json({id,result:{content:[{type:'text',text:JSON.stringify(reply)}]}})})
+   const response=await run('/read',{action:'accounts'},c)
+   assert.deepEqual(await response.json(),{error:expected})
+ }
+})
+test('Futu quote errors with HTTP 200 are not mistaken for a missing symbol',async()=>{
+ const c=await login('quotes')
+ mcp({
+  quote_market_snapshot:id=>Response.json({id,result:{structuredContent:{ret_code:-9,ret_msg:'permission_denied',data:{snapshot_list:[]}}}}),
+  quote_history_kline:id=>Response.json({id,result:{structuredContent:{ret_code:0,data:{kline_list:[{date:20261211,close:211}]}}}})
+ })
+ const q=await (await run('/read',{action:'quote',symbol:'US.AAPL'},c)).json()
+ assert.equal(q.snapshotError,'permission')
+ assert.equal(q.bars[0].close,211)
+})

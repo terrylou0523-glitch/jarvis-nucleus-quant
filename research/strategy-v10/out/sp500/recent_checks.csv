@@ -1,0 +1,3 @@
+code,bps,largest,drop_top,zero_rates,ex_best_geometric,wins,periods,highest_year,other_total,other_us,majority,omit_best
+A100,25,WDC,-0.00432697820767,0.0542347489066,,0,2,2025,-0.0148006116904,0.0423492249856,False,False
+S90,25,WDC,0.00790120562373,0.0567527718959,,0,2,2026,0.125172245799,0.180090072713,False,False

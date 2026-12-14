@@ -238,3 +238,45 @@ def test_early_risk_panel_matches_all_three_costs_and_recoveries():
         group = table[table.bps.eq(bps)].sort_values("recovery_pct")
         assert group.recovery_pct.tolist() == [0, 70, 100]
         assert values == group[["cagr", "drawdown"]].mul(100).round(2).values.tolist()
+
+
+def test_investment_horizons_omit_incomplete_months_and_keep_every_scenario():
+    from horizons15 import DETAIL, FILE, verify
+
+    verify()
+    s = pd.read_csv(FILE)
+    w = pd.read_csv(DETAIL)
+    assert len(s) == 594 and s.windows.eq(0).sum() == 180
+    assert s.windows.sum() == len(w) == 52593
+    assert w.end.max() == "2026-11-30"
+    assert not w.duplicated(
+        ["scope", "period", "bps", "recovery_pct", "years", "start"]
+    ).any()
+    dated = pd.to_datetime(w.end).dt.to_period("M").astype(int) - pd.to_datetime(
+        w.start
+    ).dt.to_period("M").astype(int)
+    assert (dated + 1 == w.years * 12).all()
+    assert (
+        (s.loc[s.windows == 0, ["median", "hits", "minimum", "maximum"]].isna())
+        .all()
+        .all()
+    )
+    ten = w[
+        (w.scope == "large") & (w.period == "linked") & (w.bps == 25) & (w.years == 10)
+    ]
+    assert len(ten) == 241 and ten.cagr.ge(0.20).sum() == 112
+    blocks = ten[ten.nonoverlapping].sort_values("start")
+    assert len(blocks) == 3 and blocks.cagr.ge(0.2).sum() == 2
+    assert blocks.start.tolist()[1:] == ["2005-01-03", "2015-01-02"]
+    # Independently recheck drawdowns of all rolling decades with a streaming peak.
+    daily = pd.read_csv(
+        HOME / "out/large/linked_equity.csv.gz", index_col="date"
+    ).P10_25
+    for window in ten.itertuples():
+        first = daily.index.get_loc(window.start)
+        peak = daily.iloc[first - 1] if first else 1.0
+        biggest = 0.0
+        for value in daily.loc[window.start : window.end]:
+            peak = max(peak, value)
+            biggest = max(biggest, 1 - value / peak)
+        assert window.drawdown == pytest.approx(biggest, abs=1e-11)

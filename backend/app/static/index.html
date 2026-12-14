@@ -2573,9 +2573,9 @@
             control.setAttribute('aria-pressed',String(+control.dataset.studyFee===studyView.fee));
           }
           const box=root.querySelector('#study-results');
-          const expanded=box.querySelector('details')?.open;
+          const expanded=new Set(Array.from(box.querySelectorAll('details[open][id]'),node=>node.id));
           box.innerHTML=studySummary();
-          if(expanded)box.querySelector('details').open=true;
+          for(const node of box.querySelectorAll('details[id]'))node.open=expanded.has(node.id);
         };
         model.addEventListener('change',()=>{
           if(!Object.hasOwn(AUDITED_PATHS,model.value))return;

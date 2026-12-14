@@ -1,0 +1,10 @@
+{
+  "in/prices.npz": "db34366a1e6ee28ed6ec8a080597a29e162e8ac2103716f2c1ddd0a4d56ba93c",
+  "in/settlements_training.csv": "ba88052a7cc14ab4f8dff89ee25c349c314c8503cd789ad138d05ecf0e2a5afb",
+  "in/membership.csv": "44d5f56aa719aca99d80634449f4affa02407cdbfbd8bdc79e0e7af6f3f60117",
+  "corrections.csv": "80b3a8e6fbf66a0c347786cfee0a2d37ca107f6824599a3657eab82685b47827",
+  "matches.csv": "0466a2d8e1c00ae1dd38282587ba5217da0a7b7ad90de64afb8fa66fc81b0d15",
+  "out/coverage.csv": "f458cb4c0cae5af5474efb7d55e0eccaa8a25c254ac2b770b13e2d01d90124df",
+  "out/rank_audit.csv": "0b22d15321e67c152de3fd74266aef8e4be5b1c9951595ecd99c221226387b8d",
+  "out/differences.csv": "5d56ef498fc34e7255faa8ac6127ddee4b75f09079b104015ea97d9aff456144"
+}

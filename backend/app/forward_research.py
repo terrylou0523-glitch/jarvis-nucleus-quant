@@ -84,6 +84,7 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
     dividends = 0.0
     actions = []
     frozen = set()
+    missing_marks = []
     for obs in observations:
         day, bars = obs["date"], obs["bars"]
         opening = datetime.combine(datetime.fromisoformat(day).date(), time(9, 30), ET)
@@ -259,6 +260,10 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                 del holdings[sym]
             elif b.get("close"):
                 h.update(mark=b["close"], mark_date=day)
+        # Preserve a gap even if the position is repriced or sold later.
+        missing_marks.extend([day,sym] for sym,h in holdings.items()
+                             if h["mark_date"]!=day or not bars.get(sym,{}).get("close")
+                             or bars.get(sym,{}).get("hold"))
         invested = sum(h["qty"] * h["mark"] for h in holdings.values())
         equity = cash + invested
         peak = max(peak, equity)
@@ -312,6 +317,7 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
         else None,
         profit_factor=round(wins / losses, 2) if losses else None,
         closed_count=len(closed),
+        missing_marks=missing_marks,
         current_risk_tier_pct=tier * 100,
         open_positions=positions,
         trade_ledger=ledger[::-1],

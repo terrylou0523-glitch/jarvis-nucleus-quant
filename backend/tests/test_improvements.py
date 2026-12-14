@@ -74,3 +74,27 @@ def test_public_research_priority_and_missing_evidence(monkeypatch):
     assert sources.filing_evidence('D',day,12)==[]
     text, citations=_filing_memo(json.dumps({'analysis':'競爭激烈','moat':'毫無競爭對手'}),[])
     assert not citations and '毫無競爭對手' not in text
+
+
+def test_paired_validation_is_forward_and_blocks_bad_evidence():
+    from app.strategy_review import paired_review
+    from datetime import date,timedelta
+
+    def portfolio(n,pace):
+        curve=[[(date(2026,1,1)+timedelta(days=i)).isoformat(),100+i*pace-(1 if i%2 else 0)] for i in range(n+1)]
+        return dict(curve_pts=curve,strategy_mode="MOM_12_2",closed_count=31,
+                    trade_ledger=[dict(trade_date=curve[-1][0],action='SELL_EXIT')])
+
+    a,b=portfolio(251,.08),portfolio(251,.02)
+    assert paired_review(a,b,a,b)['reasons']==['SESSIONS']
+    a,b=portfolio(252,.08),portfolio(252,.02)
+    check=paired_review(a,b,a,b)
+    assert check['status']=='REVIEW' and check['holdout_sessions']==63
+    assert check['holdout_gain_pp']>0
+    assert paired_review(a,b,a,dict(b,missing_marks=[['x','A']]))['status']=='DATA_HOLD'
+    assert paired_review(a,b,b,a)['meets_research_thresholds'] is False
+    assert paired_review(a,b,a,dict(b,trade_ledger=[]))['reasons']==['HOLDOUT_EXITS']
+    assert paired_review(a,dict(b,closed_count=0),a,b)['reasons']==['CLOSED_TRADES']
+    assert paired_review(a,b,b,portfolio(251,.08))['status']=='DATA_HOLD'
+    b['curve_pts'][-1][1]=float("nan")
+    assert paired_review(a,b,a,b)['status']=='DATA_HOLD'

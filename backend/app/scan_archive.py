@@ -262,8 +262,9 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         json.dumps(audit["benchmarks"], allow_nan=False)
     )
     ports = {mode: replay(history, mode) for mode in MODES}
+    stressed = {mode: replay(history,mode,cost_bps=20) for mode in MODES}
     for mode, port in ports.items():
-        cost_test = replay(history, mode, cost_bps=20)
+        cost_test = stressed[mode]
         port["double_cost_return_pct"] = cost_test["total_return_pct"]
         levels = [pt[1] for pt in port["curve_pts"]]
         returns = sorted(b / a - 1 for a, b in zip(levels, levels[1:]) if a)
@@ -309,21 +310,19 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
             if history[0].get("spy_close") and history[-1].get("spy_close")
             else None
         )
-        port["research_status"] = (
-            "COLLECTING"
-            if len(history) < 252 or port["closed_count"] < 30
-            else "READY_FOR_REVIEW"
-        )
         port["stale_marks"] = [
             p["ticker"]
             for p in port["open_positions"]
             if p["mark_date"] != port["as_of_date"]
         ]
     review = {
-        mode: paired_review(port, ports["MOM_12_2"])
+        mode: paired_review(port, ports["MOM_12_2"], stressed[mode], stressed["MOM_12_2"])
         for mode, port in ports.items()
         if mode != "MOM_12_2"
     }
+    audit["strategy_review"]=review
+    for mode, port in ports.items():
+        port["research_status"]=review.get(mode,{}).get("status","BENCHMARK")
     (out / "history" / "strategy-review.json").write_text(
         json.dumps(review, allow_nan=False)
     )

@@ -2886,7 +2886,7 @@
         } else if (STATE.autoSubTab === 'trades') {
           subHtml = `
             <section class="hud-card p-3 space-y-2 text-xs font-mono">
-              <div class="text-[#84a9c9]">系統按歷史真實開盤／收盤價自動執行之成交明細（共 ${(sp.trade_ledger || []).length} 筆）</div>
+              <div class="text-[#84a9c9]">按歷史行情模擬成交明細（共 ${(sp.trade_ledger || []).length} 筆）</div>
               <div class="space-y-1.5">
                 ${(sp.trade_ledger || []).map((tr) => {
                   const tone = tr.action === 'BUY' ? 'primary' : (tr.action === 'BREAKEVEN_LOCK' ? 'warning' : (tr.pnl_usd >= 0 ? 'success' : 'error'));
@@ -2917,6 +2917,9 @@
           const bt = STATE.backtest;
           const keys = Object.keys(bt.strategies);
           const bench=META.full_market_audit?.benchmarks;
+          const review=META.full_market_audit?.strategy_review?.[STATE.sysStrategy];
+          const points=x=>Number.isFinite(x)?(x>0?'+':'')+x.toFixed(2)+' 個百分點':'待收集';
+          const reasons={SESSIONS:'交易日不足',CLOSED_TRADES:'平倉樣本不足',COST_CURVE:'未有成本曲線',HOLDOUT_EXITS:'驗證期未有足夠平倉',DATE_MISMATCH:'交易日不一致',INVALID_EQUITY:'淨值異常',STALE_MARKS:'持倉缺價'};
           const benchmarkPct=x=>x==null?'資料收集中':x.toFixed(2)+'%';
           subHtml = `
             <section class="hud-card p-3 space-y-2.5 text-xs font-mono">
@@ -2927,6 +2930,16 @@
                 <p class="text-[#84a9c9]">按 52 週升幅排頭一成，等權重，翌日開市至收市，每邊 10 基點。與 12–2 個月動能分開計算。缺價不補算。</p>
                 <a class="text-[#00e5ff]" href="./history/benchmarks.json">查看基準成員及缺價紀錄</a>
               </div>`:''}
+              ${review?`<div id="paired-review" class="hud-sub p-3 space-y-2">
+                <strong>${esc(STATE.sysStrategy)} 對照 12–2 月動能基準</strong>
+                <p class="text-[#ffb020]">${review.status==='REVIEW'?(review.meets_research_thresholds?'達到研究門檻，仍需覆核':'未達研究門檻'):esc((review.reasons||[]).map(k=>reasons[k]||k).join(' · '))}</p>
+                <p>觀察區間 ${review.sessions}/252 · 平倉 ${review.closed_trades}/30 · 基準平倉 ${review.benchmark_closed_trades}/30</p>
+                <p>累計淨回報差 ${points(review.net_gain_pp)} · 每邊 20 基點壓力測試 ${points(review.stress_gain_pp)}</p>
+                <p>最大回撤差 ${points(review.drawdown_change_pp)}（負值代表較低）</p>
+                <p>第 190 段起獨立驗證 · ${review.holdout_sessions} / 63 段 · 回報差 ${points(review.holdout_gain_pp)} · 加倍成本差 ${points(review.holdout_stress_pp)}</p>
+                ${review.paired_95pct_interval_pp?`<p>年化差 ${points(review.annualized_gain_pp)} · 95% 區間 ${review.paired_95pct_interval_pp.join(' 至 ')} 個百分點</p>`:''}
+                <p class="text-[#84a9c9]">目標為年化回報多 2 個百分點，最大回撤相對減少 20%。未平倉或樣本不足時無法推斷成效。</p>
+              </div>`:sp.version?'<p class="text-[#ffb020]">配對驗證待下一輪發佈，未能推斷策略成效。</p>':''}
               ${sp.version ? `<a class="block text-[#00e5ff]" href="./history/strategy-review.json">前瞻研究門檻及基準比較</a>` : ''}
               <div class="font-bold text-[#00e5ff]">策略對照 · ${sp.version ? `前瞻紙上組合 · ${sp.sessions} 個觀察日 · 每邊 10 基點另加價差及市場衝擊` : '歷史示範'}</div>
               <div class="overflow-x-auto hud-sub">
@@ -3003,7 +3016,7 @@
             </div>
 
             <button id="btn-sys-rebalance" type="button" class="w-full py-2 rounded-xl text-xs font-bold btn-gold">
-              ⚡ 執行今日系統現實價格自動調倉
+              查看紙上組合調倉規則
             </button>
           </section>
 

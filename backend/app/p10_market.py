@@ -13,6 +13,7 @@ import json
 import math
 import re
 import time
+import zlib
 from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -52,7 +53,7 @@ def read_cache(dest):
     try:
         with gzip.open(dest, "rt") as f:
             return json.load(f)
-    except (OSError, EOFError, ValueError):
+    except (OSError, EOFError, ValueError, zlib.error):
         return {}
 
 
@@ -70,20 +71,25 @@ def parse_master(data):
     return rows
 
 
-def reporting(day, cache, download_file=download):
-    """Refresh EDGAR one quarter at a time. Reuse completed quarters and same-day captures."""
+def filing_quarters(day):
+    """Newest first, include the full 185-day disclosure window."""
     d = date.fromisoformat(day)
     quarter = d.year * 4 + (d.month - 1) // 3
-    earliest = (d - timedelta(days=185)).isoformat()
-    recent = {}
-    details = []
-    failed = False
     for k in range(quarter, quarter - 4, -1):
         year, q = divmod(k, 4)
         q += 1
         end = date(year + (q == 4), q * 3 % 12 + 1, 1)
-        if end.isoformat() <= earliest:
-            continue
+        if end > d - timedelta(days=185):
+            yield year, q, end
+
+
+def reporting(day, cache, download_file=download):
+    """Refresh EDGAR one quarter at a time. Reuse completed quarters and same-day captures."""
+    earliest = (date.fromisoformat(day) - timedelta(days=185)).isoformat()
+    recent = {}
+    details = []
+    failed = False
+    for year, q, end in filing_quarters(day):
         dest = cache / f"issuers-{year}q{q}.json.gz" if cache else None
         block = read_cache(dest)
         if not failed and not (
@@ -131,10 +137,11 @@ def reporting(day, cache, download_file=download):
     }, details
 
 
-def issuer_inputs(day, ciks, dates, registry, ref=REFERENCE):
+def issuer_inputs(day, ciks, dates, registry, ref=REFERENCE, *, preview_only=False):
     """Keep a preview during an EDGAR outage. Never certify the dated fallback."""
     if (
-        ciks
+        not preview_only
+        and ciks
         and dates
         and registry
         and all(r.get("current", bool(r.get("checked"))) for r in registry)

@@ -18,7 +18,6 @@ from pathlib import Path
 from app.p10 import CAP_LIMIT, RETAIN, VERSION, bull_state, rank, rate, targets
 from app.p10_market import (
     acquire,
-    issuer_inputs,
     positive,
     read_cache,
     reporting,
@@ -26,6 +25,7 @@ from app.p10_market import (
     valid_quote,
     write_cache,
 )
+from app.p10_registry import resolve as resolve_issuers
 from app.public_sources import exchange_close
 
 FEES = 25
@@ -426,7 +426,8 @@ def assemble(
         (t, c, m, verified[t]["daily_close"] if t in verified else p)
         for t, c, m, p in scope
     ]
-    result, _ = screen(day, days, final, series)
+    result, ranked = screen(day, days, final, series)
+    result["ranked"] = ranked
     close, nxt, opening = when(day)
     spy = audit.get("spy_prices") or {}
     issues = []
@@ -508,8 +509,11 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
     days = dates_through(day)
     if cache is None and os.environ.get("SCAN_INPUT_CACHE"):
         cache = Path(os.environ["SCAN_INPUT_CACHE"]) / "p10"
+    close, _, _ = when(day)
     dates, registry = reporting(day, cache)
-    ids, dates, registry = issuer_inputs(day, ciks, dates, registry)
+    ids, dates, registry, verified_ids, provenance = resolve_issuers(
+        root, day, clock() if clock else datetime.now(UTC), close, ciks, dates, registry
+    )
     top, coverage = universe(audit, ids, dates)
     active = set(book["positions"]) | set(
         (book.get("pending") or {}).get("weights", {})
@@ -529,8 +533,7 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
     verified = corroborate(inputs, day, checked, held)
     stats.update(close_lookups=attempts, close_confirmed=len(verified))
     # Check all held names and pending trades, even after a drop out of the top 500.
-    # The dated fallback is never an identity source for fills or marks.
-    close, _, _ = when(day)
+    # A previous session's reference is never an identity source for fills or marks.
     for t in active - {"SPY"}:
         row = (audit.get("decisions") or {}).get(t, {})
         if (
@@ -557,21 +560,45 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
         verified,
     )
     ratings = signal.pop("checks")
+    ranked = signal.pop("ranked")
     checks = {t: [n, cik, ratings[t]] for n, (t, cik, _, _) in enumerate(top, 1)}
+    stats.update(provenance)
     signal["sources"] = stats
     if registry and registry[-1].get("reference"):
         signal["sources"]["issuer_reference"] = registry[-1]["reference"]
     if recorded:
         # Every run re-screens the full directory. Keep the first complete close
         # immutable and report any later diagnostic changes separately.
+        from app.p10_lookup import read_lookup
+
         frozen = deepcopy(prior["signal"])
+        lookup = read_lookup(out, frozen)
+        original = prior.get("scope") or {}
+        same_scope = checks.keys() == original.keys() and all(
+            checks[t][1:] == original[t][1:] for t in checks
+        )
+        same_ranks = None
+        if lookup:
+            order = sorted(
+                (r["rank"], t)
+                for t, r in lookup["stocks"].items()
+                if r["reason"] == "PASS"
+            )
+            same_ranks = ranked == [t for _, t in order]
         frozen["recheck"] = {
             "observed": signal["observed"],
             "inspected": coverage["inspected"],
-            "match": coverage["digest"] == frozen["coverage"]["digest"]
+            "match": signal["ready"]
+            and same_scope
+            and same_ranks is not False
+            and coverage["digest"] == frozen["coverage"]["digest"]
             and signal["shortlist"] == frozen["shortlist"]
             and signal["index"] == frozen["index"],
+            "decisions_match": same_scope,
+            "ranking_match": same_ranks,
+            "index_match": signal["index"] == frozen["index"],
             "issues": signal["issues"],
+            **provenance,
         }
         return frozen
     if "UNCLOSED" in signal["issues"] or "PREVIEW_ONLY" in signal["issues"]:
@@ -584,7 +611,7 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
         inputs,
         audit.get("spy_prices") or {},
         audit.get("p10_rates") or {},
-        ciks,
+        verified_ids,
     )
     signal.update(forward=display(new), event=event)
     if event in ("FILL_MISSING", "MARK_MISSING", "RATE_MISSING", "ISSUER_CHANGED"):

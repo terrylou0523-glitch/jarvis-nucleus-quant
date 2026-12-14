@@ -612,6 +612,19 @@ test('P10 explanations, every ranked page and ticker lookup stay on the frozen c
   card.querySelector('[data-page="-1"]').click()
   assert.equal(card.querySelectorAll('tbody tr').length,20)
   assert.equal(calls.length,total)
+  a.p10.recheck={match:false,issues:[],decisions_match:true,ranking_match:true,index_match:true,issuer_session:view.day}
+  el('nav-scan').click()
+  assert.match(el('p10-track').textContent,/全部 22 個排名同市況不變/)
+  assert.match(el('p10-track').textContent,/同日已核實嘅 SEC/)
+  a.p10.recheck.ranking_match=false
+  el('nav-scan').click()
+  assert.match(el('p10-track').textContent,/複核有差異/)
+  a.p10.recheck.ranking_match=true
+  a.p10.recheck.issues=['COVERAGE']
+  el('nav-scan').click()
+  assert.match(el('p10-track').textContent,/複核資料未齊/)
+  assert.doesNotMatch(el('p10-track').textContent,/排名同市況不變/)
+  delete a.p10.recheck
   for(const field of ['observed','digest','day','version']){
    a.p10_lookup={...view,[field]:'stale'}
    el('nav-scan').click()

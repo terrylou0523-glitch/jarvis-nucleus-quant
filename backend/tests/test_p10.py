@@ -10,7 +10,7 @@ import pytest
 from app import p10_tracking as paper
 from app.p10 import CAP_LIMIT, assess, bull_state, rank, rate, targets
 from app.p10_lookup import location, matches_signal, read_lookup
-from app.p10_market import acquire, parse_master, reporting, universe
+from app.p10_market import acquire, filing_quarters, parse_master, reporting, universe
 
 
 def test_explanation_uses_the_first_failed_condition():
@@ -316,7 +316,15 @@ def test_end_to_end_full_directory_retry_and_fill(tmp_path, monkeypatch):
         }, {"limited": False}
 
     def registry(day, cache):
-        return {str(i): "2026-11-13" for i in syms.values()}, [{"checked": day}]
+        return {str(i): "2026-11-13" for i in syms.values()}, [
+            {
+                "quarter": f"{yr}Q{q}",
+                "sha256": "c" * 64,
+                "current": True,
+                "checked": day,
+            }
+            for yr, q, _ in filing_quarters(day)
+        ]
 
     monkeypatch.setattr(paper, "reporting", registry)
     monkeypatch.setattr(paper, "acquire", fetch)
@@ -361,12 +369,32 @@ def test_end_to_end_full_directory_retry_and_fill(tmp_path, monkeypatch):
     assert not matches_signal(dict(view, stocks={"S001": None}), clean)
     lookup_bytes = location(tmp_path, D0).read_bytes()
     initial = file.read_bytes()
+    saved = run(snapshot(D0))["recheck"]
+    assert saved["match"] and saved["decisions_match"] and saved["ranking_match"]
+    edited = snapshot(D0)
+    edited["full_market_audit"]["decisions"]["S080"]["market_cap"] += 0.1
+    repeated = run(edited)["recheck"]
+    assert (
+        not repeated["match"]
+        and repeated["decisions_match"]
+        and repeated["ranking_match"]
+        and repeated["index_match"]
+    )
+    monkeypatch.setattr(paper, "reporting", lambda day, cache: ({}, []))
+    certified = paper.publish(tmp_path, None, snapshot(D0), {}, clock=lambda: stamp(D0))
+    assert certified["recheck"]["issuer_session"] == D0
+    assert certified["recheck"]["match"] and certified["recheck"]["issues"] == []
+    monkeypatch.setattr(paper, "reporting", registry)
     again = snapshot(D0)
     again["full_market_audit"]["decisions"]["S503"]["market_cap"] = 10000.0
     changed = run(again)
     assert "S503" in calls[-1] and "S503" not in calls[-2]
     assert (
         not changed["recheck"]["match"] and changed["shortlist"] == clean["shortlist"]
+    )
+    assert (
+        not changed["recheck"]["decisions_match"]
+        and not changed["recheck"]["ranking_match"]
     )
     assert initial == file.read_bytes()
     assert location(tmp_path, D0).read_bytes() == lookup_bytes

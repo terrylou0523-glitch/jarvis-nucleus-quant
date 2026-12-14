@@ -1910,6 +1910,10 @@
         const list=p10Rows(lookup?lookup.ranked.slice(0,20):available,preview,!!lookup);
         const allocation=bear?'若月末仍為熊市，目標為 25% SPY、75% 短債。個股只供觀察。':bull?'若月末仍為牛市，最多持有十隻股票，各佔 10%。餘額持短債。':'等候標普 500 指數確認，暫時無配置訊號。';
         const complete=s?.ready===true && (bull||bear) && s.assessed===500 && s.size===500 && !reason && c;
+        const review=s?.recheck;
+        const unchanged=complete && review?.decisions_match===true && review?.ranking_match===true &&
+          review?.index_match===true && Array.isArray(review.issues) && !review.issues.length;
+        const reused=complete && (s.sources?.issuer_session===s.day || review?.issuer_session===s.day);
         const leading=complete?available.slice(0,3):[];
         const brief=leading.length?`<span class="p10-brief">
           <span class="p10-context"><span>${bear?'只供觀察':'模擬候選'} · 半年含息升幅</span><span>${count(s.qualified)} 間通過</span></span>
@@ -1929,7 +1933,11 @@
               ${b.skipped?`<p>已錯過 ${count(b.skipped)} 次成交，未有補單。</p>`:''}
               ${reason?`<p class="p10-alert">${esc(reason)}。未確認新調倉。</p>`:''}
               ${s?.sources?.issuer_reference?`<p class="p10-alert">只供預覽，申報名單截至 ${esc(s.sources.issuer_reference)}。</p>`:''}
-              ${s?.recheck?.issues?.length?'<p class="p10-alert">同日複核資料未齊，顯示首次完整收市紀錄。</p>':s?.recheck?.match===false?'<p class="p10-alert">今次複核有差異，保留首次完整紀錄。</p>':''}
+              ${reused?'<p>重用同日已核實嘅 SEC 公司名錄。</p>':''}
+              ${review?.issues?.length?'<p class="p10-alert">同日複核資料未齊，顯示首次完整收市紀錄。</p>':
+                review?.match===false?(unchanged?
+                  `<p>同日數據有更新。首 500 隻篩選結果、全部 ${count(s.qualified)} 個排名同市況不變，保留首次完整紀錄。</p>`:
+                  '<p class="p10-alert">今次複核有差異，保留首次完整紀錄。</p>'):''}
             </div>
             <button type="button" id="p10-review" class="p10-review">查看 P10 回測與風險</button>
             ${c?`<h4>${!complete?'部分觀察名單 · 排名待核':bull?'牛市候選排名':'個股觀察排名'}</h4>

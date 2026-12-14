@@ -516,6 +516,15 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
     (out_dir / "jarvis-data.json.gz").write_bytes(
         gzip.compress(snapshot.encode("utf-8"), compresslevel=6, mtime=0)
     )
+    # Two fixed cross-user assets. Never send a portfolio or a ticker to the CDN.
+    chart_version=hashlib.sha256(snapshot.encode()).hexdigest()
+    chart_keys={"bars","barDates","waves"}
+    main_rows={t:{k:v for k,v in row.items() if k not in chart_keys} for t,row in stocks_payload.items()}
+    charts={t:{k:row[k] for k in chart_keys if k in row} for t,row in stocks_payload.items()}
+    for name, payload in [("main",dict(meta=dict(meta_payload,chart_version=chart_version),stocks=main_rows)),
+                          ("charts",dict(version=chart_version,charts=charts))]:
+        (out_dir/f"jarvis-{name}.json.gz").write_bytes(gzip.compress(
+            json.dumps(payload,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode(),compresslevel=6,mtime=0))
     template_lines = (static_dir / "index.html").read_text(encoding="utf-8").splitlines(True)
     idx_meta = next(i for i, l in enumerate(template_lines) if "window.__META__ =" in l)
     idx_stocks = next(i for i, l in enumerate(template_lines) if "window.__STOCKS__ =" in l)

@@ -113,6 +113,7 @@ function reference(symbol){
  if(row) {
    pair(root,symbol+' · '+market.session,money(row.close))
    pair(root,'Jarvis 基準估值',money(row.iv))
+   if(row.note)root.append(create('small',row.note,'warn'))
  } else if(symbol.startsWith('US.'))root.append(create('p','暫無可核實嘅 Jarvis 收市參考。','muted'))
  if(!quotes)root.append(create('p','連接行情後，撳「核對」查閱富途報價同最近 30 條日線。','muted'))
 }
@@ -346,13 +347,12 @@ let ready
 window.jarvisBroker={
  startInFutu:!!(auth||start),
  startSymbol:'',
- mount(slot,bridge){
+ mount(slot,bridge,early=false){
    actions=bridge
    slot.append(panel)
    panel.hidden=false
-   if(!ready) {
-     const meta=window.__META__
-     if(meta) {
+   const meta=window.__META__
+   if(meta&&!market) {
        const audit=meta.full_market_audit||{}
        const stocks={}
        for(const [symbol,{row}] of Object.entries(window.__STOCKS__)){
@@ -363,13 +363,17 @@ window.jarvisBroker={
        market={session:meta.as_of_date,confirmed:audit.session_confirmed===true,stocks,
           total:audit.total_exchange_equities||audit.sec_exchange_total||0,
           valid:audit.full_market_funnel?.total_evaluated||0}
-     }
-     ready=Promise.all([status(),meta?null:request('/market').then(data=>market=data).catch(()=>null)]).then(()=>{
+     renderMarket()
+     if(!el('result').querySelector('svg'))reference(selected)
+   }
+   if(!ready){
+     ready=status().then(()=>{
        renderMarket()
        reference(selected)
      })
      if(start)history.replaceState(null,'','/')
    }
+   if(!meta&&!early)request('/market').then(data=>{market=data;renderMarket();reference(selected)}).catch(()=>{})
    if(lastPortfolio)renderPortfolio(lastPortfolio)
    dossier(selected)
  },

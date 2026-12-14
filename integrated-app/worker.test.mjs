@@ -259,11 +259,11 @@ test('all Jarvis tabs and Futu controls share an authenticated shell and local s
    assert.doesNotThrow(()=>new Function(text))
  }
 })
-test('snapshot only requests the complete fixed public data file and never forwards user metadata',async()=>{
+test('snapshot only requests the fixed initial public data file and never forwards user metadata',async()=>{
  const data={meta:{as_of_date:'2026-12-11'},stocks:{AAPL:{row:{price:338.45}}}}
  const {gzipSync}=await import('node:zlib')
  globalThis.fetch=async(url,options)=>{
-  assert.equal(url,'https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/jarvis-data.json.gz')
+  assert.equal(url,'https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/jarvis-main.json.gz')
   assert.deepEqual(options.headers,{'Accept-Encoding':'identity'})
   assert.equal(options.redirect,'manual')
   return new Response(gzipSync(JSON.stringify(data)))
@@ -411,4 +411,13 @@ test('Futu quote errors with HTTP 200 are not mistaken for a missing symbol',asy
  const q=await (await run('/read',{action:'quote',symbol:'US.AAPL'},c)).json()
  assert.equal(q.snapshotError,'permission')
  assert.equal(q.bars[0].close,211)
+})
+test('chart requests share one fixed URL, including when user data is in query parameters',async()=>{
+ const {gzipSync}=await import('node:zlib')
+ globalThis.fetch=async(url,options)=>{
+   assert.equal(url,'https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/jarvis-charts.json.gz')
+   assert.deepEqual(options.headers,{'Accept-Encoding':'identity'})
+   return new Response(gzipSync('{"version":"same"}'))
+ }
+ assert.equal((await (await run('/charts?private=yes')).json()).version,'same')
 })

@@ -358,8 +358,14 @@ export default {
      }
      // Fixed, public, data-only URLs. Never forward a query, browser cookie,
      // identity header, or brokerage credential to the publication service.
-     if(get && path==='/snapshot'){
-       const r=await checkedFetch(RESEARCH_ROOT+'jarvis-data.json.gz',{headers:{'Accept-Encoding':'identity'}})
+     if(get && (path==='/snapshot'||path==='/charts')){
+       const options={headers:{'Accept-Encoding':'identity'}}
+       let r
+       try{r=await checkedFetch(RESEARCH_ROOT+(path==='/snapshot'?'jarvis-main.json.gz':'jarvis-charts.json.gz'),options)}
+       catch(e){
+         if(path!=='/snapshot'||e.message!=='upstream')throw e
+         r=await checkedFetch(RESEARCH_ROOT+'jarvis-data.json.gz',options)
+       }
        headers.set('Content-Type','application/json; charset=utf-8')
        return new Response(r.body.pipeThrough(new DecompressionStream('gzip')),{headers})
      }

@@ -333,9 +333,13 @@
       </div>
       <div class="text-xs text-[#84a9c9] leading-relaxed">喺富途牛牛「持倉」頁截圖（可揀多張，亦支援「暫無持倉」空倉截圖），Gemini AI 會自動讀出代號、股數同成本價；你核對確認後先會寫入「我的倉」。</div>
       <label class="block space-y-1 text-xs">
-        <span class="text-[#84a9c9]">Gemini API Key（只儲存喺你部手機）</span>
+        <span class="text-[#84a9c9]">Gemini API Key（預設只用今次）</span>
         <input id="futu-api-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" class="w-full px-2.5 py-2 rounded-lg font-mono" placeholder="AIza..." />
       </label>
+      <label class="block space-y-1 text-xs">
+        <input type="checkbox" id="remember-gemini" /> 在此瀏覽器保留金鑰（本機明文）
+      </label>
+      <button id="forget-gemini" type="button" class="text-xs btn-gold p-2 rounded-lg">清除已存金鑰</button>
       <label class="block space-y-1 text-xs">
         <span class="text-[#84a9c9]">持倉截圖（最多 6 張）</span>
         <input id="futu-files" type="file" accept="image/*" multiple class="w-full text-xs text-[#e6f4ff]" />
@@ -1744,6 +1748,21 @@
         `;
       }
 
+      let chartLoad;
+      function ensureCharts(){
+        if(!META.chart_version || chartLoad) return;
+        chartLoad=fetch('/charts',{cache:'no-store'}).then(r=>r.json()).then(data=>{
+          if(data.version!==META.chart_version||!data.charts)throw new Error('snapshot');
+          for(const [ticker,item] of Object.entries(data.charts)){
+            if(Object.hasOwn(STOCKS,ticker))Object.assign(STOCKS[ticker],{bars:item.bars,waves:item.waves,barDates:item.barDates});
+          }
+          if(STATE.tab==='stock'&&STATE.stockSubTab==='chart')renderStock();
+        }).catch(()=>{
+          chartLoad=null;
+          const b=document.getElementById('load-charts');
+          if(b){b.textContent='圖表版本未能核實，按此重新載入';b.onclick=()=>location.reload();}
+        });
+      }
       function renderStock() {
         const s = STOCKS[STATE.selectedTicker] || Object.values(STOCKS)[0];
         const r = s.row, di = s.dcfInputs || {}, res = s.res || {};
@@ -1961,7 +1980,7 @@
                 <h3 class="text-xs font-mono font-bold text-[#00f5a0]">📈 VCP 價格／均線圖譜</h3>
                 <div class="flex gap-1">${badge(`RS ${r.rs ?? '—'}`, (r.rs || 0) >= 70 ? 'success' : 'muted')}${badge(`VCP ${r.vcp_s}`, r.vcp_p ? 'success' : 'muted')}</div>
               </div>
-              ${buildStockSvg(s, plan)}
+              ${!s.bars&&META.chart_version?'<button id="load-charts" class="btn-cyan p-2">載入同一版圖表中…</button>':buildStockSvg(s, plan)}
               ${(s.waves || []).length ? `<div class="flex flex-wrap gap-1 text-xs">${s.waves.map((w) => badge(`W${w[0]} -${w[1]}%`, 'primary')).join('')}</div>` : ''}
             </section>
           `;
@@ -2001,6 +2020,7 @@
         `;
 
         document.getElementById('jarvis-scroll').innerHTML = html;
+        if(document.getElementById('load-charts'))ensureCharts();
         document.getElementById('dd-futu')?.addEventListener('click', () => showFutu(r.ticker));
         document.getElementById('dd-back')?.addEventListener('click', () => { STATE.tab = 'scan'; render(); });
         document.getElementById('dd-select')?.addEventListener('change', (e) => openStockDossier(e.target.value, STATE.stockSubTab));
@@ -2104,12 +2124,33 @@
         el.textContent = msg;
       }
 
+      function clearGeminiKey(){
+        try {
+          for(const k of [FUTU_KEY_STORE,FUTU_BASE_STORE,FUTU_KEY_STORE+'.optIn'])localStorage.removeItem(k);
+          return true;
+        }catch{return false;}
+      }
+      document.getElementById('forget-gemini').onclick=()=>{
+        document.getElementById('futu-api-key').value='';
+        document.getElementById('remember-gemini').checked=false;
+        if(clearGeminiKey())setFutuStatus('已清除已存金鑰。','success');
+        else setFutuStatus('瀏覽器未允許清除本機資料。','error');
+      };
+      document.getElementById('remember-gemini').onchange=e=>{
+        if(!e.target.checked&&!clearGeminiKey())setFutuStatus('清除已存金鑰失敗。','error');
+      };
+      document.getElementById('btn-close-futu').addEventListener('click',()=>{
+        document.getElementById('futu-api-key').value='';
+        document.getElementById('futu-files').value='';
+      });
+
       function openFutuImportModal() {
         let k = '', base = '';
         try {
-          k = localStorage.getItem(FUTU_KEY_STORE) || '';
+          if(localStorage.getItem(FUTU_KEY_STORE+'.optIn')==='yes') k=localStorage.getItem(FUTU_KEY_STORE)||'';
           base = localStorage.getItem(FUTU_BASE_STORE) || '';
         } catch {}
+        document.getElementById('remember-gemini').checked=!!k;
         document.getElementById('futu-api-key').value = k;
         const baseEl = document.getElementById('futu-api-base');
         if (baseEl) baseEl.value = base;
@@ -2228,7 +2269,7 @@
         if (!box) return;
         if (futuParsed.length === 0 && !futuEmptyHoldings) { box.innerHTML = ''; return; }
         const isEmptySync = futuParsed.length === 0 && futuEmptyHoldings;
-        const eqChecked = Boolean(futuEquity && futuCurrency === 'USD');
+        const eqChecked = false;
         const curLabel = futuCurrency === 'UNKNOWN' ? '未標明' : futuCurrency;
         const headerAndRows = isEmptySync
           ? `<div class="hud-sub p-2.5 text-xs text-[#e6f4ff]">📭 富途截圖確認目前為空倉（暫無持倉）</div>`
@@ -2276,11 +2317,17 @@
         const files = Array.from(document.getElementById('futu-files').files || []).slice(0, 6);
         if (!key) { setFutuStatus('請先輸入 Gemini API Key（可喺 aistudio.google.com 免費申請）。', 'error'); return; }
         if (files.length === 0) { setFutuStatus('請揀選最少一張富途持倉截圖。', 'error'); return; }
-        try {
-          localStorage.setItem(FUTU_KEY_STORE, key);
-          if (apiBase) localStorage.setItem(FUTU_BASE_STORE, apiBase);
-          else localStorage.removeItem(FUTU_BASE_STORE);
-        } catch {}
+        if(document.getElementById('remember-gemini').checked){
+          try {
+            localStorage.setItem(FUTU_KEY_STORE,key);
+            localStorage.setItem(FUTU_KEY_STORE+'.optIn','yes');
+            if(apiBase)localStorage.setItem(FUTU_BASE_STORE,apiBase);
+            else localStorage.removeItem(FUTU_BASE_STORE);
+          }catch{setFutuStatus('無法儲存金鑰，請取消勾選再試。','error');return;}
+        }else{
+          clearGeminiKey();
+          document.getElementById('futu-api-key').value='';
+        }
         const btn = document.getElementById('btn-futu-scan');
         btn.disabled = true;
         document.getElementById('futu-preview').innerHTML = '';
@@ -2317,12 +2364,12 @@
         const mode = document.getElementById('futu-mode').value;
         const pf = STATE.userPortfolio;
         const eqVal = Number(document.getElementById('futu-eq')?.value);
-        const syncEq = Boolean(document.getElementById('futu-eq-inc')?.checked) && eqVal > 0;
+        const syncEq = Boolean(document.getElementById('futu-eq-inc')?.checked) && Number.isFinite(eqVal) && eqVal>0;
+        if (syncEq && futuCurrency!=='USD' && !confirm('請核實已換算為美元。採用 US$'+eqVal+' 作本金？'))return;
+        if (mode==='replace'&&pf.positions.length&&!confirm('將取代現有本機持倉及止蝕設定。確認繼續？'))return;
         if (picks.length === 0 && futuEmptyHoldings) {
           if (syncEq) {
-            pf.risk_manager.account_equity = Number(eqVal.toFixed(2));
-            pf.risk_manager.peak_equity = Number(eqVal.toFixed(2));
-            STATE.peakEquity = Number(eqVal.toFixed(2));
+            setCapital(Number(eqVal.toFixed(2)),'manual');
           }
           if (mode === 'replace') { pf.positions = []; pf.alerts = []; }
           saveUserPortfolio();
@@ -2334,9 +2381,7 @@
         }
         if (picks.length === 0) { setFutuStatus('未有剔選任何有效持倉。', 'error'); return; }
         if (syncEq) {
-          pf.risk_manager.account_equity = Number(eqVal.toFixed(2));
-          pf.risk_manager.peak_equity = Number(eqVal.toFixed(2));
-          STATE.peakEquity = Number(eqVal.toFixed(2));
+          setCapital(Number(eqVal.toFixed(2)),'manual');
         }
         if (mode === 'replace') { pf.positions = []; pf.alerts = []; }
         let added = 0, updated = 0;

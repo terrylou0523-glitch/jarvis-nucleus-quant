@@ -115,7 +115,7 @@ test('public entry fragment, no auto-query and both read-only buttons ready',asy
  assert.equal(el('both').disabled,false)
  assert.equal(el('accountActions').hidden,true)
  assert.equal(w.location.hash,'')
- assert.deepEqual(calls.map(x=>x.path),['/snapshot','/status'])
+ assert.deepEqual(calls.map(x=>x.path),['/status','/snapshot'])
  w.close()
 })
 test('OAuth callback routes to My Holdings and strips login status',async()=>{
@@ -174,7 +174,7 @@ test('public client JSON export and authenticated local restore keep date, stops
  assert.equal(apple.initial_stop_loss,153.3)
  assert.equal(apple.entry_date,'2024-08-11')
  assert.equal(result.positions.find(p=>p.ticker==='NVDA').shares_held,5)
- assert.deepEqual(next.calls.map(x=>x.path),['/snapshot','/status'])
+ assert.deepEqual(next.calls.map(x=>x.path),['/status','/snapshot'])
  assert.deepEqual(next.errors,[])
  w.close();next.w.close()
 })
@@ -242,4 +242,28 @@ test('storage denial is explicit and retryable',async()=>{
    el('retry-save').click()
    assert.ok(w.localStorage.getItem('jarvis_user_portfolio_v3'))
  } finally { w.close() }
+})
+test('Gemini key is not loaded without opt-in and can be removed',async()=>{
+ const {w,el}=await simulate('#futu')
+ try{
+   const key='jarvis_gemini_key_v1'
+   w.localStorage.setItem(key,'dummy')
+   el('my-sub-holdings').click()
+   el('btn-futu-import').click()
+   assert.equal(el('futu-api-key').value,'')
+   assert.equal(el('remember-gemini').checked,false)
+   el('forget-gemini').click()
+   assert.equal(w.localStorage.getItem(key),null)
+ }finally{w.close()}
+})
+test('scenario and strategy tabs render without activating any broker reads',async()=>{
+ const {w,d,el,calls,errors}=await simulate()
+ try{
+   el('nav-stock').click();el('dd-sub-chart').click()
+   assert.ok(el('sl-hurdle')||el('jarvis-scroll').textContent.includes('核實'))
+   el('nav-auto').click();d.querySelector('[data-asub="lab"]').click()
+   assert.ok(el('jarvis-scroll').textContent.includes('策略對照'))
+   assert.equal(calls.filter(c=>c.path==='/read').length,0)
+   assert.deepEqual(errors,[])
+ }finally{w.close()}
 })

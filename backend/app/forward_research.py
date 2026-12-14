@@ -3,6 +3,7 @@
 import math
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
+from app.trader_lab import BLENDS, EXPERIMENTS
 from app.research_signals import (
     STRATEGIES,
     research_picks,
@@ -75,13 +76,27 @@ def ranked_candidates(rows, mode):
     return list({r["ticker"]: r for r in picks}.values())[:6]
 
 
+def exposure(mode, prior):
+    if mode not in BLENDS:
+        return 1.0
+    if mode == "BLEND_FIXED":
+        return 0.875
+    if mode == "BLEND_FULL":
+        return 1.0
+    trend = prior.get("trend10")
+    if not trend or trend.get("above") is None:
+        return None
+    return 1.0 if trend["above"] else (0.5 if mode == "BLEND_HALF" else 0.0)
+
+
 def replay(observations, mode, cost_bps=10, capital=100000.0):
     cash = peak = equity = capital
     holdings, ledger, closed, curve, rejected = {}, [], [], [], []
     pending = None
     tier = 0.01
     max_dd = 0.0
-    dividends = 0.0
+    dividends = reductions = 0.0
+    unavailable = []
     actions = []
     frozen = set()
     missing_marks = []
@@ -102,6 +117,8 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                 h["qty"] *= ratio
                 for k in ["entry", "stop", "mark"]:
                     h[k] /= ratio
+                if h.get("pivot"):
+                    h["pivot"] /= ratio
                 actions.append([day, sym, "SPLIT", ratio])
             elif b.get("open") and h["mark"] and abs(b["open"] / h["mark"] - 1) > 0.45:
                 frozen.add(sym)
@@ -133,53 +150,174 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
 
         if pending and datetime.fromisoformat(pending["captured_at"]) < opening:
             wanted = {r["ticker"]: r for r in pending["targets"].get(mode, [])}
+            fraction = exposure(mode, pending)
+            active = pending.get("ready", True) and mode in pending["targets"]
+            if fraction is None or (
+                mode in BLENDS and not pending.get("blend_ready", True)
+            ):
+                unavailable.append(day)
+                active = False
+            can_buy = (
+                active
+                and pending.get("allow_entries", True)
+                and bool(fraction)
+                and mode not in pending.get("retired", [])
+            )
+            # Only the next observed opening can use a frozen signal.
+            if mode == "VCP_STAGED":
+                for t, h in holdings.items():
+                    if (
+                        h.get("pivot")
+                        and t in pending.get("scored", [])
+                        and h["mark_date"] == pending["date"]
+                    ):
+                        if (
+                            h["mark"] >= h["pivot"]
+                            and h["mark"] >= h["entry"] * 1.03
+                            and not h.get("added")
+                        ):
+                            info = pending.get("execution", {}).get(t)
+                            if info:
+                                wanted[t] = dict(
+                                    info,
+                                    ticker=t,
+                                    sector=h["sector"],
+                                    stop=h["stop"],
+                                    pivot=h["pivot"],
+                                )
+            for t, h in holdings.items():
+                info = pending.get("execution", {}).get(t, {})
+                for k in (
+                    "cost_spread",
+                    "stress_spread",
+                    "dollar_volume",
+                    "volatility",
+                ):
+                    if k in info:
+                        h[k] = info[k]
+
             for sym in list(holdings):
                 b, h = bars.get(sym, {}), holdings[sym]
                 op = b.get("open")
                 if sym in frozen or not op or b.get("hold"):
                     continue
-                if (
-                    pending.get("ready", True)
-                    and mode in pending["targets"]
+                failed = (
+                    mode == "VCP_STAGED"
+                    and h["mark_date"] == pending["date"]
+                    and h.get("pivot")
+                    and h["mark"] < h["pivot"]
+                )
+                dropped = (
+                    active
                     and sym not in wanted
                     and sym in pending.get("scored", [])
-                ) or op <= h["stop"]:
-                    px = op * (1 - trading_cost(h, op * h["qty"], cost_bps))
-                    cash += px * h["qty"]
-                    pnl = (px - h["entry"]) * h["qty"]
-                    closed.append(pnl)
-                    record(
-                        sym,
-                        "SELL_EXIT",
-                        h["qty"],
-                        px,
-                        "OPEN_REBALANCE_OR_GAP",
-                        pending["captured_at"],
-                        round(pnl, 2),
-                    )
-                    del holdings[sym]
-            for sym, r in wanted.items():
+                    and mode not in ("VCP_STAGED", "BREAKOUT_55")
+                    and not pending.get("execution", {}).get(sym, {}).get("trade_hold")
+                )
+                channel_exit = mode == "BREAKOUT_55" and pending.get(
+                    "execution", {}
+                ).get(sym, {}).get("exit20")
+                reason = (
+                    "OPEN_GAP"
+                    if op <= h["stop"]
+                    else "FAILED_BREAKOUT"
+                    if failed
+                    else "LOW_20"
+                    if channel_exit
+                    else "OPEN_REBALANCE"
+                    if dropped
+                    else None
+                )
+                sell = h["qty"] if reason else 0
                 if (
-                    sym in holdings
-                    or not pending.get("ready", True)
-                    or not pending.get("allow_entries", True)
+                    not sell
+                    and active
+                    and mode in BLENDS
+                    and fraction < h.get("fraction", 1)
                 ):
+                    sell = h["qty"] - math.floor(h["qty"] * fraction / h["fraction"])
+                    reason = "TREND_REDUCTION"
+                if sell:
+                    px = op * (1 - trading_cost(h, op * sell, cost_bps))
+                    cash += px * sell
+                    pnl = (px - h["entry"]) * sell
+                    h["qty"] -= sell
+                    if h["qty"] > 0:
+                        h["fraction"] = fraction
+                        h["booked"] = h.get("booked", 0) + pnl
+                        reductions += pnl
+                        record(
+                            sym,
+                            "SELL_TRIM",
+                            sell,
+                            px,
+                            reason,
+                            pending["captured_at"],
+                            round(pnl, 2),
+                        )
+                    else:
+                        closed.append(pnl + h.get("booked", 0))
+                        reductions -= h.get("booked", 0)
+                        record(
+                            sym,
+                            "SELL_EXIT",
+                            sell,
+                            px,
+                            reason,
+                            pending["captured_at"],
+                            round(pnl, 2),
+                        )
+                        del holdings[sym]
+            for sym, r in wanted.items():
+                prev = holdings.get(sym)
+                if (
+                    not can_buy
+                    or sym in frozen
+                    or any(
+                        t["ticker"] == sym
+                        and t["trade_date"] == day
+                        and t["action"] == "SELL_EXIT"
+                        for t in ledger[-12:]
+                    )
+                ):
+                    continue
+                if r.get("trade_hold"):
+                    rejected.append([day, sym, "UNVERIFIED_LIQUIDITY"])
+                    continue
+                if prev:
+                    if mode == "VCP_STAGED":
+                        if (
+                            prev.get("added")
+                            or prev["mark_date"] != pending["date"]
+                            or prev["mark"] < prev["entry"] * 1.03
+                        ):
+                            continue
+                    elif mode not in BLENDS or fraction <= prev["fraction"]:
+                        continue
+                elif mode == "VCP_STAGED" and not r.get("confirmed"):
                     continue
                 b = bars.get(sym, {})
                 op = b.get("open")
-                if not op or b.get("hold") or b.get("split") or len(holdings) >= 6:
+                if (
+                    not op
+                    or b.get("hold")
+                    or b.get("split")
+                    or (not prev and len(holdings) >= 6)
+                ):
                     rejected.append([day, sym, "MISSING_OR_QUARANTINED_OPEN_OR_FULL"])
+                    continue
+                if mode == "VCP_STAGED" and (
+                    op < r["pivot"] or (prev and op <= prev["entry"])
+                ):
+                    rejected.append([day, sym, "FAILED_AT_OPEN"])
                     continue
                 px = op * (1 + trading_cost(r, min(cash, equity / 6), cost_bps))
                 risk = max(px * 0.04, px - r["stop"]) if r.get("stop") else px * 0.08
+                if prev:
+                    risk = max(px * 0.04, px - prev["stop"])
                 if r.get("stop") and op <= r["stop"]:
                     rejected.append([day, sym, "GAP_BELOW_SIGNAL_STOP"])
                     continue
-                sector_mv = sum(
-                    h["qty"] * h["mark"]
-                    for h in holdings.values()
-                    if h["sector"] == r["sector"]
-                )
                 heat = sum(
                     h["qty"] * max(0, h["entry"] - h["stop"]) for h in holdings.values()
                 )
@@ -192,7 +330,14 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                 linked = sum(
                     h["qty"] * h["mark"]
                     for t, h in holdings.items()
-                    if correlated(histories.get(sym, {}), histories.get(t, {}))
+                    if t != sym
+                    and (
+                        correlated(histories.get(sym, {}), histories.get(t, {}))
+                        or (
+                            r.get("peer_group") not in (None, "Unknown", "")
+                            and r["peer_group"] == h.get("peer_group")
+                        )
+                    )
                 )
                 dd = 1 - equity / peak
                 drawdown_scale = 0 if dd >= 0.08 else (0.5 if dd >= 0.05 else 1)
@@ -201,15 +346,42 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                     * drawdown_scale
                     * pending.get("risk_multiplier", 1)
                 )
-                invested_open = sum(h["qty"] * h["mark"] for h in holdings.values())
+                if (
+                    pending.get("version", 2) >= 3
+                    and linked / equity >= 0.10
+                    and (r.get("shock_return") or 0) <= -0.04
+                ):
+                    scale *= 0.5
+
+                def opening_value(t, h):
+                    live = bars.get(t, {})
+                    return h["qty"] * (
+                        (live.get("open") if not live.get("hold") else None)
+                        or h["mark"]
+                    )
+
+                invested_open = sum(opening_value(t, h) for t, h in holdings.items())
+                sector_mv = sum(
+                    opening_value(t, h)
+                    for t, h in holdings.items()
+                    if h["sector"] == r["sector"]
+                )
+                size = (
+                    fraction if mode in BLENDS else (0.5 if mode == "VCP_STAGED" else 1)
+                )
+                add_budget = (
+                    (fraction - prev["fraction"]) if prev and mode in BLENDS else size
+                )
+                existing = prev["qty"] if prev else 0
                 qty = math.floor(
                     min(
                         cash / px,
-                        equity * tier * scale / risk,
+                        equity * tier * scale * add_budget / risk,
                         (equity * pending.get("gross_limit", 1) - invested_open) / px,
                         (r.get("dollar_volume") or equity * 100) * 0.01 / px,
                         (equity * 0.06 - heat) / risk,
-                        equity / 6 / px,
+                        equity * (size if mode in BLENDS else 1) / 6 / px - existing,
+                        equity * add_budget / 6 / px,
                         (equity * 0.35 - sector_mv) / px,
                     )
                 )
@@ -217,7 +389,26 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                     rejected.append([day, sym, "CASH_OR_RISK_LIMIT"])
                     continue
                 cash -= qty * px
+                if prev:
+                    prev["entry"] = (prev["qty"] * prev["entry"] + qty * px) / (
+                        prev["qty"] + qty
+                    )
+                    prev.update(qty=prev["qty"] + qty, added=True, fraction=fraction)
+                    record(
+                        sym,
+                        "BUY_ADD",
+                        qty,
+                        px,
+                        "FOLLOW_THROUGH" if mode == "VCP_STAGED" else "TREND_RESTORE",
+                        pending["captured_at"],
+                    )
+                    continue
                 holdings[sym] = dict(
+                    fraction=fraction,
+                    pivot=r.get("pivot"),
+                    peer_group=r.get("peer_group"),
+                    cost_spread=r.get("cost_spread"),
+                    stress_spread=r.get("stress_spread"),
                     qty=qty,
                     entry=px,
                     dollar_volume=r.get("dollar_volume"),
@@ -247,7 +438,8 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                 )
                 cash += px * h["qty"]
                 pnl = (px - h["entry"]) * h["qty"]
-                closed.append(pnl)
+                closed.append(pnl + h.get("booked", 0))
+                reductions -= h.get("booked", 0)
                 record(
                     sym,
                     "SELL_EXIT",
@@ -261,9 +453,13 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
             elif b.get("close"):
                 h.update(mark=b["close"], mark_date=day)
         # Preserve a gap even if the position is repriced or sold later.
-        missing_marks.extend([day,sym] for sym,h in holdings.items()
-                             if h["mark_date"]!=day or not bars.get(sym,{}).get("close")
-                             or bars.get(sym,{}).get("hold"))
+        missing_marks.extend(
+            [day, sym]
+            for sym, h in holdings.items()
+            if h["mark_date"] != day
+            or not bars.get(sym, {}).get("close")
+            or bars.get(sym, {}).get("hold")
+        )
         invested = sum(h["qty"] * h["mark"] for h in holdings.values())
         equity = cash + invested
         peak = max(peak, equity)
@@ -289,7 +485,8 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
             unrealized_pnl_pct=100 * (h["mark"] / h["entry"] - 1),
             unrealized_pnl_usd=h["qty"] * (h["mark"] - h["entry"]),
             weight_pct=100 * h["qty"] * h["mark"] / equity,
-            current_r_multiple=(h["mark"] - h["entry"]) / (h["entry"] - h["stop"]),
+            current_r_multiple=(h["mark"] - h["entry"])
+            / max(0.0001, h["entry"] - h["stop"]),
             free_roll_active=False,
             partial_sold_2r=False,
             entry_reason="PRIOR_PUBLISHED_SIGNAL",
@@ -298,7 +495,21 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
     ]
     return dict(
         strategy_mode=mode,
-        version="forward-v2",
+        version="forward-v3"
+        if observations[-1].get("version", 2) >= 3
+        else "forward-v2",
+        unavailable_sessions=unavailable,
+        sample_pending=mode in EXPERIMENTS
+        and not any(mode in obs["targets"] for obs in observations),
+        failed_breakouts=sum(t["reason"] == "FAILED_BREAKOUT" for t in ledger),
+        additions=sum(t["action"] == "BUY_ADD" for t in ledger),
+        longest_losing_streak=max(
+            (
+                len(group)
+                for group in "".join("L" if p < 0 else "W" for p in closed).split("W")
+            ),
+            default=0,
+        ),
         start_date=curve[0][0],
         as_of_date=curve[-1][0],
         sessions=len(curve),
@@ -309,8 +520,10 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
         total_return_pct=round((equity / capital - 1) * 100, 3),
         corporate_actions=actions,
         dividends_usd=round(dividends, 2),
-        realized_pnl_usd=round(sum(closed) + dividends, 2),
-        unrealized_pnl_usd=round(equity - capital - sum(closed) - dividends, 2),
+        realized_pnl_usd=round(sum(closed) + reductions + dividends, 2),
+        unrealized_pnl_usd=round(
+            equity - capital - sum(closed) - reductions - dividends, 2
+        ),
         max_drawdown_pct=round(max_dd, 3),
         win_rate_pct=round(100 * sum(x > 0 for x in closed) / len(closed), 1)
         if closed

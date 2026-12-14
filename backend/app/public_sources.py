@@ -75,7 +75,7 @@ class FilingText(HTMLParser):
             self.parts.append(data)
 
 
-def research_candidates(rows, index, as_of, limit=3):
+def research_candidates(rows, index, as_of, limit=3, visited=None):
     """Bound public work per report. No portfolio or identity data enters this queue."""
     from app.market_policy import FOCUS
     choices = [r for r in rows if re.fullmatch(r"[A-Z][A-Z0-9.-]{0,13}",r["ticker"]) and r["ticker"] not in FOCUS
@@ -84,6 +84,10 @@ def research_candidates(rows, index, as_of, limit=3):
                and index.get(r["ticker"], {}).get("checked") == as_of
                and str(index[r["ticker"]].get("cik", "")).isdigit()]
     choices.sort(key=lambda r: (-(r.get("resonance_score") or 0), r["ticker"]))
+    if visited is not None and len(choices)>limit:
+        # Keep a leader and rotate the remaining slots. Multiple retries on one day
+        # reuse the same allocation and cannot run up the AI bill.
+        choices=choices[:1]+sorted(choices[1:],key=lambda r:visited.get(r["ticker"],""))
     return {r["ticker"]: index[r["ticker"]]["cik"] for r in choices[:limit]}
 
 
@@ -102,6 +106,7 @@ def filing_evidence(ticker, as_of, issuer=None):
         if issuer and ticker not in submission.get("tickers", []):
             return []
         recent = submission["filings"]["recent"]
+        release = earnings_release(recent, cik, as_of)
         for form, day, accession, doc, period in zip(
             *(
                 recent[k]
@@ -118,6 +123,8 @@ def filing_evidence(ticker, as_of, issuer=None):
                 continue
             url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/{quote(doc)}"
             item = dict(form=form, date=day, period=period, url=url, excerpt=None)
+            if release and not docs and release["date"]>=period:
+                item["release"]=release
             docs.append(item)
             try:
                 pace()
@@ -132,13 +139,20 @@ def filing_evidence(ticker, as_of, issuer=None):
                              if 65 < len(s) < 850]
                 excerpts = []
                 for pattern in (
-                    r"intellectual property|patents?|proprietary|technolog|switching costs|network effects",
+                    r"installed base|recurring revenue|subscription|switching costs|network effects|retention rate",
+                    r"intellectual property|patents?|proprietary|technology platform|know-how",
                     r"market share|pricing power|accounted for .*revenue|retention|competitive advantage",
                     r"concentration|customer dependence|competitive pressure|competition|substitut|obsolesc",
                 ):
                     found = next((s for s in sentences if s not in excerpts and re.search(pattern, s, re.I)), None)
                     if found:
                         excerpts.append(found)
+                from app.filing_signals import guidance_excerpt
+                guidance=guidance_excerpt("\n".join(lines))
+                if guidance:
+                    item["outlook"]=guidance
+                    if guidance not in excerpts:
+                        excerpts.append(guidance)
                 item["excerpt"] = "\n".join(excerpts) or None
             except (OSError, ValueError):
                 pass
@@ -181,3 +195,38 @@ def persist_source(out, ticker, day, close, filings):
             {"day": day, "nasdaq_close": close, "filings": filings}, ensure_ascii=False
         )
     )
+
+def earnings_release(recent, cik, day):
+    """Most recent item 2.02 EX-99.1, restricted to the reporting issuer's EDGAR directory."""
+    from app.filing_index import pace
+    from app.filing_signals import guidance_excerpt
+    for form, filed, items, acc in zip(*(recent.get(k,[]) for k in
+                                        ("form","filingDate","items","accessionNumber"))):
+        if form!="8-K" or "2.02" not in items or not re.fullmatch(r"[0-9]{10}-[0-9]{2}-[0-9]{6}",acc):
+            continue
+        if filed>day:
+            continue
+        if (date.fromisoformat(day)-date.fromisoformat(filed)).days>110:
+            break
+        root=f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc.replace('-', '')}/"
+        try:
+            pace()
+            listing=download(root+acc+"-index.html",1500000).decode("utf-8","replace")
+            tr=next(x for x in re.findall(r"<tr[^>]*>(.*?)</tr>",listing,re.I|re.S)
+                    if re.search(r">\s*EX-99\.0?1\s*<",x,re.I))
+            anchor=re.search(r'href=["\']([^"\']+)["\']',tr,re.I)
+            if not anchor:
+                return None
+            filename=anchor[1].split("/")[-1]
+            if not re.fullmatch(r"[A-Za-z0-9_.-]+\.html?",filename,re.I):
+                return None
+            pace()
+            parser=FilingText()
+            parser.feed(download(root+filename,8000000).decode("utf-8","replace"))
+            excerpt=guidance_excerpt(" ".join("".join(parser.parts).split()))
+            if excerpt:
+                return dict(date=filed,form="8-K EX-99.1",url=root+filename,excerpt=excerpt)
+        except (OSError,ValueError,StopIteration,TypeError):
+            pass
+        break
+    return None

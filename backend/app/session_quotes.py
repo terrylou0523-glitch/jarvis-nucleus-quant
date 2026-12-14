@@ -169,3 +169,74 @@ def restore_fields(roster, quotes, day, root):
             quotes[t][key] = v
             restored.setdefault(t, {})[key] = source
     return restored
+
+
+UNDECIDED = {"MISSING_QUOTE", "STALE_QUOTE", "MISSING_LIQUIDITY_DATA", "INCOMPLETE_FACTORS"}
+
+
+def repair_order(symbols, root):
+    """Rotate after a quota stop. Never use the queue as a universe."""
+    previous = {}
+    if root:
+        try:
+            previous = json.loads((root / "screen-retry.json").read_text())
+        except (OSError, ValueError):
+            pass
+    return sorted(symbols, key=lambda t: (previous.get(t, {}).get("last_attempt") or "", t))
+
+
+def screen_queue(records, root, captured):
+    prior = {}
+    try:
+        prior = json.loads((root / "screen-retry.json").read_text())
+    except (OSError, ValueError):
+        pass
+    queue = {}
+    for ticker, record in records.items():
+        if record["status"] not in UNDECIDED:
+            continue
+        old = prior.get(ticker, {})
+        queue[ticker] = dict(reason=record["status"], fields=record.get("missing_fields", []),
+                             scans=old.get("scans", 0)+1, first_seen=old.get("first_seen", captured),
+                             last_chart=captured if record.get("chart_attempted") else old.get("last_chart"),
+                             last_attempt=captured if record.get("repair_attempted") else old.get("last_attempt"))
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "screen-retry.json").write_text(json.dumps(queue, separators=(",", ":")))
+    return dict(total=len(records), decided=len(records)-len(queue), queued=len(queue),
+                resolved=sum(t in records and t not in queue for t in prior),
+                oldest=max((q["scans"] for q in queue.values()), default=0))
+
+
+def chart_fields(payload, ticker, day, q):
+    """Fill missing liquidity/technical inputs only from an aligned US daily chart."""
+    import math
+    result = payload["chart"]["result"][0]
+    meta = result["meta"]
+    stamp = meta.get("regularMarketTime")
+    if (not stamp or meta.get("symbol") != ticker or meta.get("currency") != "USD"
+            or meta.get("exchangeTimezoneName") != "America/New_York"
+            or datetime.fromtimestamp(stamp, ET).date().isoformat() != day
+            or q.get("regularMarketTime") != stamp or q.get("currency") != "USD"):
+        return {}
+    dates = [datetime.fromtimestamp(ts, ET).date().isoformat() for ts in result["timestamp"]]
+    if not dates or dates[-1] != day or dates != sorted(set(dates)):
+        return {}
+    bars = result["indicators"]["quote"][0]
+    close = bars["close"]
+    if (not close or len(close) != len(dates) or not close[-1]
+            or abs(close[-1] / q["regularMarketPrice"] - 1) > .0001):
+        return {}
+    fields = {}
+    for dest, key, n, agg in (("averageDailyVolume3Month", "volume", 63, lambda a: sum(a)/63),
+                              ("fiftyDayAverage", "close", 50, lambda a: sum(a)/50),
+                              ("twoHundredDayAverage", "close", 200, lambda a: sum(a)/200),
+                              ("fiftyTwoWeekHigh", "high", 252, max),
+                              ("fiftyTwoWeekLow", "low", 252, min)):
+        series = bars.get(key, [])
+        tail = series[-n:]
+        if (q.get(dest) is None and len(series) == len(dates) and len(tail) == n
+                and all(isinstance(v, (int, float)) and math.isfinite(v) and
+                        (v >= 0 if key == "volume" else v > 0) for v in tail)
+                and (datetime.fromisoformat(day)-datetime.fromisoformat(dates[-n])).days <= n*1.6):
+            fields[dest] = agg(tail)
+    return fields

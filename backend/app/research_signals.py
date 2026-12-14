@@ -2,10 +2,11 @@
 
 from collections import defaultdict
 from statistics import median
-from datetime import date
+from app.trader_lab import revision, EXPERIMENTS, BLENDS, number
 import math
 
 STRATEGIES = (
+    *EXPERIMENTS,
     "QUALITY_GROWTH",
     "GARP",
     "EPS_REVISION",
@@ -17,29 +18,49 @@ STRATEGIES = (
 def enrich_signals(rows, history, day):
     sectors = defaultdict(list)
     for row in rows:
-        t = row["ticker"]
         if row.get("mom3") is not None and not row.get("quote_hold"):
             sectors[row["sector"]].append(row["mom3"])
-        current = row.get("eps_forward")
-        if not current:
-            continue
-        for obs in reversed(history):
-            age = (date.fromisoformat(day) - date.fromisoformat(obs["date"])).days
-            if age < 20 or age > 45:
-                continue
-            old = obs.get("estimates", {}).get(t)
-            if old and old[0] and old[1] and row.get("eps_period") == old[1]:
-                row["revision"] = (current - old[0]) / abs(old[0])
-                break
+        row["revision_status"] = revision(row, history, day)
     scores = {k: median(v) for k, v in sectors.items() if len(v) >= 5}
     for r in rows:
         r["sector_momentum"] = scores.get(r["sector"])
 
 
 def research_picks(usable, mode):
+    if mode in BLENDS:
+        # Three slots per sleeve. Never double the exposure to a duplicate.
+        eligible = [r for r in usable if not r.get("trade_hold")]
+        sleeves = [
+            sorted(
+                [r for r in eligible if number(r.get(k)) and r[k] > 0],
+                key=lambda r: (-r[k], r["ticker"]),
+            )
+            for k in ("mom_12_2", "op_proxy")
+        ]
+        if not all(sleeves):
+            return []
+        used, chosen = set(), []
+        for _ in range(3):
+            for sleeve in sleeves:
+                r = next((r for r in sleeve if r["ticker"] not in used), None)
+                if r:
+                    chosen.append(r)
+                    used.add(r["ticker"])
+        return chosen
+
     def metric(r):
         growth = r.get("earnings_growth")
-        if mode == "QUALITY_GROWTH":
+        if mode == "VCP_STAGED":
+            if r.get("confirmed") and r.get("st2") and not r.get("trade_hold"):
+                return r.get("rs") or 0
+        elif mode == "BREAKOUT_55":
+            if (
+                (r.get("channel55") or 0) > 0
+                and r["price"] > r["channel55"]
+                and (r.get("rel_volume") or 0) >= 1.5
+            ):
+                return r["price"] / r["channel55"] - 1
+        elif mode == "QUALITY_GROWTH":
             if (
                 (r.get("roic") or 0) >= 0.15
                 and (growth or 0) > 0.1
@@ -55,8 +76,14 @@ def research_picks(usable, mode):
             if (r.get("revision") or 0) > 0.02:
                 return r["revision"]
         elif mode == "EARNINGS_DRIFT":
-            if (r.get("surprise") or 0) > 0 and (r.get("post_return") or 0) > 0:
-                return r["post_return"]
+            window = r.get("windows", {}).get("5", {})
+            if (
+                (r.get("surprise") or 0) > 0
+                and (window.get("drift") or 0) > 0
+                and (window.get("vs_sector") or 0) > 0
+                and (r.get("days_since_event") or 0) <= 20
+            ):
+                return window["vs_sector"]
         elif (r.get("sector_momentum") or 0) > 0 and (r.get("rs") or 0) >= 70:
             return r["sector_momentum"], r["rs"]
 
@@ -84,19 +111,24 @@ def correlated(a, b):
         return False
     from statistics import correlation, StatisticsError
 
-    try:
-        return correlation([a[d] for d in common], [b[d] for d in common]) >= 0.75
-    except StatisticsError:
-        return False
+    for keys in (common[-20:], common):
+        try:
+            if correlation([a[d] for d in keys], [b[d] for d in keys]) >= 0.75:
+                return True
+        except StatisticsError:
+            continue
+    return False
 
 
 def trading_cost(row, notional, base_bps):
     adv = row.get("dollar_volume")
     impact = (
-        0
-        if not adv
-        else min(
-            100, 100 * (row.get("volatility") or 0.04) * 100 * math.sqrt(notional / adv)
-        )
+        min(100, 10000 * (row.get("volatility") or 0.04) * math.sqrt(notional / adv))
+        if adv and adv > 0
+        else 100
     )
-    return base_bps / 10000 * (1 + ((row.get("spread_bps") or 0) / 2 + impact) / 10)
+    stress = base_bps >= 20
+    spread = row.get("stress_spread" if stress else "cost_spread")
+    if not number(spread) or spread <= 0:
+        spread = max(row.get("spread_bps") or 0, 130 if stress else 35)
+    return min(0.25, (base_bps / 10) * (10 + spread / 2 + impact) / 10000)

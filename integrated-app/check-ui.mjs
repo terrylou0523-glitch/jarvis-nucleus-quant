@@ -267,3 +267,27 @@ test('scenario and strategy tabs render without activating any broker reads',asy
    assert.deepEqual(errors,[])
  }finally{w.close()}
 })
+
+test('research selector, business evidence and private stress never call the broker',async()=>{
+ const {w,d,el,calls,errors}=await simulate()
+ try {
+   el('nav-stock').click(); el('dd-sub-biz').click()
+   if(initial.meta.full_market_audit.lab)assert.ok(el('price-drivers'))
+   el('nav-auto').click()
+   const selector=el('research-strategy')
+   assert.equal(selector.options.length,Object.keys(initial.meta.system_portfolios).length)
+   if(initial.meta.system_portfolios.BLEND_HALF){
+     selector.value='BLEND_HALF'
+     selector.dispatchEvent(new w.Event('change'))
+     assert.equal(el('research-strategy').value,'BLEND_HALF')
+     d.querySelector('[data-asub="lab"]').click()
+     assert.ok(el('paired-review'))
+     assert.match(el('jarvis-scroll').textContent,/弱市半額/)
+   }
+   el('nav-my').click();el('my-sub-shield').click()
+   assert.ok(el('shared-risk'))
+   await wait(); await wait()
+   assert.equal(calls.filter(c=>c.path==='/read').length,0)
+   assert.deepEqual(errors,[])
+ }finally{w.close()}
+})

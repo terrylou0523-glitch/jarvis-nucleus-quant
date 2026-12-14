@@ -121,7 +121,7 @@ def evaluate_market_regime(
             data = dict(_REGIME_CACHE["data"])
         else:
             try:
-                dl = yf.download(["SPY", "QQQ", "IWM", "^VIX"], period="1y", auto_adjust=False, group_by="ticker", progress=False, threads=True)
+                dl = yf.download(["SPY", "QQQ", "IWM", "^VIX", "^SOX"], period="1y", auto_adjust=False, group_by="ticker", progress=False, threads=True)
                 spy_df = _extract_ticker_df(dl, "SPY")
                 qqq_df = _extract_ticker_df(dl, "QQQ")
                 vix_df = _extract_ticker_df(dl, "^VIX")
@@ -138,8 +138,12 @@ def evaluate_market_regime(
                     iwm_close = float(iwm_df["Close"].iloc[-1]) if not iwm_df.empty else round(spy_close * 0.39, 2)
                     vix_close = float(vix_df["Close"].iloc[-1]) if not vix_df.empty else 16.2
                     from app.benchmarks import total_return_pair
+                    from app.trader_lab import price_map
+                    spy_prices = price_map(spy_df, "Adj Close")
+                    sox_prices = price_map(_extract_ticker_df(dl, "^SOX"), "Close")
                     data = {
                         "spy_total":total_return_pair(spy_df),
+                        "spy_prices":spy_prices, "sox_prices":sox_prices,
                         "macro_day":spy_df.index[-1].date().isoformat(),
                         "regime_verified":not vix_df.empty and vix_df.index[-1].date()==spy_df.index[-1].date(),
                         "source": "YAHOO_FINANCE_LIVE",
@@ -374,14 +378,17 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
     from app.session_quotes import restore_fields, screen_gaps, LIQUID, TECH, VALUE
     restored = {} if recovery else restore_fields(roster,quotes,current_day.isoformat() if current_day else None,history_dir())
     repair = dict(calls=0, retries=0, limited=0, failures=0, restored=len(restored), refreshed=0)
-    missing = sorted((roster.keys() - quotes.keys()) | {
+    from app.session_quotes import repair_order, chart_fields
+    attempted = set()
+    missing = repair_order((roster.keys() - quotes.keys()) | {
         t for t,q in quotes.items() if not q.get("regularMarketPrice") or not session_date(q)
-        or session_date(q)!=current_day or screen_gaps(q)[1]})
+        or session_date(q)!=current_day or screen_gaps(q)[1]}, history_dir())
     if missing and not recovery:
         from yfinance.data import YfData
         client = YfData()
         for start in range(0, len(missing), 80):
             symbols = missing[start:start + 80]
+            attempted.update(symbols)
             for attempt in range(2):
                 repair["calls"] += 1
                 try:
@@ -415,6 +422,36 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
                     break
             if repair["limited"]:
                 break
+    # Bounded second route for previously unresolved inputs. Never bypass a provider limit.
+    if current_day and history_dir() and missing and not recovery and not repair["limited"]:
+        from urllib.parse import quote
+        root = history_dir()
+        try:
+            prev = json.loads((root/"screen-retry.json").read_text())
+        except (OSError, ValueError):
+            prev = {}
+        viable = [t for t in missing if t in prev and session_date(quotes.get(t, {})) == current_day
+                  and (quotes[t].get("regularMarketPrice") or 0)>0
+                  and set(screen_gaps(quotes[t])[1]) & (set(TECH) | {"averageDailyVolume3Month"})]
+        repair["chart_calls"] = repair["chart_restored"] = 0
+        for t in sorted(viable, key=lambda x: (prev[x].get("last_chart") or "", x))[:24]:
+            repair["chart_calls"] += 1
+            quotes[t]["chart_attempted"] = True
+            try:
+                data = client.get_raw_json("https://query1.finance.yahoo.com/v8/finance/chart/"+quote(t,safe=""),
+                                           params={"interval":"1d","range":"2y"},timeout=8)
+                patch = chart_fields(data,t,current_day.isoformat(),quotes[t])
+                if patch:
+                    quotes[t].update(patch)
+                    restored.setdefault(t,{}).update({k:"YAHOO_CHART_DAILY" for k in patch})
+                    repair["chart_restored"] += 1
+            except Exception as exc:
+                if is_limited(exc) or getattr(getattr(exc,"response",None),"status_code",None)==429:
+                    repair["limited"] += 1
+                    break
+                repair["failures"] += 1
+                if repair["failures"] >= 4:
+                    break
     all_quotes = list(quotes.values())
     elapsed = round(time.time() - t0, 2)
     exchange_tz = ZoneInfo("America/New_York")
@@ -493,6 +530,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
         else:
             status,fields = screen_gaps(q)
         decisions[ticker] = {"status": status, "in_directory": ticker in roster,
+                             "repair_attempted":ticker in attempted, "chart_attempted":bool(q.get("chart_attempted")),
                              "missing_fields":fields, "restored_fields":restored.get(ticker,{}),
                              "listing": roster.get(ticker),
                              "price": q.get("regularMarketPrice"), "quote_time": q.get("regularMarketTime"),
@@ -750,7 +788,7 @@ def _ingest_live_market_batch(
         "supplements":supplements,
         "service_report":services.summary(),"sec_fields":evidence,"comparisons":comparisons,
         "official":official,"quote_holds":quote_holds,"provider_prices":provider_prices,
-        "research_fields":{t:{k:(getattr(r,"security",None) or {}).get(k) for k in ("spread_bps","eps_forward","eps_period","event","split_ratio","dividend")} for t,r in accepted.items()},
+        "research_fields":{t:{k:(getattr(r,"security",None) or {}).get(k) for k in ("spread_bps","bid_time","ask_time","eps_forward","eps_period","next_consensus","event","event_info","split_ratio","dividend")} for t,r in accepted.items()},
         "cached_inputs": reused,
         "latest_periods":latest_periods,"sources":sources,
         "batch_tickers_attempted": len(tickers),
@@ -791,6 +829,11 @@ def run_full_market_scan(
     full_audit = scan_all_us_exchange_equities(live_network=live_network)
     regime = evaluate_market_regime(conn, live_network=live_network, override=override)
     full_audit["spy_total"]=regime.get("spy_total")
+    from app.trader_lab import trend_signal
+    regime = dict(regime)
+    for key in ("spy_prices","sox_prices"):
+        full_audit[key] = regime.pop(key,{})
+    full_audit["trend10"]=trend_signal(full_audit["spy_prices"],full_audit.get("quote_reference_session") or today_date)
 
     ingest_stats = {
         "batch_tickers_attempted": 0,

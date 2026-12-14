@@ -370,7 +370,7 @@ export default {
        return new Response(r.body.pipeThrough(new DecompressionStream('gzip')),{headers})
      }
      if(get && (['/apple-touch-icon.png','/icon-192.png','/icon-512.png','/scan-index.json',
-       '/funds.json','/history/providers.json','/history/benchmarks.json','/history/strategy-review.json',
+       '/funds.json','/history/providers.json','/history/benchmarks.json','/history/strategy-review.json','/history/screen-retry.json',
        '/research/prior-momentum-ledger.csv'].includes(path) ||
        /^\/history\/(?:scans|observations|market)\/[0-9T:Z+.-]+\.(?:sqlite|json)\.gz$/.test(path))){
        const r=await checkedFetch(RESEARCH_ROOT+path.slice(1))

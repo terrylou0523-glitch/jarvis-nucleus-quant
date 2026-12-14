@@ -335,6 +335,13 @@ class YFinanceProvider(MarketDataProvider):
 
             bid,ask=info.get("bid"),info.get("ask")
             sec["spread_bps"] = round(20000*(ask-bid)/(ask+bid),2) if bid and ask and 0<bid<=ask<1.1*bid else None
+            if days_to_earn is not None and days_to_earn>=0 and isinstance(cal,dict):
+                forecast=cal.get("Earnings Average",info.get("earningsAverage"))
+                if isinstance(forecast,(int,float)) and np.isfinite(forecast):
+                    sec["next_consensus"]={"date":ed_date.isoformat(),"mean":forecast,
+                                            "source":"YAHOO_CALENDAR"}
+            sec["bid_time"]=info.get("bidTime")
+            sec["ask_time"]=info.get("askTime")
             sec["eps_forward"]=info.get("forwardEps")
             sec["eps_period"]=info.get("nextFiscalYearEnd")
             sec["split_ratio"]=float(splits.iloc[-1]) if splits.iloc[-1]>0 else None
@@ -343,11 +350,19 @@ class YFinanceProvider(MarketDataProvider):
             earnings=info.get("earningsTimestamp")
             if earnings:
                 event_day=pd.Timestamp(earnings,unit="s",tz="America/New_York").date()
-                if 0<(hist.index[-1].date()-event_day).days<=30:
+                if 0<=(hist.index[-1].date()-event_day).days<=40 and earnings<=now_et.timestamp():
                     try:
                         actual=yf_t.earnings_history.dropna(subset=["epsActual","epsEstimate"]).iloc[-1]
                         if 0<=(event_day-actual.name.date()).days<100 and abs(actual["epsEstimate"])>.001:
-                            sec["event"]=[event_day.isoformat(),float((actual["epsActual"]-actual["epsEstimate"])/abs(actual["epsEstimate"]))]
+                            when_et=pd.Timestamp(earnings,unit="s",tz="America/New_York")
+                            minute=when_et.hour*60+when_et.minute
+                            phase="PRE" if 240<=minute<570 else "POST" if 960<=minute<1260 else "UNKNOWN"
+                            surprise=float((actual["epsActual"]-actual["epsEstimate"])/abs(actual["epsEstimate"]))
+                            if np.isfinite(surprise):
+                                sec["event"]=[event_day.isoformat(),surprise]
+                                sec["event_info"]=dict(date=event_day.isoformat(),stamp=when_et.isoformat(),phase=phase,
+                                    actual=float(actual["epsActual"]),consensus=float(actual["epsEstimate"]),
+                                    source="YAHOO_HISTORY",surprise=surprise,quarter=actual.name.date().isoformat())
                     except (ValueError,TypeError,KeyError,AttributeError,IndexError,OSError):
                         pass
             return ProviderFetchResult(

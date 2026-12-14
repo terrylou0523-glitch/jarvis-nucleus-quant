@@ -25,6 +25,8 @@ import hashlib
 import os
 from app.public_sources import research_candidates, exchange_close, filing_evidence, saved_source, reconcile_filings, persist_source
 from app.scan_archive import publish_observations
+from app.trader_lab import stock_inputs
+from app.filing_signals import filing_watch, issuer_note, challenge
 from app.market_policy import peer_group, FOCUS
 from app.value_core import dcf_cash_flow
 from app.ai_analyst import generate_macro_ai_brief, generate_stock_ai_memo  # noqa: E402
@@ -224,7 +226,17 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
     all_rows = get_screener(mode="resonance", preset="COMPOSITE_ALPHA", sector="ALL", as_of_date=as_of, only_forensic_pass=False, only_actionable=False, min_market_cap=0, min_dollar_vol=0)["rows"]
     filing_path = out_dir/"history"/"filing-dates.json"
     filing_index = json.loads(filing_path.read_text()) if live_network and filing_path.exists() else {}
-    extra = research_candidates(all_rows, filing_index, as_of)
+    visit_path=out_dir/"history"/"filing-rotation.json"
+    visits=json.loads(visit_path.read_text()) if live_network and visit_path.exists() else {}
+    if visits.get("day")==as_of:
+        extra={t:c for t,c in visits["targets"].items() if str(filing_index.get(t,{}).get("cik"))==str(c)}
+    else:
+        extra=research_candidates(all_rows,filing_index,as_of,visited=visits.get("visited",{}))
+        if live_network:
+            visit_path.parent.mkdir(parents=True,exist_ok=True)
+            visited=visits.get("visited",{})
+            visited.update(dict.fromkeys(extra,as_of))
+            visit_path.write_text(json.dumps(dict(day=as_of,targets=extra,visited=visited)))
     targets = set(FOCUS) | set(extra)
     stocks_payload = {}
     statements = {}
@@ -322,7 +334,8 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 "supplement":audit.get("supplements",{}).get(tk),
                 "financial_hold":pending,"peer_group":peer_group(security),"reference":reference,
                 "confidence":confidence,"earnings_growth":growth,"cashflow_growing":cashflow_growing,
-                "eps_period":fields.get("eps_period") or (annual[0]["period_end_date"] if annual else None),
+                **stock_inputs(hist, annual, fields),
+                "eps_period":fields.get("eps_period"),
                 "eps_forward":fields.get("eps_forward"),"surprise":event[1] if event else None,"post_return":drift,
                 "trailing_pe":audit.get("decisions",{}).get(tk,{}).get("pe"),
                 "mom3":last["adj_close"]/hist[-64]["adj_close"]-1 if len(hist)>=64 and hist[-64]["adj_close"] else None,
@@ -414,12 +427,30 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             },
         }
 
+        stock=stocks_payload[tk]
+        stock["res"]["challenge"]=challenge(stock["row"],annual)
+        # Prior citations may survive rotation only while the most recent published filing matches.
+        if live_network and tk not in targets and tk in visits.get("visited",{}):
+            index=filing_index.get(tk,{})
+            docs=saved_source(out_dir,tk,as_of).get("filings",[])
+            current=max((p for p,d,_ in index.get("reports",[]) if d<=as_of),default=None)
+            if (docs and current and index.get("checked")==as_of and current==docs[0].get("period")
+                    and docs[0].get("method")==3 and "/data/"+str(index.get("cik","")).lstrip("0")+"/" in docs[0]["url"]):
+                stock["res"].update(filing_source="SEC_ARCHIVED",filings=docs,watch=filing_watch(docs))
+                cache=out_dir/"history"/"research"/(tk+".json")
+                if cache.is_file():
+                    quotes=json.loads(cache.read_text()).get("memo",{}).get("verified_quotes",[])
+                    stock["res"]["verified_quotes"]=[q for q in quotes if any(q["url"]==doc["url"] and
+                        q["quote"] in (doc.get("excerpt") or "") for doc in docs)]
         # Reuse already verified evidence and AI text on subsequent scans.
 
         if live_network and tk in targets:
-            reused = prior.get("day")==as_of and any(d.get("excerpt") for d in prior.get("filings",[]))
+            reused = all(d.get("method")==3 for d in prior.get("filings",[])) and prior.get("day")==as_of and any(d.get("excerpt") for d in prior.get("filings",[]))
             latest_docs = [] if reused else filing_evidence(tk,as_of,extra.get(tk))
             evidence = reconcile_filings(latest_docs, prior.get("filings",[]),as_of)
+            for doc in evidence:
+                if doc.get("excerpt") and any(d.get("url")==doc["url"] and d.get("excerpt") for d in latest_docs):
+                    doc["method"]=3
             persist_source(out_dir,tk,as_of,independent if (comparison_source or "").startswith("NASDAQ") else None,evidence)
             doc_period = max((r.get("period") or "" for r in evidence),default="")
             financial_period = stmt.get("period_end_date")
@@ -427,12 +458,20 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             stocks_payload[tk]["row"].update(financial_hold=pending or lag,latest_filing_period=doc_period)
             stocks_payload[tk]["res"]["filing_source"] = "SEC_LIVE" if latest_docs else "SEC_ARCHIVED"
             res_full["financial_comparison"] = {"model_period":financial_period,"filing_period":doc_period,"model_update_pending":lag}
+            watch=filing_watch(evidence)
+            note=issuer_note(tk,evidence,as_of)
+            stock["res"].update(watch=watch,issuer_note=note,challenge=challenge(stock["row"],annual))
+            release=evidence[0].get("release") if evidence else None
+            if release:
+                evidence=[*evidence,release]
             res_full["filing_evidence"] = evidence
+            res_full["counter_checks"]=stock["res"]["challenge"]
+            res_full["issuer_note"]=note
             if lag:
                 stocks_payload[tk]["row"].update(gate="DATA_PENDING",action="HOLD_MONITOR",quad="DATA_PENDING")
             res_full["numerical_evidence"]={k:stmt.get(k) for k in ("revenue","net_income","cfo","capex","stock_based_comp","period_end_date","filing_date")}
             res_full["valuation_context"]={"ranking_incomplete":not audit.get("ranking_ready"),"reference":reference,"data_hold":pending or lag or hold,"price":row["price"],"price_date":as_of}
-            sig = hashlib.sha256(json.dumps(["research-v4",os.getenv("STOCK_AI_PROVIDER","gemini"),os.getenv("GEMINI_MODEL"),
+            sig = hashlib.sha256(json.dumps(["research-v5",os.getenv("STOCK_AI_PROVIDER","gemini"),os.getenv("GEMINI_MODEL"),
                 as_of, tk, v.get("gate_status"),v.get("iv_base"),res_full["numerical_evidence"], evidence,
                 res_full["valuation_context"]["data_hold"],res_full["valuation_context"]["ranking_incomplete"]],
                 sort_keys=True,default=str).encode()).hexdigest()
@@ -458,6 +497,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         audit=scan_res["full_market_audit"]
         audit["research_coverage"] = {
             "targets": sorted(targets), "dossiers":len(stocks_payload),
+            "filing_checks":sum(bool(x["res"].get("watch")) for x in stocks_payload.values()),
             "with_citations":sum(bool(x["res"].get("verified_quotes")) for x in stocks_payload.values()),
             "unverified":sum(x["res"].get("mr")=="UNVERIFIED" for x in stocks_payload.values())}
         audit["entry_ready"]=bool(audit.get("entry_ready") and scan_res["regime"].get("new_entries_allowed")

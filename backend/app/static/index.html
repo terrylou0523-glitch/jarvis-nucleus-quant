@@ -747,14 +747,44 @@
         return ['PASS','SECTOR_ROUTED'].includes(row?.gate) && !row.quote_hold && !row.financial_hold && !row.supplement && META.full_market_audit?.ranking_ready !== false && META.full_market_audit?.entry_ready !== false;
       }
 
-      function linkedReturns(x={},y={}) {
-        const keys=Object.keys(x).filter(k=>Number.isFinite(y[k])).sort().slice(-60);
-        if (keys.length<20) return false;
+      function pairedCorrelation(x={},y={},n=60) {
+        const keys=Object.keys(x).filter(k=>Number.isFinite(x[k])&&Number.isFinite(y[k])).sort().slice(-n);
+        if (keys.length<20) return null;
         const mean=v=>keys.reduce((sum,k)=>sum+v[k],0)/keys.length;
         const a=mean(x),b=mean(y);
         let xy=0,xx=0,yy=0;
         for (const k of keys) { xy+=(x[k]-a)*(y[k]-b); xx+=(x[k]-a)**2; yy+=(y[k]-b)**2; }
-        return xy/Math.sqrt(xx*yy)>=.75;
+        return xx*yy>0?xy/Math.sqrt(xx*yy):null;
+      }
+
+      function linkedReturns(x,y) {
+        return pairedCorrelation(x,y)>=.75||pairedCorrelation(x,y,20)>=.75;
+      }
+
+      function concentration(rk) {
+        const pairs=[];
+        for(let i=0;i<rk.posList.length;i++){
+          const p=rk.posList[i],x=STOCKS[p.ticker];
+          if(!x||!p.verified) continue;
+          for(const q of rk.posList.slice(i+1)) {
+            const y=STOCKS[q.ticker];
+            if(!y||!q.verified||p.ticker===q.ticker)continue;
+            const fast=pairedCorrelation(x.returns,y.returns,20),slow=pairedCorrelation(x.returns,y.returns);
+            const peer=x.row.peer_group;
+            if(fast>=.75||slow>=.75||(peer&&peer!=='Unknown'&&peer===y.row.peer_group)){
+              pairs.push({name:p.ticker+' / '+q.ticker,fast,slow,weight:p.weightPct+q.weightPct});
+            }
+          }
+        }
+        const chips=rk.posList.filter(p=>p.verified&&STOCKS[p.ticker]?.row.peer_group==='Semiconductors');
+        const measured=chips.filter(p=>Number.isFinite(STOCKS[p.ticker].row.shock_return));
+        const stress=measured.reduce((v,p)=>v+p.mv*STOCKS[p.ticker].row.shock_return,0);
+        return `<div id="shared-risk" class="hud-sub p-3 space-y-2 text-sm">
+          <strong class="text-[#00e5ff]">同行及高相關持倉</strong>
+          ${pairs.sort((a,b)=>b.weight-a.weight).slice(0,6).map(p=>`<p>${esc(p.name)} · 合計 ${p.weight.toFixed(1)}%<br>20 日相關 ${labNum(p.fast)} · 最多 60 日 ${labNum(p.slow)}</p>`).join('')||'<p>已核實持倉暫無可列出嘅組合。</p>'}
+          ${chips.length?`<p>SOX 跌逾 3% 時，半導體持倉平均影響 ${measured.length===chips.length?labPct(stress/rk.eq):'資料未齊'}。只計已核實美股，唔代表最壞情況。</p>`:''}
+          <p class="text-[#a9cde1]">只喺本機計算。少於 20 個共同交易日唔會估算相關。</p></div>`;
+
       }
 
       function coveragePanel(a) {
@@ -770,6 +800,10 @@
               <p class="text-[#84a9c9]">供應商失敗 ${a.qualified_outcomes.PROVIDER_FAILED || 0} · 缺財報 ${a.qualified_outcomes.MISSING_FINANCIALS || 0} · 缺當日評分 ${a.qualified_outcomes.NO_CURRENT_SCORE || 0}</p>
               <p>全輪重用同日數據 ${a.cache_hits || 0} 隻 · 補回年報 ${a.annual_recoveries || 0} 份</p>
             </div></details>` : ''}
+          ${a.screen_queue?`<div class="hud-sub p-3 space-y-1 text-sm"><strong class="text-[#ffb020]">待補查 ${a.screen_queue.queued.toLocaleString()} 股</strong>
+          <p>本輪補齊 ${a.screen_queue.resolved} 股 · 最長等候 ${a.screen_queue.oldest} 輪</p>
+          <p>每輪由全名單重新篩選。未判定嘅股票會輪流補查，限流時保留紀錄。</p>
+          <a class="underline text-[#00e5ff]" href="./history/screen-retry.json" download>下載未判定原因及欠缺欄位</a></div>`:''}
           ${a.quote_recovery?`<p class="text-[#ffb020]">即時來源暫時無法使用，已按最新名冊重新篩選同日收市資料。<a href="./${esc(a.quote_recovery.archive)}">查閱 ${esc(a.quote_recovery.observed_at)} 原始紀錄</a></p>`:''}
           ${!a.ranking_ready?'<p class="text-[#ffb020]">暫停新買點。待確認收市及各組至少完成 90% 評分。現有結果只供研究。</p>':''}
           ${a.ranking_ready && a.entry_ready===false?'<p>市況未核實或禁止開新倉。</p>':''}
@@ -817,9 +851,11 @@
         if (!['PASS','SECTOR_ROUTED'].includes(stock?.gate)) { shares=0; reasons.push('未通過財務或流動性審查'); }
         if (META.full_market_audit?.ranking_ready===false) { shares=0; reasons.push('深度排名未齊，暫停新倉'); }
         if (META.full_market_audit?.entry_ready===false && META.full_market_audit?.ranking_ready) { shares=0; reasons.push('市況未確認或限制新倉'); }
-        const linked=r.posList.reduce((sum,p)=>sum+(linkedReturns(item?.returns,STOCKS[p.ticker]?.returns)?p.mv:0),0);
+        if(stock?.trade_hold){shares=0;reasons.push('差價或成交額異常，暫停開倉試算');}
+        const linked=r.posList.reduce((sum,p)=>sum+((linkedReturns(item?.returns,STOCKS[p.ticker]?.returns)||
+          (stock?.peer_group&&stock.peer_group!=='Unknown'&&stock.peer_group===STOCKS[p.ticker]?.row.peer_group))?p.mv:0),0);
         const scale=Math.min(1,.02/Math.max(.001,stock?.volatility || .04)) *
-          (stock?.dte!=null && stock.dte>=0 && stock.dte<=5 ? .5:1) * (linked/eq>=.25 ? .5:1);
+          (stock?.dte!=null && stock.dte>=0 && stock.dte<=5 ? .5:1) * (linked/eq>=.25 ? .5:1) * (linked/eq>=.10 && stock?.shock_return<=-.04 ? .5:1);
         const adjusted=Math.floor(Math.min(shares*scale,(stock?.dollar_volume||0)*.01/entry));
         if (adjusted<shares) {shares=adjusted;reasons.push(`波幅、業績期、相關持倉及成交額限制至 ${shares} 股`);}
         const addedHeat = Number((((shares * riskPs) / eq) * 100).toFixed(2));
@@ -1763,6 +1799,84 @@
           if(b){b.textContent='圖表版本未能核實，按此重新載入';b.onclick=()=>location.reload();}
         });
       }
+      const labNames={
+        RESONANCE:'共振', VALUE:'價值', MM_VCP:'動能', MOM_12_2:'12–2 月動能基準',
+        VALUE_MOMENTUM:'價值配動能',MM_FIXED_1PCT:'固定風險動能',QUALITY_GROWTH:'優質增長',
+        GARP:'合理價增長',EPS_REVISION:'盈利預測上調',EARNINGS_DRIFT:'業績後漂移',SECTOR_ROTATION:'行業輪動',
+        BLEND_FULL:'動量與盈利 · 全額',BLEND_HALF:'動量與盈利 · 弱市半額',BLEND_CASH:'動量與盈利 · 弱市現金',
+        BLEND_FIXED:'動量與盈利 · 固定 87.5%',VCP_STAGED:'VCP 分段加倉',BREAKOUT_55:'55 日放量突破'
+      };
+      const labPct=v=>Number.isFinite(v)?(v>0?'+':'')+(100*v).toFixed(2)+'%':'待核實';
+      const labNum=v=>Number.isFinite(v)?v.toFixed(2):'—';
+      const labSource=(url,label)=>/^https:\/\/(www\.sec\.gov\/Archives\/|nvidianews\.nvidia\.com\/news\/)/.test(url||'')?
+        `<a class="text-[#00e5ff] underline" target="_blank" rel="noopener noreferrer" href="${esc(url)}">${esc(label)}</a>`:'';
+      function stockLab(r,res) {
+        if(!r.cost_source&&!res.issuer_note)return '';
+        const note=res.issuer_note, g=note?.guidance, ev=r.earnings_event;
+        const costLabel={TIMED:'同步盤中報價',SECTOR:'行業樣本',MARKET:'市場樣本',ASSUMPTION:'保守假設'};
+        const rev=r.revision_status==='SPLIT'?'拆股後重建基準':r.revision_status==='NO_PERIOD_OR_EPS'?'缺少可比財年或預測':'等待相隔 20 至 45 日嘅同財年預測';
+        const outlook=(res.filings||[]).find(f=>f.form==='8-K EX-99.1'||f.outlook);
+        return `<section id="price-drivers" class="hud-card p-3.5 space-y-3 text-sm leading-relaxed">
+          <h3 class="text-base font-bold text-[#00e5ff]">股價驅動因素</h3>
+          <div class="grid grid-cols-2 gap-2">
+          ${[['12–2 月動量',labPct(r.mom_12_2)],['每股盈利修訂',Number.isFinite(r.revision)?labPct(r.revision):'收集中'],
+            ['相對成交量',Number.isFinite(r.rel_volume)?r.rel_volume.toFixed(2)+' 倍':'待核實'],
+            ['55 日前高',Number.isFinite(r.channel55)?'$'+labNum(r.channel55):'待核實']].map(([key,value])=>
+            `<div class="hud-sub p-2"><div class="text-[#a9cde1]">${key}</div><strong class="tabular-nums">${value}</strong></div>`).join('')}</div>
+          <p>預測 EPS ${labNum(r.eps_forward)} · 期間 ${esc(r.eps_period||'待核實')}<br>${Number.isFinite(r.revision)?esc(r.revision_base)+' 原預測 '+labNum(r.prior_eps):rev}</p>
+          ${note?`<div class="hud-sub p-3 space-y-1"><strong class="text-[#ffb020]">經營指標 · ${esc(note.period)}</strong><p>${esc(note.kpi)}</p><p>${esc(note.challenge)}</p>${labSource(note.url,'核對申報 · '+note.filed)}</div>`:''}
+          ${g?`<div class="space-y-1"><strong>下季指引 · 以中位數折算</strong>
+             <p>預計收入按季 ${labPct(g.sales_growth)}，每週收入 ${labPct(g.weekly_sales)}，每週毛利 ${labPct(g.weekly_profit)}。</p>
+             <p>按收入及毛利率指引上下限計，每週毛利變化介乎 ${g.profit_range.map(labPct).join(' 至 ')}。未計出貨時間差異。</p>
+             ${labSource(g.source,'公司業績公告 · '+g.released)}</div>`:''}
+          ${outlook?`<details><summary>公司展望原文 · 待核實口徑</summary><p>${esc(outlook.outlook||outlook.excerpt)}</p>${labSource(outlook.url,'查看原文')}</details>`:''}
+          <details class="hud-sub p-3 space-y-2"><summary class="text-[#00e5ff]">業績反應 · 1、5、20 個交易日</summary>
+          ${ev?`<p>${esc(ev.date)} · ${({PRE:'盤前',POST:'盤後'})[ev.phase]||'時間待核實'} · 盈利驚喜 ${labPct(r.surprise)}</p>
+          <p>實際 EPS ${labNum(ev.actual)} · ${r.pre_release?'事前存檔 '+esc(r.pre_release.observed)+' · '+labNum(r.pre_release.mean):'供應商歷史預測 '+labNum(ev.consensus)+'，未有事前存檔'}</p>`:'<p>未有已核實嘅公布時間，暫不計算固定窗口。</p>'}
+          ${[1,5,20].map(n=>{const w=r.windows?.[n];return w?`<p><strong>${n} 日 ${labPct(w.total)}</strong> · 至 ${esc(w.end)}<br>相對 SPY ${labPct(w.vs_spy)} · 相對 ${w.basis==='SOX'?'SOX':'行業中位'} ${labPct(w.vs_sector)}${n>1?'<br>首個收市後回報 '+labPct(w.drift):''}</p>`:`<p>${n} 日 · 資料未齊</p>`}).join('')}
+          <p class="text-[#a9cde1]">盤前以之前收市為基準，盤後以當日收市為基準。相對回報以百分點差計，未排除同期其他消息。</p></details>
+          <details class="hud-sub p-3 space-y-1"><summary>流動性與行業風險 · ${r.trade_hold?'暫停模擬開倉':'成本估算'}</summary>
+          <p>原始差價 ${labNum(r.spread_bps)} 基點 · ${r.spread_verified?'時間吻合':'時間未核實'}</p>
+          <p>${costLabel[r.cost_source]||'待核實'} · 一般 ${labNum(r.cost_spread)}、壓力 ${labNum(r.stress_spread)} 基點。每邊另計基本費用、半邊差價及市場衝擊。</p>
+          <p>SOX 跌超過 3% 嘅 ${r.shock_days||0} 個共同交易日，平均回報 ${labPct(r.shock_return)}。少於 3 日不作推算。</p></details>
+          <details class="hud-sub p-3 space-y-2"><summary class="text-[#ffb020]">反方檢查 · 甚麼會推翻假設？</summary>
+          ${(res.challenge||[]).map(t=>`<p>${esc(t)}</p>`).join('')}
+          ${(res.watch||[]).map(w=>`<p>${({TECH:'技術線索',BUSINESS:'業務線索',RISK:'風險反例'})[w.role]||'待分類'} · ${labSource(w.url,w.date)}<br>${esc(w.quote)}</p>`).join('')||'<p>最新申報未有可分類原文，競爭優勢仍待核實。</p>'}</details>
+        </section>`;
+      }
+
+      function strategyLab(sp) {
+        const a=META.full_market_audit||{}, info=a.lab, mode=STATE.sysStrategy;
+        const trend=a.trend10, pair=a.allocation_review, picks=info?.candidates?.[mode];
+        const descriptions={
+          BLEND_FULL:'以完整風險預算作對照。',
+          BLEND_FIXED:'固定採用 87.5% 風險預算作對照。',
+          BLEND_HALF:'弱市減半現有股數及新倉預算，轉強後再按風控補回。',
+          BLEND_CASH:'弱市轉現金，模擬現金不計利息。',
+          VCP_STAGED:'前一日波幅收縮，收市突破樞紐且成交量達過去 50 日平均 1.5 倍後，翌日半額試倉。收市較成本升 3% 可再加一次。收市失守樞紐，下一次開市退出。',
+          BREAKOUT_55:'突破之前 55 日高位、成交量達 1.5 倍，翌日模擬入場。收市跌穿之前 20 日低位，下一次開市退出。'
+        };
+        return `<section class="hud-card p-3 space-y-2 text-sm leading-relaxed">
+          <label class="block text-[#00e5ff] font-bold" for="research-strategy">模擬策略 · ${Object.keys(STATE.sysPortfolios).length} 組</label>
+          <select id="research-strategy" class="hud-sub w-full p-3 text-base" style="background-color:#0b2238;color:#e6f4ff">
+          ${Object.keys(STATE.sysPortfolios).map(k=>`<option value="${esc(k)}" ${mode===k?'selected':''}>${esc(labNames[k]||k)}</option>`).join('')}</select>
+          ${mode.startsWith('BLEND_')?`<p>動量與營運盈利各最多 3 股，重複持股只計一次。大市用 SPY 含息月線，盈利以息稅前利潤扣利息後除以賬面權益估算。</p>
+          <p>10 個月平均線 · ${trend?esc(trend.end)+' 收市 '+labNum(trend.close)+' ／ 均線 '+labNum(trend.sma)+(trend.above?' · 偏強':' · 偏弱'):'收集中，依賴趨勢嘅策略暫停調倉'}</p>`:''}
+          ${descriptions[mode]?`<p>${descriptions[mode]} 原有熊市封鎖及倉位上限繼續生效。</p>`:''}
+          ${sp.sample_pending?'<p class="text-[#ffb020]">等候首個新版本收市觀察。舊日子唔會補算交易。</p>':''}
+          ${sp.research_status==='RETIRED'?'<p class="text-[#ffb020]">驗證期兩種成本情境均落後，停止新增模擬倉位。</p>':''}
+          ${picks?`<div><p class="text-[#a9cde1]">本輪研究候選 · 未有下單</p><div class="flex gap-2 flex-wrap">${picks.map(t=>`<button type="button" class="sys-open-btn rounded-lg btn-cyan px-3 py-2" data-open-ticker="${esc(t)}">${esc(t)}</button>`).join('')||'暫無符合條件嘅股票'}</div></div>`:''}
+          ${info?`<details class="hud-sub p-3 space-y-1"><summary>驗證進度及數據質素</summary>
+            <p>預測 EPS ${info.estimates} 股 · 同期可比 ${info.revisions} 股</p>
+            <p>已記錄業績 ${info.events} 股 · 事前共識 ${info.frozen_consensus} 股</p>
+            <p>1、5、20 日回報樣本 ${[1,5,20].map(k=>info.windows?.[k]||0).join(' ／ ')}</p>
+            <p>同步差價 ${info.timed_spreads} 股 · 成本假設 ${info.cost_assumptions} 股 · 暫停開倉 ${info.cost_holds} 股</p>
+            <p>本策略最長連敗 ${sp.longest_losing_streak||0} 宗 · 突破失敗 ${sp.failed_breakouts||0} 宗 · 加倉 ${sp.additions||0} 次</p>
+            ${pair?`<p>半額對固定預算 · 觀察 ${pair.sessions} 日 · 淨回報差 ${labNum(pair.net_gain_pp)} 個百分點 · 回撤差 ${labNum(pair.drawdown_change_pp)} 個百分點</p>`:''}
+            <p>比較期由各策略首個可用收市觀察開始，未達驗證門檻唔代表有穩定優勢。</p></details>`:''}
+        </section>`;
+      }
+
       function renderStock() {
         const s = STOCKS[STATE.selectedTicker] || Object.values(STOCKS)[0];
         const r = s.row, di = s.dcfInputs || {}, res = s.res || {};
@@ -1808,6 +1922,7 @@
               <p class="text-xs leading-relaxed text-[#e6f4ff]">${esc(res.biz || '暫無商業摘要。')}</p>
             </section>
 
+            ${stockLab(r,res)}
             ${r.supplement ? `<section class="hud-sub p-2 text-xs space-y-1"><p class="text-[#ffb020]">補充財報只供研究，暫停新增倉位。</p>
               <a class="text-[#00e5ff] underline" target="_blank" rel="noopener" href="${esc(r.supplement.url)}">SEC ${esc(r.supplement.form)} · ${esc(r.supplement.filed)} 申報 ↗</a>
               <p>報表期末 ${esc(r.supplement.end)} · <a class="underline" href="https://stockanalysis.com/stocks/${encodeURIComponent(r.ticker.toLowerCase())}/financials/" target="_blank" rel="noopener">Stock Analysis 財務數據 ↗</a></p>
@@ -2622,6 +2737,7 @@
             <!-- L2-L3 VaR Stress & Concentration -->
             <section class="hud-card p-3 space-y-2.5 text-xs font-mono">
               <div class="hud-sub p-2">科技股跌 20% · -$${Math.round(.2*rk.posList.filter(p=>['Information Technology','Technology'].includes(p.sector)).reduce((v,p)=>v+p.mv,0)).toLocaleString()}<br>半導體跌 30% · -$${Math.round(.3*rk.posList.filter(p=>STOCKS[p.ticker]?.row.peer_group==='Semiconductors').reduce((v,p)=>v+p.mv,0)).toLocaleString()}</div>
+              ${concentration(rk)}
               <div class="font-bold text-[#00e5ff]">L2-L3 // 壓力測試 &amp; 集中度控管</div>
               <div class="grid grid-cols-2 gap-1.5 tabular-nums">
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">1D 95% VaR</div><strong class="text-[#ffb020]">-$${rk.var95.toLocaleString()}</strong></div>
@@ -2823,7 +2939,7 @@
       }
 
       function runSystemDailyRebalanceClient() {
-        STATE.banner = '組合按已發佈的市場觀察更新。下一次掃描會記錄新成交。';
+        STATE.banner = '組合按已發佈嘅收市觀察更新。訊號只可喺之後嘅開市模擬成交，熊市封鎖不開新倉。';
         renderAuto();
       }
 
@@ -2889,8 +3005,8 @@
               <div class="text-[#84a9c9]">按歷史行情模擬成交明細（共 ${(sp.trade_ledger || []).length} 筆）</div>
               <div class="space-y-1.5">
                 ${(sp.trade_ledger || []).map((tr) => {
-                  const tone = tr.action === 'BUY' ? 'primary' : (tr.action === 'BREAKEVEN_LOCK' ? 'warning' : (tr.pnl_usd >= 0 ? 'success' : 'error'));
-                  const actZh = tr.action === 'BUY' ? '系統買入' : (tr.action === 'PARTIAL_SELL' ? '逢強減半' : (tr.action === 'BREAKEVEN_LOCK' ? '保本上移' : '系統賣出'));
+                  const tone = tr.action.startsWith('BUY') ? 'primary' : (tr.action === 'BREAKEVEN_LOCK' ? 'warning' : (tr.pnl_usd >= 0 ? 'success' : 'error'));
+                  const actZh = tr.action==='BUY_ADD'?'模擬加倉':tr.action==='SELL_TRIM'?'趨勢減倉':tr.action === 'BUY' ? '系統買入' : (tr.action === 'PARTIAL_SELL' ? '逢強減半' : (tr.action === 'BREAKEVEN_LOCK' ? '保本上移' : '系統賣出'));
                   return `
                     <div class="hud-sub p-2.5 flex items-center justify-between gap-2">
                       <div class="min-w-0">
@@ -2919,7 +3035,7 @@
           const bench=META.full_market_audit?.benchmarks;
           const review=META.full_market_audit?.strategy_review?.[STATE.sysStrategy];
           const points=x=>Number.isFinite(x)?(x>0?'+':'')+x.toFixed(2)+' 個百分點':'待收集';
-          const reasons={SESSIONS:'交易日不足',CLOSED_TRADES:'平倉樣本不足',COST_CURVE:'未有成本曲線',HOLDOUT_EXITS:'驗證期未有足夠平倉',DATE_MISMATCH:'交易日不一致',INVALID_EQUITY:'淨值異常',STALE_MARKS:'持倉缺價'};
+          const reasons={MISSING_INPUT:'缺少策略輸入',PENDING_FIRST_SIGNAL:'等候首個新版本收市觀察',SESSIONS:'交易日不足',CLOSED_TRADES:'平倉樣本不足',COST_CURVE:'未有成本曲線',HOLDOUT_EXITS:'驗證期未有足夠平倉',DATE_MISMATCH:'交易日不一致',INVALID_EQUITY:'淨值異常',STALE_MARKS:'持倉缺價'};
           const benchmarkPct=x=>x==null?'資料收集中':x.toFixed(2)+'%';
           subHtml = `
             <section class="hud-card p-3 space-y-2.5 text-xs font-mono">
@@ -2931,8 +3047,8 @@
                 <a class="text-[#00e5ff]" href="./history/benchmarks.json">查看基準成員及缺價紀錄</a>
               </div>`:''}
               ${review?`<div id="paired-review" class="hud-sub p-3 space-y-2">
-                <strong>${esc(STATE.sysStrategy)} 對照 12–2 月動能基準</strong>
-                <p class="text-[#ffb020]">${review.status==='REVIEW'?(review.meets_research_thresholds?'達到研究門檻，仍需覆核':'未達研究門檻'):esc((review.reasons||[]).map(k=>reasons[k]||k).join(' · '))}</p>
+                <strong>${esc(labNames[STATE.sysStrategy]||STATE.sysStrategy)} 對照 12–2 月動能基準</strong>
+                <p class="text-[#ffb020]">${review.status==='RETIRED'?'驗證期落後，停止新增模擬倉位':review.status==='REVIEW'?(review.meets_research_thresholds?'達到研究門檻，仍需覆核':'未達研究門檻'):esc((review.reasons||[]).map(k=>reasons[k]||k).join(' · '))}</p>
                 <p>觀察區間 ${review.sessions}/252 · 平倉 ${review.closed_trades}/30 · 基準平倉 ${review.benchmark_closed_trades}/30</p>
                 <p>累計淨回報差 ${points(review.net_gain_pp)} · 每邊 20 基點壓力測試 ${points(review.stress_gain_pp)}</p>
                 <p>最大回撤差 ${points(review.drawdown_change_pp)}（負值代表較低）</p>
@@ -2946,7 +3062,7 @@
                 <table class="w-full text-left border-collapse tabular-nums">
                   <thead style="white-space:nowrap" class="text-[#84a9c9] border-b border-[#00e5ff]/20"><tr><th class="p-1.5">策略</th><th class="p-1.5">報酬</th><th class="p-1.5">MaxDD</th><th class="p-1.5">勝率</th><th class="p-1.5">雙倍成本回報</th><th>Sharpe</th><th>Sortino</th><th>換手率</th><th>年化回報</th></tr></thead>
                   <tbody class="divide-y divide-[#00e5ff]/12">
-                    ${keys.map((k) => { const s = bt.strategies[k]; return `<tr><td class="p-1.5">${esc(({QUALITY_GROWTH:"優質增長",GARP:"合理價增長",EPS_REVISION:"盈利預測上調",EARNINGS_DRIFT:"業績後漂移",SECTOR_ROTATION:"行業輪動"})[k] || k)}</td><td class="p-1.5 ${s.total_return_pct >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${s.total_return_pct >= 0 ? '+' : ''}${s.total_return_pct}%</td><td class="p-1.5 text-[#ffb020]">${s.max_drawdown_pct}%</td><td class="p-1.5">${s.win_rate_pct == null ? '未有平倉' : s.win_rate_pct+'%'}</td><td>${s.double_cost_return_pct ?? '—'}%</td><td>${s.sharpe ?? '—'}</td><td>${s.sortino ?? '—'}</td><td>${s.turnover_pct ?? '—'}%</td><td>${s.annualized_pct==null?'未滿一年':s.annualized_pct+'%'}</td></tr>`; }).join('')}
+                    ${keys.map((k) => { const s = bt.strategies[k]; return `<tr><td class="p-1.5">${esc(labNames[k] || k)}</td><td class="p-1.5 ${s.total_return_pct >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${s.total_return_pct >= 0 ? '+' : ''}${s.total_return_pct}%</td><td class="p-1.5 text-[#ffb020]">${s.max_drawdown_pct}%</td><td class="p-1.5">${s.win_rate_pct == null ? '未有平倉' : s.win_rate_pct+'%'}</td><td>${s.double_cost_return_pct ?? '—'}%</td><td>${s.sharpe ?? '—'}</td><td>${s.sortino ?? '—'}</td><td>${s.turnover_pct ?? '—'}%</td><td>${s.annualized_pct==null?'未滿一年':s.annualized_pct+'%'}</td></tr>`; }).join('')}
                   </tbody>
                 </table>
               </div>
@@ -2992,6 +3108,7 @@
             <button type="button" data-sys-strat="MM_VCP" class="sys-strat-btn py-2 rounded-lg ${STATE.sysStrategy === 'MM_VCP' ? 'seg-active' : 'text-[#84a9c9]'}">🚀 純動能系統倉</button>
           </div>
 
+          ${strategyLab(sp)}
           <!-- Autonomous System Performance Card -->
           <section class="hud-card p-3.5 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
@@ -3033,6 +3150,11 @@
         `;
 
         document.getElementById('jarvis-scroll').innerHTML = html;
+        document.getElementById('research-strategy')?.addEventListener('change',e=>{
+          if(!Object.hasOwn(STATE.sysPortfolios,e.target.value))return;
+          STATE.sysStrategy=e.target.value; STATE.banner=''; renderAuto();
+          document.getElementById('research-strategy')?.focus({preventScroll:true});
+        });
         document.querySelectorAll('.sys-strat-btn').forEach((b) => b.addEventListener('click', () => { STATE.sysStrategy = b.dataset.sysStrat; STATE.banner = ''; renderAuto(); }));
         document.querySelectorAll('.auto-sub-btn').forEach((b) => b.addEventListener('click', () => { STATE.autoSubTab = b.dataset.asub; renderAuto(); }));
         document.getElementById('btn-sys-rebalance')?.addEventListener('click', runSystemDailyRebalanceClient);

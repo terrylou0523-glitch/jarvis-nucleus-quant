@@ -9,6 +9,8 @@ from app.strategy_review import paired_review
 from app.benchmarks import compare, market_momentum
 from app.market_policy import MIN_COVERAGE, coverage
 from app.research_signals import enrich_signals
+from app.trader_lab import enrich_lab, EXPERIMENTS
+from app.session_quotes import screen_queue
 import statistics, math
 
 from app.forward_research import ET, MODES, ranked_candidates, replay
@@ -98,6 +100,29 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
             history.append(observed)
     rows = [v["row"] for v in stocks.values()]
     enrich_signals(rows, history, day)
+    enrich_lab(stocks, history, bars, day, audit)
+    audit["screen_queue"] = screen_queue(records, out / "history", scan["completed_at"])
+    prior = next((o for o in reversed(history) if o["date"] < day), {})
+    valid_prior = prior.get("date") and prior["date"] == (
+        audit.get("spy_total") or {}
+    ).get("start")
+    for r in rows:
+        setup = (
+            prior.get("setups", {}).get(r["ticker"])
+            if valid_prior and prior.get("ready")
+            else None
+        )
+        if (
+            setup
+            and not r.get("split_today")
+            and r.get("price")
+            and r["price"] > setup
+            and (r.get("rel_volume") or 0) >= 1.5
+        ):
+            r.update(confirmed=True, breakout_level=setup)
+    audit["lab"]["confirmed"] = sum(bool(r.get("confirmed")) for r in rows)
+    retire_path = out / "history" / "retired.json"
+    retired = json.loads(retire_path.read_text()) if retire_path.exists() else {}
     audit["daily_observation"] = next(
         (h["captured_at"] for h in history if h["date"] == day), None
     )
@@ -164,12 +189,25 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
                     "volatility",
                     "dte",
                     "spread_bps",
+                    "cost_spread",
+                    "stress_spread",
+                    "trade_hold",
+                    "peer_group",
+                    "shock_return",
+                    "pivot",
+                    "breakout_level",
+                    "confirmed",
                     "dollar_volume",
                 )
             }
             for r in ranked_candidates(rows, mode)
         ]
         for mode in MODES
+    }
+    for pick in targets["VCP_STAGED"]:
+        pick["pivot"] = pick["breakout_level"]
+    audit["lab"]["candidates"] = {
+        k: [r["ticker"] for r in targets[k]] for k in EXPERIMENTS
     }
     spy_close = exchange_close("SPY", day)
     if spy_close is None:
@@ -185,13 +223,56 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         universe_momentum=market_momentum(audit.get("discovered_candidates", [])),
         spy_total=audit.get("spy_total"),
         archive=filename,
-        version=2,
+        version=3,
+        trend10=audit.get("trend10"),
+        retired=sorted(retired),
+        blend_ready=bool(targets["BLEND_FULL"]),
+        execution={
+            r["ticker"]: {
+                key: r.get(key)
+                for key in (
+                    "cost_spread",
+                    "stress_spread",
+                    "volatility",
+                    "dollar_volume",
+                    "trade_hold",
+                    "peer_group",
+                    "dte",
+                    "shock_return",
+                    "exit20",
+                )
+            }
+            for r in rows
+        },
+        events={
+            r["ticker"]: r["earnings_event"] for r in rows if r.get("earnings_event")
+        },
+        setups={
+            r["ticker"]: r["pivot"]
+            for r in rows
+            if r.get("st2")
+            and r.get("vcp_p")
+            and r["gate"] in {"PASS", "SECTOR_ROUTED"}
+            and not r.get("financial_hold")
+            and not r.get("trade_hold")
+            and not r.get("supplement")
+            and (r.get("pivot") or 0) >= r["price"]
+        },
         gross_limit=regime.get("max_gross_exposure_pct", 0) / 100,
         risk_multiplier=regime.get("risk_multiplier", 0),
-        estimates={
-            r["ticker"]: [r.get("eps_forward"), r.get("eps_period")]
+        consensus={
+            r["ticker"]: r["next_consensus"]
             for r in rows
-            if r.get("eps_forward")
+            if r.get("next_consensus") and r["next_consensus"]["date"] > day
+        },
+        estimates={
+            r["ticker"]: [
+                r.get("eps_forward"),
+                r.get("eps_period"),
+                r.get("eps_source"),
+            ]
+            for r in rows
+            if r.get("eps_forward") and r.get("eps_period") and not r.get("quote_hold")
         },
         returns={s: item["returns"] for s, item in stocks.items()},
         date=day,
@@ -261,8 +342,18 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     (out / "history" / "benchmarks.json").write_text(
         json.dumps(audit["benchmarks"], allow_nan=False)
     )
-    ports = {mode: replay(history, mode) for mode in MODES}
-    stressed = {mode: replay(history,mode,cost_bps=20) for mode in MODES}
+    # Start new sleeves only when their first contemporaneous targets have been frozen.
+    trial = [h for h in history if h.get("version", 2) >= 3] or [
+        dict(history[-1], targets={}, ready=False, allow_entries=False)
+    ]
+    ports = {
+        mode: replay(trial if mode in EXPERIMENTS else history, mode) for mode in MODES
+    }
+    stressed = {
+        mode: replay(trial if mode in EXPERIMENTS else history, mode, cost_bps=20)
+        for mode in MODES
+    }
+    controls = [replay(trial, "MOM_12_2", cost_bps=k) for k in (10, 20)]
     for mode, port in ports.items():
         cost_test = stressed[mode]
         port["double_cost_return_pct"] = cost_test["total_return_pct"]
@@ -306,8 +397,17 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
             else None
         )
         port["spy_price_return_pct"] = (
-            round(100 * (history[-1]["spy_close"] / history[0]["spy_close"] - 1), 3)
-            if history[0].get("spy_close") and history[-1].get("spy_close")
+            round(
+                100
+                * (
+                    history[-1]["spy_close"]
+                    / (trial if mode in EXPERIMENTS else history)[0]["spy_close"]
+                    - 1
+                ),
+                3,
+            )
+            if (trial if mode in EXPERIMENTS else history)[0].get("spy_close")
+            and history[-1].get("spy_close")
             else None
         )
         port["stale_marks"] = [
@@ -316,13 +416,55 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
             if p["mark_date"] != port["as_of_date"]
         ]
     review = {
-        mode: paired_review(port, ports["MOM_12_2"], stressed[mode], stressed["MOM_12_2"])
+        mode: paired_review(
+            port,
+            controls[0] if mode in EXPERIMENTS else ports["MOM_12_2"],
+            stressed[mode],
+            controls[1] if mode in EXPERIMENTS else stressed["MOM_12_2"],
+        )
         for mode, port in ports.items()
         if mode != "MOM_12_2"
     }
-    audit["strategy_review"]=review
+    for mode in EXPERIMENTS:
+        status = review[mode]
+        if ports[mode]["sample_pending"]:
+            status.update(status="COLLECTING", reasons=["PENDING_FIRST_SIGNAL"])
+        if ports[mode]["unavailable_sessions"]:
+            status.update(
+                status="DATA_HOLD",
+                reasons=["MISSING_INPUT"],
+                meets_research_thresholds=False,
+            )
+        # Do not retire a control arm or promote anything to live trading.
+        if (
+            status["status"] == "REVIEW"
+            and not status["meets_research_thresholds"]
+            and status.get("holdout_gain_pp", 0) < 0
+            and status.get("holdout_stress_pp", 0) < 0
+            and mode not in {"BLEND_FIXED", "BLEND_FULL"}
+        ):
+            retired.setdefault(
+                mode, dict(date=history[-1]["date"], reason="FAILED_BOTH_HOLDOUTS")
+            )
+        if mode in retired:
+            status.update(
+                status="RETIRED", retired=retired[mode], meets_research_thresholds=False
+            )
+    if audit.get("session_confirmed"):
+        retire_path.write_text(json.dumps(retired))
+    audit["allocation_review"] = paired_review(
+        ports["BLEND_HALF"],
+        ports["BLEND_FIXED"],
+        stressed["BLEND_HALF"],
+        stressed["BLEND_FIXED"],
+    )
+    if any(ports[k]["unavailable_sessions"] for k in ("BLEND_HALF", "BLEND_FIXED")):
+        audit["allocation_review"].update(
+            status="DATA_HOLD", meets_research_thresholds=False
+        )
+    audit["strategy_review"] = review
     for mode, port in ports.items():
-        port["research_status"]=review.get(mode,{}).get("status","BENCHMARK")
+        port["research_status"] = review.get(mode, {}).get("status", "BENCHMARK")
     (out / "history" / "strategy-review.json").write_text(
         json.dumps(review, allow_nan=False)
     )

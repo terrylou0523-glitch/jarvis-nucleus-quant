@@ -50,3 +50,14 @@ def test_directory_retries_timeout_then_honours_rate_limit(monkeypatch):
     r=m.scan_all_us_exchange_equities()
     assert len(r['decisions'])==201
     assert r['quote_repair']['calls']==2 and r['quote_repair']['limited']==1
+
+
+def test_target_is_excluded_and_peer_metric_is_isolated():
+    from app.market_policy import peer_sample
+    ref={'members':{str(i):['Software',i+10] for i in range(5)}}
+    def sample(sector='Information Technology'):
+        return peer_sample(ref,dict(ticker='0',gics_sector=sector,gics_industry='software - Infrastructure'))
+    assert sample()==dict(count=4,median=None)
+    ref['members']['5']=['Software',100.0]
+    assert sample()==dict(count=5,median=13)
+    assert sample('Real Estate')==dict(count=0,median=None)

@@ -368,6 +368,8 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             "dcfInputs": {
                 "gross_margin":stmt["gross_profit"]/stmt["revenue"] if stmt.get("gross_profit") and (stmt.get("revenue") or 0)>0 else None,
                 "revenue_ps":stmt["revenue"]/shares_dil if (stmt.get("revenue") or 0)>0 else None,
+                "shares_basis":round(shares_dil),
+                "shares_source":"市值 ÷ 同日收市價" if row["market_cap"] and row["price"] else "財報攤薄股數",
                 "oe_ps": oe_ps,
                 "net_cash_ps": net_cash_ps,
                 "cagr": cagr,

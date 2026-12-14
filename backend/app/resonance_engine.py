@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from app.market_policy import peer_group, historical_multiples
+from app.market_policy import peer_group, historical_multiples, peer_sample
 from app.db import query_pit_financials
 from app.mm_core import (
     DailyBar,
@@ -210,7 +210,7 @@ def run_scoring_pipeline(
         payload["peer_median_p_ffo"] = reit_peer_p_ffo
         if reference is not None:
             group = peer_group(sec)
-            peers = reference["groups"].get(group,{})
+            peers = peer_sample(reference,sec)
             payload["peer_median_ev_ebit"]=peers.get("median")
             payload["peer_median_p_ffo"]=peers.get("median") or 15.
         share_records=[]
@@ -222,7 +222,7 @@ def run_scoring_pipeline(
         if yields:
             payload["hist_5y_fcf_yield"]=float(np.median(yields))
         if reference is not None:
-            reference.setdefault("samples",{})[t]=dict(group=group,peers=peers.get("count",0),historical=len(multiples),share_evidence=share_records,
+            reference.setdefault("samples",{})[t]=dict(group=group,excluded_self=True,peers=peers.get("count",0),historical=len(multiples),share_evidence=share_records,
                 median=peers.get("median"),historical_multiple=payload.get("hist_5y_ev_ebit"))
         value_inputs.append(payload)
 

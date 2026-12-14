@@ -1751,10 +1751,17 @@
         const hurdle = STATE.hurdle ?? (r.beta > 1.3 || r.mcap < 2e9 ? 0.12 : 0.10);
         const oePs = Number(di.oe_ps || 0), ncPs = Number(di.net_cash_ps || 0);
         const g1 = Math.max(-0.15, Math.min(0.20, Number(di.cagr ?? 0.05)));
-        const ivDcf = oePs > 0 ? Math.max(0, twoStageDcf(oePs, g1, hurdle, STATE.termG) + ncPs) : Number(r.iv_dcf || 0);
-        const ivBase = STATE.hurdle === null || r.routed_name ? Number(r.iv_base ?? 0) : Number((0.45 * ivDcf + 0.35 * Number(r.iv_mult || ivDcf) + 0.20 * Number(r.iv_fcf || ivDcf)).toFixed(2));
+        const dcfUsable=!r.routed_name&&oePs>0&&r.iv_dcf!=null;
+        const ivDcf = STATE.hurdle!==null && dcfUsable ? Math.max(0, twoStageDcf(oePs, g1, hurdle, STATE.termG) + ncPs) : Number(r.iv_dcf || 0);
+        const ivBase = STATE.hurdle === null || !dcfUsable ? Number(r.iv_base ?? 0) : Number((0.45 * ivDcf + 0.35 * Number(r.iv_mult ?? ivDcf) + 0.20 * Number(r.iv_fcf ?? ivDcf)).toFixed(2));
         const buyCeil = Number((ivBase * (1 - mos)).toFixed(2));
-        const revDcf = solveReverseDcf(r.price, oePs, ncPs, hurdle, STATE.termG);
+        const revDcf = dcfUsable?solveReverseDcf(r.price, oePs, ncPs, hurdle, STATE.termG):null;
+        const inputs=[r.iv_dcf,r.iv_mult,r.iv_fcf].filter(v=>Number.isFinite(v)&&v>0);
+        const dispersion=inputs.length>=2?Math.max(...inputs)/Math.min(...inputs):0;
+        const scenario=(dg,dr)=>{
+          const cf=(g,h)=>Math.max(0,twoStageDcf(oePs,g,h,STATE.termG)+ncPs);
+          return Math.max(0,ivBase+.45*(cf(g1+dg,hurdle+dr)-cf(g1,hurdle)));
+        };
         // Hold revenue and non-production costs fixed. Convert the cash-flow
         // gap to an illustrative change in gross margin at 21% marginal tax.
         const factor=twoStageDcf(1,g1,hurdle,STATE.termG);
@@ -1790,9 +1797,17 @@
             </section>` : ''}
             ${r.financial_hold ? `<p class="hud-sub p-2 text-[#ffb020]">財報或披露日期待核實，暫停新增倉位。模型期末 ${esc(di.period_end || "—")} · 申報期末 ${esc(r.latest_filing_period || "—")}</p>` : ''}
             ${r.reference ? `<div class="hud-sub p-2 text-xs">估值依據 · ${esc(r.confidence)}<br>${esc(r.peer_group)} · 同業 ${r.reference.peers ?? 0} 間 · ${r.reference.median ? formatMetric(r.reference.median,2)+' 倍':'樣本不足，採用模型預設值'}<br>歷史 EV/EBIT · ${r.reference.historical ?? 0} 個年度 ${r.reference.historical_multiple ? formatMetric(r.reference.historical_multiple,2)+' 倍':''}</div>` : ''}
+            <section class="hud-sub p-3 text-xs space-y-2">
+              <strong>估值核對 · ${esc(r.confidence||'待核實')}</strong>
+              <p>研究收市 $${formatMetric(r.price,2)} · 綜合估值 ${ivBase>0?'US$'+ivBase.toFixed(2):'待核實'}</p>
+              ${dispersion>=2?`<p class="text-[#ffb020]">模型分歧 · 最高與最低相差 ${dispersion.toFixed(2)} 倍，請先核對盈利周期及股本。</p>`:''}
+              ${r.reference?.excluded_self?'<p>同行已排除本公司，至少 5 個同類樣本才使用中位數。</p>':''}
+              ${di.shares_basis?`<p>估值股本 ${Number(di.shares_basis).toLocaleString()} 股 · ${esc(di.shares_source)}</p>`:''}
+              ${r.gate==='REJECTED_TRAP'?`<p class="text-[#ff6b84]">財報風險規則否決 · ${esc((r.flags||[]).join(' · '))}</p>`:''}
+            </section>
             ${r.annual_repairs?.length ? `<p class="text-xs text-[#84a9c9]">已按申報日核實並補回年報 · ${r.annual_repairs.map(item=>esc(item.period)).join('、')}</p>` : ''}
             ${r.reference?.share_evidence?.length ? `<details class="hud-sub p-2 text-xs"><summary>拆股口徑核對 · ${r.reference.share_evidence.length} 份 SEC 股數紀錄</summary>${r.reference.share_evidence.map(v=>`<p><a href="${esc(v.source)}" target="_blank" rel="noopener" class="text-[#00e5ff]">${esc(v.end)} · ${Number(v.val).toLocaleString()} 股</a> · 申報 ${esc(v.filed)}</p>`).join('')}</details>` : ''}
-            ${r.exchange_close_source ? `<p class="text-xs text-[#84a9c9]">Nasdaq 收市價核對 · ${esc(r.quote_date)} · $${formatMetric(r.exchange_close,2)}</p>` : (r.quote_hold ? '<p class="text-xs text-[#ffb020]">收市價待獨立核實</p>' : '')}
+            ${r.exchange_close_source ? `<p class="text-xs text-[#84a9c9]">${esc(r.exchange_close_source)} 收市價核對 · ${esc(r.quote_date)} · $${formatMetric(r.exchange_close,2)}</p>` : (r.quote_hold ? '<p class="text-xs text-[#ffb020]">收市價待獨立核實</p>' : '')}
             ${(res.filings || []).map(doc=>`<details class="hud-card p-3.5"><summary>${esc(doc.form)} · ${esc(doc.date)} · ${res.filing_source === 'SEC_ARCHIVED' ? '已保存申報原文' : '申報原文'}</summary><p>${esc(doc.excerpt || '相關引文待核實')}</p><a class="text-[#00e5ff]" href="${esc(doc.url)}" target="_blank" rel="noopener">閱讀 SEC 原文</a></details>`).join('')}
             ${res.memo ? `<details class="hud-card p-3.5"><summary>個股研究簡報 · ${esc(res.memo_source)} · ${esc(res.memo_status || '')}${res.memo_attempts>1?" · 已重試":""} · ${esc(res.memo_at || '')}</summary><p class="whitespace-pre-line text-xs">${esc(res.memo)}</p></details>` : ''}
             <!-- Economic Moat Analysis -->
@@ -1917,11 +1932,15 @@
               </div>
               <div class="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums">
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">內在價值 IV_Base</div><strong class="text-sm text-[#00e5ff]">$${ivBase.toFixed(2)}</strong><div class="text-[#84a9c9]">買入限 $${buyCeil.toFixed(2)}</div></div>
-                ${!r.routed_name && oePs>0 ? `<div class="hud-sub p-2"><div>保守／中性／樂觀估值</div><strong>${[-1,0,1].map(k=>'$'+Math.max(0,ivBase+.45*(twoStageDcf(oePs,g1+k*.03,hurdle-k*.01,STATE.termG)-twoStageDcf(oePs,g1,hurdle,STATE.termG))).toFixed(2)).join(' / ')}</strong><div>首段增長 ±3 個百分點，折現率反向調整 1 個百分點。</div></div>` : ''}
+                ${dcfUsable && !r.financial_hold && !r.quote_hold ? `<div id="sensitivity" class="col-span-2 hud-sub p-3 space-y-2"><strong>估值敏感度 · 每股美元</strong>
+                  ${[-1,0,1].map((k,i)=>`<div class="flex justify-between gap-1"><span>${['熊市','基準','牛市'][i]} · 增長 ${((g1+k*.03)*100).toFixed(1)}% · 折現 ${((hurdle-k*.01)*100).toFixed(1)}%</span><b>$${scenario(k*.03,-k*.01).toFixed(2)}</b></div>`).join('')}
+                  <div>只變動 DCF，其餘估值不變。永續增長 2.5%。</div>
+                  <p>單獨提高折現率 1 個百分點 · $${scenario(0,.01).toFixed(2)} ｜ 首段增長減少 3 個百分點 · $${scenario(-.03,0).toFixed(2)}</p>
+                </div>`:'<div class="hud-sub p-2">此模型或現有資料不適用一般現金流敏感度。</div>'}
                 <div class="hud-sub p-2"><div class="text-[#84a9c9]">市場隱含現金流增長 g</div><strong class="text-sm text-[#ffb020]">${revDcf !== null ? (revDcf * 100).toFixed(1) + '%' : 'N/A'}</strong><div class="text-[#84a9c9]">模型首五年 ${(g1 * 100).toFixed(1)}% · 歷史 ${(di.cagr * 100).toFixed(1)}%</div></div>
               </div>
               <div class="space-y-1.5 text-xs font-mono">
-                <label class="block"><div class="flex justify-between"><span>折現率 Hurdle</span><strong>${(hurdle * 100).toFixed(1)}%</strong></div><input id="sl-hurdle" type="range" min="0.08" max="0.16" step="0.005" value="${hurdle}" class="w-full"/></label>
+                <label class="block"><div class="flex justify-between"><span>折現率 Hurdle</span><strong>${(hurdle * 100).toFixed(1)}%</strong></div><input id="sl-hurdle" ${dcfUsable?'':'disabled'} type="range" min="0.08" max="0.16" step="0.005" value="${hurdle}" class="w-full"/></label>
                 <label class="block"><div class="flex justify-between"><span>安全邊際 MoS</span><strong>${(mos * 100).toFixed(0)}%</strong></div><input id="sl-mos" type="range" min="0.15" max="0.50" step="0.05" value="${mos}" class="w-full"/></label>
               </div>
             </section>

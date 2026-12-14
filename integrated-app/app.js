@@ -84,7 +84,7 @@ async function status(){
 function renderMarket(){
  const day=market?.session
  el('session').textContent=market?.confirmed?'美東 '+day+' · 美元 · 非即時報價':'未能取得已確認收市資料'
- el('coverage').textContent=market?.confirmed&&!market.total?'按同一交易日嘅不復權收市價比對。':market?.total?'全市場有效篩選 '+market.valid.toLocaleString()+' / '+market.total.toLocaleString()+' 隻':'研究數據暫時未能讀取。'
+ el('coverage').textContent=market?.confirmed&&!market.total?'按同一交易日嘅不復權收市價比對。':market?.total?'全市場有效報價（有效篩選嘅第一步） '+market.valid.toLocaleString()+' / '+market.total.toLocaleString()+' 隻':'研究數據暫時未能讀取。'
  el('watch').replaceChildren()
  for(const code of watch){
    const row=stock('US.'+code)
@@ -357,7 +357,8 @@ window.jarvisBroker={
        const stocks={}
        for(const [symbol,{row}] of Object.entries(window.__STOCKS__)){
          if(row?.quote_date!==meta.as_of_date||row.quote_hold!==false||!(row.price>0))continue
-         stocks[symbol]={close:row.price,iv:!row.financial_hold&&!row.supplement&&row.iv_base>0?row.iv_base:null}
+         const note=[row.confidence,row.gate==='REJECTED_TRAP'?'財報風險否決 · '+(row.flags||[]).join(' · '):'',row.financial_hold?'財報待核實':''].filter(Boolean).join(' · ')
+         stocks[symbol]={close:row.price,note,iv:!row.financial_hold&&!row.supplement&&row.iv_base>0?row.iv_base:null}
        }
        market={session:meta.as_of_date,confirmed:audit.session_confirmed===true,stocks,
           total:audit.total_exchange_equities||audit.sec_exchange_total||0,

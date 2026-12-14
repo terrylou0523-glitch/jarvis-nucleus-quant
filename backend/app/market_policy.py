@@ -123,12 +123,24 @@ def peer_group(security):
         return "Semiconductors"
     if name == "AAPL":
         return "Consumer Electronics"
-    industry = security.get("gics_industry") or ""
-    if "Semiconductor" in industry:
+    industry = " ".join((security.get("gics_industry") or "").split())
+    if "semiconductor" in industry.lower():
         return "Semiconductors"
-    if "Software" in industry:
+    if "software" in industry.lower():
         return "Software"
     return industry or security.get("gics_sector") or "Unknown"
+
+
+def peer_sample(reference, security):
+    """Match only historical observations of the same business and metric."""
+    group = peer_group(security)
+    key = "REIT:" + group if security.get("gics_sector") == "Real Estate" else group
+    values = [
+        v for name, (bucket, v) in reference.get("members", {}).items()
+        if name != security["ticker"] and group not in ("Unknown", "N/A", "Other")
+        and key == bucket and v > 0
+    ]
+    return dict(count=len(values), median=statistics.median(values) if len(values) >= 5 else None)
 
 
 def reference_for_day(day, history):
@@ -143,6 +155,9 @@ def reference_for_day(day, history):
         age = (date.fromisoformat(day) - date.fromisoformat(snap["date"])).days
         if age > 30:
             break
+        audit = snap.get("audit", {})
+        if audit.get("session_confirmed") is False or audit.get("quote_recovery"):
+            continue
         if age <= 0:
             continue
         for t, row in snap["scores"].items():
@@ -153,13 +168,13 @@ def reference_for_day(day, history):
                 or row.get("supplement")
             ):
                 continue
-            group = row.get("peer_group") or peer_group(
-                {"ticker": t, "gics_sector": row["sector"]}
-            )
+            group = peer_group({"ticker": t, "gics_sector": row["sector"],
+                                "gics_industry": row.get("peer_group")})
             if row["sector"] == "Information Technology" and group == row["sector"]:
                 continue
             metric = row.get("ev_ebit")
             if row["sector"] == "Real Estate" and row.get("routed_name") == "P/FFO":
+                group = "REIT:" + group
                 metric = row.get("routed_val")
             if metric and metric > 0:
                 by_ticker[t] = (group, metric)

@@ -49,3 +49,5 @@ python py/evaluate.py 9
 [結果解讀](../../docs/strategy-results-v8-9.md) · [第八輪](out/validation8) · [第九輪](out/validation9) · [進一步核對終值](../../docs/strategy-settlements-v8-9.md)
 
 test 為 1995–2005 年，transfer 為 2006–24 年，linked 為 1995–2024 連續期。grid 含所有成本和對照，annual 為逐年，recoveries 為三種撇銷情境，consistency 為年度穩定度，sensitivity 為入圍版本的其他壓力測試。另有每筆調倉、異常、分狀態貢獻、持股毛利、逐日淨值、獨立重算誤差與區塊重抽。gates 保留原判定，未因其後調查覆蓋。
+
+[收購付款重算](../../docs/strategy-payout-results.md) · [逐項文件、計價及驗證方式](settlement/README.md)

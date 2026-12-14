@@ -244,7 +244,17 @@
     .p10-track>summary:after{content:'';display:block;width:8px;height:8px;border-right:2px solid #7aaec3;border-bottom:2px solid #7aaec3;transform:rotate(45deg) translateY(-2px)}
     .p10-track[open]>summary:after{transform:rotate(225deg)}
     .p10-track>summary strong,.p10-track .p10-line b,.p10-track button,.p10-track h4{color:#62eafa}
-    .p10-track>summary span{margin-left:auto;color:var(--tone);font-size:.83rem}
+    .p10-track>summary>.p10-side{margin-left:auto;color:var(--tone);font-size:.88rem}
+    .p10-track .p10-brief{order:2;flex:1 0 100%;min-width:0;display:block;border-top:1px solid #203e52;padding-top:9px;margin-top:5px}
+    .p10-track[open] .p10-brief{display:none}
+    .p10-brief .p10-context{display:flex;align-items:center;justify-content:space-between;gap:3px 8px;flex-wrap:wrap;color:#a9c3d9;font-size:.87rem;letter-spacing:0}
+    .p10-brief .p10-ranks{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:10px;margin:9px 0 3px}
+    .p10-ranks>span{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere;align-content:start}
+    .p10-ranks>span+span{padding-left:10px;border-left:1px solid #254358}
+    .p10-ranks b{font-size:1rem;color:#e2f3ff;line-height:1.35}
+    .p10-ranks i{font-size:.83rem;font-weight:400;font-style:normal;color:#90afc9;margin-right:5px}
+    .p10-ranks em{color:#68e5e4;font-size:.94rem;font-variant-numeric:tabular-nums;font-style:normal;letter-spacing:0}
+    @media(max-width:355px){.p10-brief .p10-ranks{gap:6px}.p10-ranks>span+span{padding-left:6px}.p10-track>summary{gap:4px 7px;padding-inline:10px}}
     .p10-track .p10-body{padding:12px 13px 14px;border-top:1px solid #16374c;overflow-wrap:anywhere}
     .p10-track p{margin-top:7px}
     .p10-track h4{margin-top:16px;font-weight:700;font-size:.99rem}
@@ -1011,7 +1021,8 @@
           rk.regime = {regime:side==='BULL'?'BULL_CONFIRMED':side==='BEAR'?'BEAR_DEFENSIVE':'PENDING',
             shortZh:side==='BULL'?'牛市進取':side==='BEAR'?'熊市防守':'待核實'};
         }
-        document.getElementById('hdr-sub').textContent = `${Object.keys(STOCKS).length} 美股 · ${META.as_of_date.slice(5)}`;
+        const dossiers = Object.keys(STOCKS).length;
+        document.getElementById('hdr-sub').textContent = `分析 ${dossiers} 隻 · ${META.as_of_date.slice(5)}`;
         const rp = document.getElementById('hdr-regime-pill');
         const isl = document.getElementById('island-regime');
         rp.textContent = rk.regime.shortZh;
@@ -1706,7 +1717,7 @@
 
       function priorityList() {
         const a = META.full_market_audit, signal = confirmedRoute();
-        const empty = reason => ({signal, items:[], reason});
+        const empty = reason => ({signal, items:[], reason, pending:true});
         if (!signal) return empty('收市訊號未核實，暫停自動排名。可切換其他分頁查閱個股。');
         if (a.ranking_ready !== true) return empty('深度評分未達覆蓋門檻，待補掃完成後再排名。');
         const batch = a.strategy_candidates;
@@ -1784,8 +1795,14 @@
           return `<tr><td>${r.rank}</td><td>${key}${preview.includes(r.ticker)?'<small>候選</small>':''}</td><td>${Number(r.price).toFixed(2)}</td><td>${pct(r.momentum)}</td></tr>`;
         }).join('');
         const allocation=bear?'若月末仍為熊市，目標為 25% SPY、75% 短債。個股只供觀察。':bull?'若月末仍為牛市，最多持有十隻股票，各佔 10%。餘額持短債。':'等候標普 500 指數確認，暫時無配置訊號。';
+        const complete=s?.ready===true && (bull||bear) && s.assessed===500 && s.size===500 && !reason && c;
+        const leading=complete?available.slice(0,3):[];
+        const brief=leading.length?`<span class="p10-brief">
+          <span class="p10-context"><span>${bear?'只供觀察':'模擬候選'} · 半年含息升幅</span><span>${count(s.qualified)} 間通過</span></span>
+          <span class="p10-ranks">${leading.map(r=>`<span><b><i>${r.rank}</i>${esc(r.ticker)}</b><em>${r.momentum>0?'+':''}${pct(r.momentum)}</em></span>`).join('')}</span>
+        </span>`:(!complete&&c?`<span class="p10-brief"><span class="p10-context"><span>${mode} · 排名待核</span><span>${count(s.assessed)} / ${count(s.size)} 隻</span></span></span>`:'');
         return `<details id="p10-track" class="p10-track" data-mode="${bear?'bear':bull?'bull':'wait'}">
-          <summary><strong>P10 模擬追蹤</strong><span>${side}</span></summary>
+          <summary><strong>P10 模擬追蹤</strong><span class="p10-side">${side}</span>${brief}</summary>
           <div class="p10-body">
             <div class="p10-line"><span>${esc(s?.day||META.as_of_date)} · ${mode}</span><b>只模擬</b></div>
             ${m?`<p>標普 500 收市 ${Number(m.close).toFixed(2)}，距 200 日線 ${pct(m.distance)}。</p>`:''}
@@ -1798,10 +1815,10 @@
               ${b.skipped?`<p>已錯過 ${count(b.skipped)} 次成交，未有補單。</p>`:''}
               ${reason?`<p class="p10-alert">${esc(reason)}。未確認新調倉。</p>`:''}
               ${s?.sources?.issuer_reference?`<p class="p10-alert">只供預覽，申報名單截至 ${esc(s.sources.issuer_reference)}。</p>`:''}
-              ${s?.recheck?.match===false?'<p class="p10-alert">今次複核有差異，保留首次完整紀錄。</p>':''}
+              ${s?.recheck?.issues?.length?'<p class="p10-alert">同日複核資料未齊，顯示首次完整收市紀錄。</p>':s?.recheck?.match===false?'<p class="p10-alert">今次複核有差異，保留首次完整紀錄。</p>':''}
             </div>
             <button type="button" id="p10-review" class="p10-review">查看 P10 回測與風險</button>
-            ${c?`<h4>${bull&&s.ready?'牛市候選排名':'個股觀察排名'}</h4>
+            ${c?`<h4>${!complete?'部分觀察名單 · 排名待核':bull?'牛市候選排名':'個股觀察排名'}</h4>
               <p>已檢查 ${count(s.assessed)} / ${count(s.size)} 隻大型股，${count(s.qualified)} 間公司通過。${s.short_history?.length?count(s.short_history.length)+' 隻歷史太短。':''}</p>
               ${list?`<table><caption>按半年含息升幅排序 · 收市價為美元</caption><thead><tr><th>排名</th><th>股票</th><th>收市價</th><th>半年升幅</th></tr></thead><tbody>${list}</tbody></table>`:'<p>暫無可展示嘅股票。</p>'}
               <p class="p10-fine">掃描全市場 ${count(c.inspected)} 隻。按美國 10-K 或 10-Q 申報及上市類別篩選，${count(c.priced)} / ${count(c.domestic)} 隻有同日市值，${count(c.missing_cap)} 隻缺資料。另有 ${count(c.missing_ids)} 隻未能辨認公司。市值或以整間公司計，只能近似歷史股票池。</p>
@@ -1904,6 +1921,9 @@
       function renderScan() {
         const auto = STATE.engineMode === 'priority';
         const board = auto ? priorityList() : null;
+        const scanAudit=META.full_market_audit, total=scanAudit?.total_exchange_equities, evaluated=scanAudit?.tickers_actually_evaluated;
+        const auditLine=Number.isInteger(total)&&total>0&&Number.isInteger(evaluated)&&evaluated>=0&&evaluated<=total?
+          `名錄 ${total.toLocaleString('en-US')} 隻 · 有效篩選 ${evaluated.toLocaleString('en-US')} 隻`:'';
         const rows = auto ? board.items.filter(item => matchesScan(item.r)) : getScreenerRows();
         const searchTicker = STATE.search.trim().toUpperCase();
         const exactOther = auto && searchTicker && Object.hasOwn(STOCKS,searchTicker) &&
@@ -1962,13 +1982,13 @@
 
             ${auto?`
               <div class="priority-line text-sm">
-                <strong class="text-[#dbf2ff]" id="priority-count" aria-live="polite">${narrowed?`顯示 ${rows.length} / ${board.items.length} 隻`:`入選 ${rows.length} 隻`}</strong>
-                ${narrowed?'<button id="clear-priority" type="button" class="text-[#62e9ff]">清除篩選</button>':'<span class="text-[#a9cde1]">優先度由高至低</span>'}
+                <strong class="text-[#dbf2ff]" id="priority-count" aria-live="polite">${board.pending?'主策略排名待核':narrowed?`顯示 ${rows.length} / ${board.items.length} 隻`:`入選 ${rows.length} 隻`}</strong>
+                ${narrowed?'<button id="clear-priority" type="button" class="text-[#62e9ff]">清除篩選</button>':board.pending?'':'<span class="text-[#a9cde1]">優先度由高至低</span>'}
               </div>
               ${exactOther?`<button type="button" data-open-ticker="${esc(searchTicker)}" class="open-stock-btn w-full text-left hud-sub p-3 text-sm text-[#5ce9fa]">${esc(searchTicker)} 未列於目前結果 · 查看個股資料</button>`:''}
               ${rows.length?`<div class="priority-grid" id="priority-list">${rows.map(priorityCard).join('')}</div>`:
                 `<p class="text-sm text-[#c5ddf2]">${esc(board.reason || '目前篩選未有結果，試下清除篩選。')}</p>`}
-              <details class="text-sm"><summary class="text-[#a9cde1] py-2">全市場掃描進度及資料來源</summary>
+              <details class="text-sm"><summary class="text-[#a9cde1] py-2">${auditLine||'全市場掃描進度及資料來源'}</summary>
                 ${coveragePanel(META.full_market_audit)}
               </details>
             `:`

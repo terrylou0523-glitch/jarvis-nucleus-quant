@@ -512,6 +512,12 @@ test('P10 is a separate preview with full-market coverage, a comparison shortcut
     size:500,qualified:26,missing:[],short_history:['AB'],issues:[],forward:{fills:0}}
   el('nav-scan').click()
   let card=el('p10-track')
+  assert.ok(!card.open)
+  assert.equal(card.querySelectorAll('.p10-ranks b').length,1)
+  assert.match(card.querySelector('.p10-brief').textContent,/只供觀察/)
+  assert.match(card.querySelector('.p10-brief').textContent,/[+]36.00%/)
+  assert.ok(card.querySelector('.p10-brief').textContent.includes(symbol))
+  assert.doesNotMatch(card.querySelector('.p10-brief').textContent,/ABC</)
   card.querySelector('summary').click()
   assert.ok(card.open)
   assert.match(card.textContent,/熊市防守/)
@@ -538,6 +544,8 @@ test('P10 is a separate preview with full-market coverage, a comparison shortcut
   Object.assign(snap.p10,{issues:['COVERAGE'],ready:false,sources:{limited:true}})
   el('nav-scan').click()
   assert.match(el('p10-track').textContent,/報價限流/)
+  assert.ok(!el('p10-track').querySelector('.p10-ranks'))
+  assert.match(el('p10-track').querySelector('.p10-brief').textContent,/排名待核/)
   assert.equal(el('p10-track').querySelectorAll('td small').length,0)
   Object.assign(snap.p10,{recheck:{match:false},forward:{fills:1,first:'2026-08-31',through:meta.as_of_date,
     positions:{SPY:.25},exposure:.25,net:.035,drawdown:.025,spy:.012,skipped:1}})

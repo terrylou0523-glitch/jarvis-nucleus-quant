@@ -210,3 +210,31 @@ def test_exposure_report_keeps_short_periods_and_both_controls():
     assert original.months == 359 and original.alpha_annual == pytest.approx(
         0.17032, abs=0.00001
     )
+
+
+def test_early_scenarios_are_separate_and_fully_reproducible():
+    from review_early15 import verify
+
+    stats, error = verify()
+    assert error < 1.0e-10 and len(stats) == 39
+    assert len(stats[stats.code.eq("P10")]) == 27
+    assert stats.loc[stats.series.eq("P10_25_70"), "claims"].tolist() == [53, 3, 50]
+    assert (
+        stats.loc[stats.period.eq("linked") & stats.code.eq("P10"), "cagr"].max() < 0.20
+    )
+
+
+def test_early_risk_panel_matches_all_three_costs_and_recoveries():
+    import json
+    import re
+
+    table = pd.read_csv(HOME / "out/early/grid.csv").query(
+        "period == 'linked' and code == 'P10'"
+    )
+    page = (HOME.parents[1] / "backend/app/static/index.html").read_text()
+    data = page.split('id="p10-early"', 1)[1].split("}[studyView.fee]", 1)[0]
+    for bps in (10, 25, 50):
+        values = json.loads(re.search(rf"{bps}:(\[\[.*?\]\])", data).group(1))
+        group = table[table.bps.eq(bps)].sort_values("recovery_pct")
+        assert group.recovery_pct.tolist() == [0, 70, 100]
+        assert values == group[["cagr", "drawdown"]].mul(100).round(2).values.tolist()

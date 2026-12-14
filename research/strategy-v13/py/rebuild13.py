@@ -10,7 +10,9 @@ from scipy.optimize import brentq
 from trade13 import SPECS, docs, periods
 
 
-def reconstruct(p, start, end, cost, m, reg):
+def reconstruct(p, start, end, cost, m, reg, *, fallback=0.70):
+    if not 0 <= fallback <= 1:
+        raise ValueError("Invalid unverified recovery assumption")
     lo = int(p.ypos[start][0])
     hi = int(p.ypos[end][-1]) + 1
     rate = cost / 1e4
@@ -63,7 +65,7 @@ def reconstruct(p, start, end, cost, m, reg):
                     proceeds = (
                         hold.pop(j)
                         * quote.pop(j)
-                        * (filing.gross_recovery if priced else 0.70)
+                        * (filing.gross_recovery if priced else fallback)
                     )
                     tax += proceeds * rate
                     fund += proceeds * (1 - rate)

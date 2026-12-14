@@ -89,3 +89,24 @@ python py/check_exposure15.py "$FRENCH_FACTOR_FOLDER"
 ~~~
 
 第一個指令需要 NumPy、pandas 及 SciPy。另以 QR 分解及七個月移動加總的 Bartlett 等價公式交叉核對。第二個指令使用 statsmodels 0.15.0，直接從月份轉換的位置取月末淨值，重新估計所有可用樣本及區間。最大絕對差異小於 0.000000000001。離線測試只需原有的 pandas 和 pytest，會核對日期、未估計項、校正及差額等式。
+
+## 1970–94 年壓力測試和上線後核對
+
+[預先寫下的情境](../../docs/strategy-early-v15.md)與 1995 年後的回測分開。`out/early` 內的 `grid.csv` 每列是一次起步、成本與回收組合。`switch` 在相同轉換日持 100% 或 25% 市值加權市場。`US` 使用市場本身。在 SPY 未全期存在的時代，P10 熊市的 25% 也用市場代替。所有提前終止的持股記錄見 `assumptions.csv`。`exit_checks.csv` 的日期比對只供事後核查。三個 `*_equity.csv.gz` 分別包括 13 條費後路徑，先各自由現金起步，不串連。`recovery_pct` 留空代表該路徑沒有退市假設。
+
+只需已發表檔案即可重新計算每日淨值衍生的績效、每年及滾動三年回報、交易日次序、1987 年 10 月 19 日回報及 Jarvis 內對應數字。
+
+~~~sh
+python py/review_early15.py
+python -m pytest -q py/test_v15.py ../strategy-v14/py/test_v14.py
+~~~
+
+由原始資料重建須按上文設置環境和依賴項，包括第八輪 1968 至 1994 年股票日線分區、公司鏈接、標普 500 指數及利率。`early_exits15.py` 另需 `TAPE`、`OTHER_TYPES` 和由 [ASU 回報工作簿](https://wpcarey.asu.edu/sites/default/files/2024-07/CRSPCompoundRets.CommonStocks.xlsx)匯出的 `$V8_HOME/investigation/asu0.csv`，四欄依次為 `name,first,last,cum`，取第一個工作表 A、B、C、E 欄。工作簿 SHA-256 為 `66ea1ebe5386bbab22426c3e3ee3b0dfdf7d37ad37a53488ba766f0e25a0d5b7`。為免混入日後資料，外部配對數字不會被交易程式讀取。
+
+~~~sh
+python py/early15.py
+python py/early_exits15.py
+python py/review_early15.py
+~~~
+
+前瞻查詢只在完整觀察產生後寫出 `history/p10/lookup/YYYY-MM-DD.json.gz`，以觀察時間及原有市值名單摘要核對，獨立於模擬交易帳。同日重查會由全市場重新開始。若資料不完整，只載入先前核實的同日明細，不能將更晚快照的價格放入較早的名次。首次完整紀錄與原始掃描的來源見[上線說明](../../docs/strategy-results-v15.md)。

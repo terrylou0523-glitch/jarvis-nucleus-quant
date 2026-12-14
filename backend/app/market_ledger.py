@@ -77,6 +77,8 @@ def publish_health(out, scan, stocks):
         session=day,
         updated=scan["completed_at"],
         total=len(records),
+        screening=audit.get("status_counts",{}),
+        quote_repair=audit.get("quote_repair",{}),
         valid=audit["full_market_funnel"]["total_evaluated"],
         qualified=audit["status_counts"].get("QUALIFIED", 0),
         outcomes=audit["qualified_outcomes"],

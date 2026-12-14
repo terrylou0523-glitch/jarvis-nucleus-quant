@@ -371,25 +371,50 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
         return datetime.fromtimestamp(timestamp,et).date() if isinstance(timestamp,(float,int)) else None
     days=Counter(d for q in quotes.values() if (d:=session_date(q)))
     current_day=days.most_common(1)[0][0] if days else None
+    from app.session_quotes import restore_fields, screen_gaps, LIQUID, TECH, VALUE
+    restored = {} if recovery else restore_fields(roster,quotes,current_day.isoformat() if current_day else None,history_dir())
+    repair = dict(calls=0, retries=0, limited=0, failures=0, restored=len(restored), refreshed=0)
     missing = sorted((roster.keys() - quotes.keys()) | {
         t for t,q in quotes.items() if not q.get("regularMarketPrice") or not session_date(q)
-        or session_date(q)<current_day})
+        or session_date(q)!=current_day or screen_gaps(q)[1]})
     if missing and not recovery:
         from yfinance.data import YfData
         client = YfData()
         for start in range(0, len(missing), 80):
             symbols = missing[start:start + 80]
-            try:
-                response = client.get_raw_json("https://query1.finance.yahoo.com/v7/finance/quote",
-                                               params={"symbols": ",".join(symbols)}, timeout=20)
-                for item in response["quoteResponse"]["result"]:
-                    if item.get("symbol") in symbols:
-                        old=quotes.get(item["symbol"],{})
-                        if (item.get("regularMarketTime") or 0)>=(old.get("regularMarketTime") or 0):
-                            quotes[item["symbol"]] = item
-            except Exception as exc:
-                logging.warning("Directory quote lookup failed: %s", type(exc).__name__)
-                if is_limited(exc):break
+            for attempt in range(2):
+                repair["calls"] += 1
+                try:
+                    response = client.get_raw_json("https://query1.finance.yahoo.com/v7/finance/quote",
+                                                   params={"symbols": ",".join(symbols)}, timeout=20)
+                    for item in response["quoteResponse"]["result"]:
+                        t = item.get("symbol")
+                        if (t not in symbols or not current_day or session_date(item)!=current_day
+                                or (item.get("regularMarketPrice") or 0)<=0):
+                            continue
+                        old=quotes.get(t,{})
+                        if session_date(old)!=current_day or not old.get("regularMarketPrice"):
+                            quotes[t]=item
+                            repair["refreshed"]+=1
+                        elif all(old.get(k)==item.get(k) for k in ("regularMarketTime","regularMarketPrice","currency")):
+                            patch={k:item[k] for k in LIQUID+TECH+VALUE if old.get(k) is None and item.get(k) is not None}
+                            old.update(patch)
+                            repair["refreshed"]+=int(bool(patch))
+                    break
+                except Exception as exc:
+                    status=getattr(getattr(exc,'response',None),'status_code',None)
+                    if is_limited(exc) or status==429:
+                        repair["limited"]+=1
+                        break
+                    if attempt==0 and (status in (500,502,503,504) or "timeout" in type(exc).__name__.lower()):
+                        repair["retries"]+=1
+                        time.sleep(1)
+                        continue
+                    repair["failures"]+=1
+                    logging.warning("Directory quote lookup failed: %s",type(exc).__name__)
+                    break
+            if repair["limited"]:
+                break
     all_quotes = list(quotes.values())
     elapsed = round(time.time() - t0, 2)
     exchange_tz = ZoneInfo("America/New_York")
@@ -398,8 +423,8 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
     observed_days = Counter(quote_days.values())
     if not observed_days:
         raise RuntimeError("Market data provider returned no dated quotes")
-    reference_day = recovery["day"] if recovery else observed_days.most_common(1)[0][0]
-    valid = [q for q in all_quotes if (q.get("regularMarketPrice") or 0)>0 and quote_days.get(q.get("symbol"),"")>=reference_day]
+    reference_day = recovery["day"] if recovery else current_day.isoformat()
+    valid = [q for q in all_quotes if (q.get("regularMarketPrice") or 0)>0 and quote_days.get(q.get("symbol"),"")==reference_day]
     adv = sum(1 for x in valid if (x.get("regularMarketChangePercent") or 0) > 0)
     dec = sum(1 for x in valid if (x.get("regularMarketChangePercent") or 0) < 0)
     has50 = sum(1 for x in valid if (x.get("fiftyDayAverage") or 0) > 0)
@@ -455,26 +480,20 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
                 "sector": item.get("sector") or item.get("sectorKey"),
             })
 
-    liquid_symbols = {x["symbol"] for x in liquid}
     decisions = {}
     for ticker in sorted(roster.keys() | quotes.keys()):
         q = quotes.get(ticker, {})
+        fields=[]
         if ticker in seen_disc:
             status = "QUALIFIED"
         elif not q.get("regularMarketPrice") or q.get("regularMarketPrice") <= 0:
             status = "MISSING_QUOTE"
-        elif quote_days.get(ticker,"") < reference_day:
+        elif quote_days.get(ticker,"") != reference_day:
             status = "STALE_QUOTE"
-        elif q.get("marketCap") is None or q.get("averageDailyVolume3Month") is None:
-            status = "MISSING_LIQUIDITY_DATA"
-        elif ticker not in liquid_symbols:
-            status = "BELOW_LIQUIDITY"
-        elif any(q.get(k) is None for k in ("fiftyDayAverage", "twoHundredDayAverage", "fiftyTwoWeekLow",
-                                            "fiftyTwoWeekHigh", "trailingPE", "epsTrailingTwelveMonths")):
-            status = "INCOMPLETE_FACTORS"
         else:
-            status = "NO_SIGNAL"
+            status,fields = screen_gaps(q)
         decisions[ticker] = {"status": status, "in_directory": ticker in roster,
+                             "missing_fields":fields, "restored_fields":restored.get(ticker,{}),
                              "listing": roster.get(ticker),
                              "price": q.get("regularMarketPrice"), "quote_time": q.get("regularMarketTime"),
                              "change_pct": q.get("regularMarketChangePercent"),"year_pct":q.get("fiftyTwoWeekChangePercent"),
@@ -486,7 +505,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
                              "currency": q.get("currency"), "prev_close": q.get("regularMarketPreviousClose")}
     return {
         "mode": "FULL_MARKET_DIRECTORY_RECONCILED",
-        "quote_recovery":recovery,
+        "quote_recovery":recovery, "quote_repair":repair,
         "decisions": decisions,
         "pages_fetched": pages,
         "duration_sec": elapsed,

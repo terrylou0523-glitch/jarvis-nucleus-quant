@@ -1136,6 +1136,13 @@
 
               <p class="text-xs text-[#c5ddf2]">名單 ${totalExch.toLocaleString()} · 有報價 ${evalCount.toLocaleString()} · 合資格 ${audit.status_counts?.QUALIFIED ?? '—'} · 已評分 ${audit.deep_scored ?? '—'} · 深度資料未齊 ${audit.deep_failed ?? '—'}</p>
               ${coveragePanel(audit)}
+              ${audit.status_counts ? (() => {
+                const c=audit.status_counts, n=(c.QUALIFIED||0)+(c.BELOW_LIQUIDITY||0)+(c.NO_SIGNAL||0), repair=audit.quote_repair;
+                return `<details class="hud-sub p-2 text-xs"><summary class="text-[#00e5ff]">初篩有結論 ${n.toLocaleString()} / ${totalExch.toLocaleString()} · ${(100*n/Math.max(1,totalExch)).toFixed(2)}%</summary>
+                <p class="mt-2">全表逐一檢查 · 入選 ${c.QUALIFIED||0} · 低於門檻 ${c.BELOW_LIQUIDITY||0} · 無訊號 ${c.NO_SIGNAL||0}</p>
+                <p>缺報價 ${c.MISSING_QUOTE||0} · 非同日 ${c.STALE_QUOTE||0} · 缺流動性資料 ${c.MISSING_LIQUIDITY_DATA||0} · 缺指標 ${c.INCOMPLETE_FACTORS||0}</p>
+                ${repair?`<p>同日補回 ${repair.restored} 隻 · 查詢 ${repair.calls} 次 · 重試 ${repair.retries} · 限流 ${repair.limited}</p>`:''}</details>`;
+              })():''}
               ${audit.archive_url ? `<a class="text-xs text-[#00e5ff]" href="${esc(audit.archive_url)}" download>下載今次逐股紀錄與評分依據</a>` : ''}
               <button id="btn-toggle-audit" type="button" class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg bg-[#051122] border border-[#00e5ff]/25 text-xs font-mono text-[#00e5ff]">
                 <span>🔍 全美掃描審計憑證 &amp; 動態發現異動股 (${discAll.length})</span>

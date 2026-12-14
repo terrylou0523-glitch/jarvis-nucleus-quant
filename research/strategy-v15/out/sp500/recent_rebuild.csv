@@ -1,0 +1,4 @@
+scope,period,code,bps,days,max_relative_error,receipts
+sp500,recent,P10,10,488,7.57172102794e-14,0
+sp500,recent,P10,25,488,9.9142916099e-14,0
+sp500,recent,P10,50,488,8.60422844084e-14,0

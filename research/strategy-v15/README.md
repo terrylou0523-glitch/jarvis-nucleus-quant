@@ -1,0 +1,51 @@
+# P10 的獨立重算、轉用及前瞻追蹤
+
+[原定問題](../../docs/strategy-protocol-v15.md) · [新增股數測試](../../docs/strategy-protocol-v15-extension.md) · [結果及限制](../../docs/strategy-results-v15.md) · [前一輪](../strategy-v14/README.md)
+
+## 不必下載報價的覆核
+
+從本目錄使用 Python 3.12、pandas、NumPy 及 pytest。日末淨值從 1 起步，成交日才扣費。重算年化、年度、滾動三年、基準和收市後回撤。原始帳本同時記錄收市交易前高位，因此費後淨值重算的回撤可略小於帳本。逐筆測試訊號嚴格早於交易，並核對股數和淨值兩套帳本。`out/claims.csv` 是各分支基準成本、正常及延遲一天的結算核對表。多個時段重用同一公司事件，列數不代表獨立事件。
+
+~~~sh
+python py/review15.py
+python -m pytest -q py/test_v15.py
+python ../build_validation.py --check
+~~~
+
+`out` 每組的 `grid` 列出成本及基準，`equity` 是日末淨值，`orders` 是 25 基點的調倉，`checks` 是壓力測試，`rebuild` 是另一套股數帳重算誤差。`resampling` 每次同時抽取基準與策略，保留 63 個交易日的連續片段。各段分開用現金開始。`linked` 表示連續持有，並無把不同股票池串接。`filings/coverage.csv` 列出每月全體、可核對股數、可核對報價、市值及最後名單。
+
+## 原始資料重建
+
+另需前幾輪的授權歷史日線、公司事件、永久代碼、各期會員、Vanguard N-PORT 及當期證券代碼對照檔。參考[第十四輪](../strategy-v14/README.md)的環境設定和資料來源，及第六輪的歷史日線。設置 `TAPE`、`OTHER_TYPES` 和 `FLOW_FOLDER`，後者須含 `crosswalk.csv` 與 `crosswalk/<acc>.json`。各輪的 `V6_HOME`、`V8_HOME`、`V10_HOME`、`V11_HOME`、`V12_HOME`、`V13_HOME` 和 `V14_HOME` 可指向不同的原始檔工作目錄。還需 DuckDB、rapidfuzz、lxml、httpx、SciPy、yfinance 和 orjson。遵守資料供應商條款，按 SEC 要求設定聯絡資料和速率限制。原始行情不隨庫發布。
+
+~~~sh
+mkdir -p in out
+export PYTHONPATH=py:public:../../backend:../strategy-v14/py:../strategy-v14/public:../strategy-v13/py:../strategy-v13/public:../strategy-v12/py:../strategy-v12/sources:../strategy-v11/py:../strategy-v10/py:../strategy-v8-9/py:../strategy-v8-9/settlement
+python py/replica15.py
+python py/size15.py
+python public/bulk15.py
+python public/shares15.py
+python public/class15.py
+python public/masters15.py
+python public/frozen15.py tickers
+python public/universe15.py
+python public/companies15.py
+python public/months15.py
+python public/splits15.py
+python public/frozen15.py filings
+python public/frozen15.py quotes
+python public/frozen15.py verify
+python public/actions15.py
+python public/capital15.py
+python py/bridge15.py
+python py/transfer15.py
+python public/priced15.py
+python py/checks15.py
+python py/review15.py
+~~~
+
+`sources/reference.json` 固定 SEC 批次檔、21 份季度財務表、補充股價及月末檔的校驗值。`sources/covers.csv` 固定 815 份原始文件。`frozen15.py` 直接下載固定清單，毋須先以不完整資料產生初步市值。上述來源會更新，若當期檔案與存檔摘要不符，不應稱為同版重現。`sources/settlements.csv`、`evidence.csv` 和 `additional.csv` 保存六項補充公司事件、文件日期與換股條款。`out/boundary_recheck.csv` 保留修正舊行情終點前後的對照和月度排名檔摘要。`py/extend15.py` 只接續歷史檔終點前有足夠相同收市價的證券。
+
+## Jarvis
+
+正式程式的純計算見 [p10.py](../../backend/app/p10.py)。[市場輸入](../../backend/app/p10_market.py)與[模擬帳](../../backend/app/p10_tracking.py)經既有全市場掃描發佈，獨立於富途帳戶及主策略。重建有日期的 SEC 名單備份用 `python public/reference15.py`。當 SEC 不能更新時，備份只供 30 日內預覽，禁止用作新訊號。`history/p10/YYYY-MM-DD.json.gz` 保存收市後的日誌。只有完整月末觀察可排入下一個交易日，錯過收市不補單，缺資料不當零回報。

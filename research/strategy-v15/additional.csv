@@ -1,0 +1,7 @@
+asset,issuer,last_session,evidence,evidence_by,cash_usd,stock,ratio,quote_by,gross_recovery,release,source,note
+SPLK,Splunk,2024-03-15,filings,2024-03-18,157,,0,,1.0006373875552,2024-04-15,SPLK,Cash acquisition by Cisco.
+ddb848e35eff,CAESARS WORLD INC,1995-03-02,filings,1995-02-09,67.5,,0,,1.0018552875696,1995-03-30,CZR ITT,ITT cash offer.
+a241fa085d0a,CENTRAL FIDELITY BANKS INC,1997-12-15,filings,1997-12-30,0,Wachovia,0.63,1997-12-16,1.0204009720535,1998-01-14,CFB WB,"Wachovia common exchange, first subsequent close."
+f68056fe8583,ARIBA INC,2012-09-28,filings,2012-10-01,45,,0,,1.0044642857143,2012-10-26,ARBA,SAP cash acquisition.
+bb1e93ddb892,PANERA BREAD CO,2017-07-17,filings,2017-07-18,315,,0,,1.0002222716159,2017-08-14,PNRA,Panera cash acquisition.
+ee4b8b3d2280,"OAK STREET HEALTH, INC.",2023-05-01,filings,2023-05-02,39,,0,,1,2023-05-30,OSH,CVS cash acquisition.

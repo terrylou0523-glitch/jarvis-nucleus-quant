@@ -1,0 +1,4 @@
+scope,period,code,bps,days,max_relative_error,receipts
+nasdaq,recent,P10,10,488,3.42392780794e-13,0
+nasdaq,recent,P10,25,488,1.84297022088e-13,0
+nasdaq,recent,P10,50,488,3.09086090056e-13,0

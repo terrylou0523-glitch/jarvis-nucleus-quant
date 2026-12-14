@@ -481,6 +481,18 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 r["research_action"]=r["action"]
                 if r["action"] in ("STRONG_BUY","ACTIONABLE_BUY"):
                     r["action"]="HOLD_MONITOR"
+        # Optional paper research uses all exchange decisions before they are archived.
+        # Its independent data availability never enables or disables real entry gates.
+        try:
+            from app.p10_tracking import publish
+            from app.market_scanner import fetch_sec_exchange_universe
+            ciks = fetch_sec_exchange_universe(live_network=True).get("ciks", {})
+            with get_connection() as research_conn:
+                audit["p10"] = publish(out_dir, research_conn, scan_res, ciks)
+        except Exception as exc:
+            import logging
+            logging.warning("P10 observation unavailable (%s)", type(exc).__name__)
+            audit["p10"] = dict(version="P10-20261214", day=as_of, ready=False, issues=["NOT_AVAILABLE"])
         sys_ports, bt = publish_observations(out_dir,scan_res,stocks_payload,statements,marks,macro_overview)
         from app.market_ledger import publish_health
         publish_health(out_dir,scan_res,stocks_payload)

@@ -1,0 +1,4 @@
+scope,period,code,bps,days,max_relative_error,receipts
+vintage,linked,P10,10,3775,1.83741910575e-12,12
+vintage,linked,P10,25,3775,8.84625706021e-13,12
+vintage,linked,P10,50,3775,1.99007477164e-12,12

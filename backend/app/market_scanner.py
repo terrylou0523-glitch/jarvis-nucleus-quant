@@ -884,6 +884,9 @@ def run_full_market_scan(
     bill_day=full_audit.get("quote_reference_session")
     from app.benchmarks import treasury_bill
     rates=regime.pop("bill_rates",{})
+    if live_network and rates:
+        from app.p10_tracking import rates_by_month
+        full_audit["p10_rates"] = rates_by_month(rates, sorted(regime.get("spy_prices",{}))) if regime.get("spy_prices") else {}
     if bill_day:
         before=sorted(d for d in rates if d<=bill_day)
         if before and (date.fromisoformat(bill_day)-date.fromisoformat(before[-1])).days<=7:

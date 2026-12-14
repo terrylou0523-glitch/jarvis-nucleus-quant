@@ -421,3 +421,129 @@ test('a scan tap while snapshot is loading opens priorities when the data arrive
    assert.deepEqual(calls.map(c=>c.path),['/snapshot'])
  }finally{w.close()}
 })
+
+test('net return comparison starts with the longer record, handles all costs locally and preserves active strategy', async()=>{
+  const {w,d,el,calls,errors}=await simulate()
+  try {
+    el('nav-auto').click()
+    const official=el('research-strategy').value
+    d.querySelector('[data-asub="lab"]').click()
+    const root=el('study-review'),summary=el('study-results')
+    assert.ok(root)
+    const select=(name,index)=>{
+      const control=el(name)
+      control.selectedIndex=index
+      control.dispatchEvent(new w.Event('change'))
+    }
+    const net=()=>root.querySelector('.study-cagr').textContent
+    assert.equal(el('study-model').value,'P10')
+    assert.equal(net(),'25.81%')
+    assert.match(summary.textContent,/163 \/ 325/)
+    assert.match(summary.textContent,/36.70%/)
+    assert.match(summary.textContent,/42.37%.*40% 上限/)
+    root.querySelector('[data-study-fee="50"]').click()
+    assert.equal(net(),'23.39%')
+    select('study-period',3)
+    assert.match(summary.textContent,/不足三年/)
+    root.querySelector('[data-study-fee="25"]').click()
+    assert.equal(net(),'36.85%')
+    select('study-period',4)
+    assert.equal(net(),'23.34%')
+    select('study-period',5)
+    assert.equal(net(),'15.24%')
+    assert.doesNotMatch(summary.innerHTML,/NaN|undefined|Infinity/)
+    select('study-model',[...el('study-model').options].findIndex(k=>k.value==='C06-50'))
+    assert.equal(el('study-model').value,'C06-50')
+    assert.equal(net(),'7.92%')
+    assert.match(summary.textContent,/21 \/ 228/)
+    assert.equal(root.querySelector('button[aria-pressed="true"]').dataset.studyFee,'25')
+    select('study-period',1)
+    assert.equal(net(),'−0.49%')
+    select('study-period',2)
+    assert.equal(net(),'28.26%')
+    assert.match(summary.textContent,/跨期驗證未通過/)
+    root.querySelector('[data-study-fee="10"]').click()
+    assert.equal(net(),'30.33%')
+    const before=calls.length
+    for(let i=0;i<el('study-model').options.length;i++){
+      select('study-model',i)
+      assert.equal(el('study-period').selectedIndex,0)
+      for(let j=0;j<el('study-period').options.length;j++){
+        select('study-period',j)
+        for(const cost of root.querySelectorAll('button[data-study-fee]:not([disabled])')){
+          cost.click()
+          assert.equal(cost.getAttribute('aria-pressed'),'true')
+          assert.equal(root.querySelectorAll('[aria-pressed=true]').length,1)
+          assert.doesNotMatch(summary.innerHTML,/NaN|undefined|Infinity/)
+          assert.ok(summary.querySelector('svg[role=img]').getAttribute('aria-label'))
+          assert.equal(summary.querySelectorAll('polyline').length,2)
+          const fiscalYears=summary.querySelectorAll('tbody tr').length
+          assert.ok(fiscalYears>=2)
+          for(const p of summary.querySelectorAll('polyline')){
+            assert.equal(p.getAttribute('points').split(' ').length,4*fiscalYears+1)
+          }
+        }
+      }
+    }
+    assert.equal(el('research-strategy').value,official)
+    assert.equal(calls.length,before)
+    assert.equal(calls.filter(c=>c.path==='/read').length,0)
+    assert.deepEqual(errors,[])
+  } finally { w.close() }
+})
+
+test('P10 is a separate preview with full-market coverage, a comparison shortcut and no broker calls',async()=>{
+ const {w,d,el,errors,calls}=await simulate()
+ try{
+  el('nav-scan').click()
+  const baseline=priorityCodes(d)
+  const meta=w.__META__, snap=meta.full_market_audit
+  const symbol=Object.keys(w.__STOCKS__)[0]
+  snap.p10={version:'P10-20261214',day:meta.as_of_date,index:{bull:false,close:100,distance:-.02},ready:true,
+    shortlist:[{rank:1,ticker:symbol,price:51.5,momentum:.36},{rank:2,ticker:'ABC<',price:1,momentum:.9}],
+    preview:{SPY:.25},coverage:{inspected:7953,domestic:4399,priced:4288,missing_cap:111},assessed:500,
+    size:500,qualified:26,missing:[],short_history:['AB'],issues:[],forward:{fills:0}}
+  el('nav-scan').click()
+  let card=el('p10-track')
+  card.querySelector('summary').click()
+  assert.ok(card.open)
+  assert.match(card.textContent,/熊市防守/)
+  assert.match(card.textContent,/25% SPY/)
+  assert.match(card.textContent,/42.37%.*40% 上限/)
+  assert.match(card.textContent,/7,953/)
+  assert.match(card.textContent,/未有模擬成交/)
+  assert.equal(card.querySelectorAll('tbody tr').length,1)
+  assert.equal(card.querySelectorAll('td small').length,0)
+  assert.deepEqual(priorityCodes(d),baseline)
+  el('p10-review').click()
+  assert.equal(el('study-model').value,'P10')
+  assert.equal(el('study-review').querySelector('.study-cagr').textContent,'25.81%')
+  assert.equal(d.querySelectorAll('#p10-track').length,1)
+  Object.assign(snap.p10,{index:{bull:true,close:102,distance:.02},preview:{[symbol]:.1}})
+  el('nav-scan').click()
+  card=el('p10-track')
+  assert.match(card.textContent,/牛市動能/)
+  assert.equal(card.querySelectorAll('td small').length,1)
+  card.querySelector('[data-p10-open]').click()
+  assert.ok(el('dd-back'))
+  el('dd-back').click()
+  assert.deepEqual(priorityCodes(d),baseline)
+  Object.assign(snap.p10,{issues:['COVERAGE'],ready:false,sources:{limited:true}})
+  el('nav-scan').click()
+  assert.match(el('p10-track').textContent,/報價限流/)
+  assert.equal(el('p10-track').querySelectorAll('td small').length,0)
+  Object.assign(snap.p10,{recheck:{match:false},forward:{fills:1,first:'2026-08-31',through:meta.as_of_date,
+    positions:{SPY:.25},exposure:.25,net:.035,drawdown:.025,spy:.012,skipped:1}})
+  el('nav-scan').click()
+  assert.match(el('p10-track').textContent,/短債 75.00%/)
+  assert.match(el('p10-track').textContent,/複核有差異/)
+  assert.match(el('p10-track').textContent,/扣費累積 3.50%/)
+  assert.match(el('p10-track').textContent,/已錯過 1 次/)
+  snap.p10.day='1985-01-01'
+  el('nav-scan').click()
+  assert.match(el('p10-track').textContent,/未有同日數據/)
+  assert.equal(el('p10-track').querySelectorAll('tbody tr').length,0)
+  assert.ok(!calls.some(x=>x.path==='/read'))
+  assert.deepEqual(errors,[])
+ }finally{w.close()}
+})

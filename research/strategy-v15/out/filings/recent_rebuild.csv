@@ -1,0 +1,4 @@
+scope,period,code,bps,days,max_relative_error,receipts
+filings,recent,P10,10,488,2.92876833896e-13,0
+filings,recent,P10,25,488,1.95954363846e-13,0
+filings,recent,P10,50,488,1.78856929267e-13,0

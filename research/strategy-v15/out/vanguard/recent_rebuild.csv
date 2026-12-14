@@ -1,0 +1,4 @@
+scope,period,code,bps,days,max_relative_error,receipts
+vanguard,recent,P10,10,488,9.28146448587e-14,0
+vanguard,recent,P10,25,488,1.92179605563e-13,0
+vanguard,recent,P10,50,488,2.94209101526e-14,0

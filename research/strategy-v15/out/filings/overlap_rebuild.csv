@@ -1,0 +1,4 @@
+scope,period,code,bps,days,max_relative_error,receipts
+filings,overlap,P10,10,753,2.73114864058e-13,0
+filings,overlap,P10,25,753,2.08610906327e-13,0
+filings,overlap,P10,50,753,2.23931984067e-13,0

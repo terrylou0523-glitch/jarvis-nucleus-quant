@@ -1,0 +1,6 @@
+in/*
+!in/settlements_*.csv
+discover/
+.venv/
+.derived/
+.ruff_cache/

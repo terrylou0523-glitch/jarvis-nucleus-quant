@@ -1,0 +1,42 @@
+{
+  "archive_sha256": "c75a712e20bf5f57ab46a273b22a50b43f352300b103009eae1114bf3bdc8d87",
+  "choices": {
+    "2017": {
+      "A": "A106J",
+      "B": "B206J",
+      "C": "C106J",
+      "D": "D103J",
+      "E": "E103J"
+    },
+    "2018": {
+      "A": "A112J",
+      "B": "B206J",
+      "C": "C106J",
+      "D": "D103J",
+      "E": "E103J"
+    },
+    "2019": {
+      "A": "A112J",
+      "B": "B212J",
+      "C": "C106J",
+      "D": "D103J",
+      "E": "E103J"
+    },
+    "2020": {
+      "A": "A112J",
+      "B": "B212J",
+      "C": "C212J",
+      "D": "D203J",
+      "E": "E103J"
+    }
+  },
+  "cutoff": "2019-12-31",
+  "files": {
+    "coverage.csv": "1b54f4d2e4fd24e1a3362386e95a2c1cb22ef50b14e53d4c9424a30c2ff8ee3e",
+    "execution_audit.csv": "a02c9f0ba894010362ea135508cf03e1fedd0f62acd6d1c001a801c6aa7866a1",
+    "grid.csv": "3b3ef8df091cb45283c0a032211c99e42961b21d366ef8ced4a1bd913009e9d7",
+    "rank_audit.csv": "66de98c21f735f5a3a43552fc231c93f4894658577ba91d9a851b771c51f976e",
+    "walk.csv": "51b001908041b08bbedfab5e448c0fd4672105fe0b78a82afe485cbeb0b62057",
+    "walk_annual.csv": "ace48115cbae345e4ef4db99ba8c00b5d7b3ab1064cc321ddf50fbf5f09e84e2"
+  }
+}

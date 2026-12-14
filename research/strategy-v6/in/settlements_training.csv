@@ -1,0 +1,14 @@
+asset,last,date,cash,stock,ratio,opening,second,ratio2,opening2,sec_key,extra_key,note,prev_unadjusted,gross,source
+ALTR,2015-12-24,2015-12-28,54,,,,,,,414631,,Intel,53.96,1.000741289844329,https://www.sec.gov/Archives/edgar/data/768251/0001193125-15-414631.txt
+ARG,2016-05-20,2016-05-23,143,,,,,,,599268,,Air Liquide,142.95,1.000349772647779,https://www.sec.gov/Archives/edgar/data/804212/0001193125-16-599268.txt
+CFN,2015-03-16,2015-03-17,49,BDX,0.0777,141.99,,,,094831,,Becton Dickinson,59.91,1.0020467868469372,https://www.sec.gov/Archives/edgar/data/1457543/0001193125-15-094831.txt
+CVC,2016-06-20,2016-06-21,34.90,,,,,,,001286,,Altice,34.87,1.0008603383997705,https://www.sec.gov/Archives/edgar/data/1053112/0000947871-16-001286.txt
+FOXA_OLD,2019-03-18,2019-03-20,0,FOXA,0.3333333333333333,40.49,DIS,0.3328,110.31,000308,,New Fox distribution and Disney default stock election. Base ratio before distribution,51.36,0.9775668743509865,https://www.sec.gov/Archives/edgar/data/1308161/0000950157-19-000308.txt
+GAS,2016-06-30,2016-07-01,66,,,,,,,002019,,Southern,65.97,1.0004547521600728,https://www.sec.gov/Archives/edgar/data/1004155/0000950157-16-002019.txt
+HAR,2017-03-10,2017-03-13,112,,,,,,,078968,,Samsung,111.5,1.0044843049327354,https://www.sec.gov/Archives/edgar/data/800459/0001193125-17-078968.txt
+KRFT,2015-07-02,2015-07-06,16.50,KHC,1,71,,,,244355,,Kraft Heinz special dividend and share,88.19,0.9921759836716181,https://www.sec.gov/Archives/edgar/data/1545158/0001193125-15-244355.txt
+LLTC,2017-03-10,2017-03-13,46,ADI,0.2321,82.15,,,,078946,,Analog Devices,65.0,1.001031,https://www.sec.gov/Archives/edgar/data/791907/0001193125-17-078946.txt
+PLL,2015-08-28,2015-08-31,127.20,,,,,,,000588,,Danaher,127.11,1.000708048147274,https://www.sec.gov/Archives/edgar/data/75829/0000947871-15-000588.txt
+TE,2016-06-30,2016-07-01,27.55,,,,,,,639262,,Emera,27.64,0.9967438494934877,https://www.sec.gov/Archives/edgar/data/350563/0001193125-16-639262.txt
+TWC,2016-05-17,2016-05-18,100,CHTR,0.48908178,224.91,,,,003754,596195,New Charter default consideration,209.56,1.0020966937383087,https://www.sec.gov/Archives/edgar/data/1377013/0000950142-16-003754.txt https://www.sec.gov/Archives/edgar/data/1091667/0001193125-16-596195.txt
+XL,2018-08-31,2018-09-12,57.60,,,,,,,000068,,AXA. Stale pending completion,57.389999,1.0036591847462093,https://www.sec.gov/Archives/edgar/data/875159/0000875159-18-000068.txt

@@ -1,0 +1,45 @@
+asset,last,date,cash,stock,ratio,opening,second,ratio2,opening2,sec_key,extra_key,note,prev_unadjusted,gross,source
+ABMD,2022-12-21,2022-12-22,380,,,,,,,311074,,Non-tradable contingent right valued at zero,381.02,0.997322975171907,https://www.sec.gov/Archives/edgar/data/815094/0001193125-22-311074.txt
+AES,2026-12-01,2026-12-02,15,,,,,,,046489,,Stub dividend ignored if not in quote panel,15.04,0.9973404255319149,https://www.sec.gov/Archives/edgar/data/874761/0001140361-26-046489.txt
+AGN,2020-05-08,2020-05-11,120.30,ABBV,0.866,85.08,,,,137717,,AbbVie,193.02,1.0049698476841777,https://www.sec.gov/Archives/edgar/data/1578845/0001193125-20-137717.txt
+ALXN,2021-07-20,2021-07-21,60,AZN,2.1243,57.91,,,,094624,,AstraZeneca ADS,182.5,1.0028395232876712,https://www.sec.gov/Archives/edgar/data/899866/0001104659-21-094624.txt
+ANSS,2025-07-16,2025-07-17,199.91,SNPS,0.3399,567.51,,,,026141,,Final Synopsys proration,374.3,1.0494433582687683,https://www.sec.gov/Archives/edgar/data/1013462/0001140361-25-026141.txt
+ATVI,2023-10-12,2023-10-13,95,,,,,,,108985,,Microsoft,94.42,1.0061427663630587,https://www.sec.gov/Archives/edgar/data/718877/0001104659-23-108985.txt
+AVB,2026-08-14,2026-08-18,0,VMRK,2.793,64.16,,,,097833,,First trading day under Vivmark ticker,184.06,0.973589481690753,https://www.sec.gov/Archives/edgar/data/915912/0001104659-26-097833.txt
+CERN,2022-06-07,2022-06-08,95,,,,,,,169841,,Oracle,94.92,1.000842815002107,https://www.sec.gov/Archives/edgar/data/804753/0001193125-22-169841.txt
+CTLT,2024-12-17,2024-12-18,63.50,,,,,,,280922,,Novo,63.48,1.0003150598613737,https://www.sec.gov/Archives/edgar/data/1596783/0001193125-24-280922.txt
+CTRA,2026-05-06,2026-05-07,0,DVN,0.7,45.67,,,,057278,,Devon,32.56,0.9818488943488942,https://www.sec.gov/Archives/edgar/data/858470/0001104659-26-057278.txt
+CTXS,2022-09-29,2022-09-30,104,,,,,,,256805,,Vista and Elliott,103.9,1.0009624639076034,https://www.sec.gov/Archives/edgar/data/877890/0001193125-22-256805.txt
+CXO,2021-01-15,2021-01-19,0,COP,1.46,45.15,,,,004795,,ConocoPhillips,65.6,1.0048628048780488,https://www.sec.gov/Archives/edgar/data/1358071/0001104659-21-004795.txt
+DAY,2026-02-03,2026-02-04,70,,,,,,,003628,,Thoma Bravo,69.86,1.0020040080160322,https://www.sec.gov/Archives/edgar/data/1725057/0001140361-26-003628.txt
+DFS,2025-05-16,2025-05-19,0,COF,1.0192,195.79,,,,122107,,Capital One,200.05,0.9974964658835291,https://www.sec.gov/Archives/edgar/data/1393612/0001193125-25-122107.txt
+DISCK,2022-04-08,2022-04-11,0,WBD,1,24.08,,,,103051,,Warner Bros Discovery,24.42,0.9860769860769859,https://www.sec.gov/Archives/edgar/data/1437107/0001193125-22-103051.txt
+DRE,2022-09-30,2022-10-03,0,PLD,0.475,103.5,,,,105242,,Prologis,48.2,1.0199688796680497,https://www.sec.gov/Archives/edgar/data/1003410/0001104659-22-105242.txt
+EA,2026-08-04,2026-08-05,210,,,,,,,031157,,Electronic Arts,209.7,1.0014306151645207,https://www.sec.gov/Archives/edgar/data/712515/0001140361-26-031157.txt
+EQR,2026-08-17,2026-08-18,0,VMRK,1,64.16,,,,033377,,Ticker change to Vivmark,63.66,1.0078542255733585,https://www.sec.gov/Archives/edgar/data/931182/0001140361-26-033377.txt
+ETFC,2020-10-02,2020-10-05,0,MS,1.0432,48.43,,,,262038,,Morgan Stanley,49.26,1.0256227365002029,https://www.sec.gov/Archives/edgar/data/1015780/0001193125-20-262038.txt
+HES,2025-07-17,2025-07-18,0,CVX,1.025,155.02,,,,001950,,Chevron,148.97,1.0666275088944082,https://www.sec.gov/Archives/edgar/data/4447/0000950142-25-001950.txt
+HOLX,2026-04-06,2026-04-07,76,,,,,,,144632,,Contingent right valued at zero,76.01,0.9998684383633731,https://www.sec.gov/Archives/edgar/data/859737/0001193125-26-144632.txt
+INFO,2022-02-25,2022-02-28,0,SPGI,0.2838,379.0,,,,056012,,S&P Global,108.61,0.9903342233680139,https://www.sec.gov/Archives/edgar/data/1598014/0001193125-22-056012.txt
+IPG,2025-11-26,2025-11-28,0,OMC,0.344,71.06,,,,300704,,Omnicom,24.57,0.9948978428978429,https://www.sec.gov/Archives/edgar/data/51644/0001193125-25-300704.txt
+JNPR,2025-07-01,2025-07-02,40,,,,,,,154400,,HPE,39.95,1.0012515644555693,https://www.sec.gov/Archives/edgar/data/1043604/0001193125-25-154400.txt
+K,2025-12-10,2025-12-11,83.50,,,,,,,315130,,Mars,83.44,1.00071907957814,https://www.sec.gov/Archives/edgar/data/55067/0001193125-25-315130.txt
+KSU,2021-12-13,2021-12-14,90,CP,2.884,69.62,,,,356252,,Canadian Pacific,293.59,0.9904427262508942,https://www.sec.gov/Archives/edgar/data/54480/0001193125-21-356252.txt
+KVUE,2026-10-30,2026-11-02,3.5,KMB,0.14625,109.24,,,,001147,,Kimberly Clark,19.31,1.0086147074054892,https://www.sec.gov/Archives/edgar/data/1944048/0000950157-26-001147.txt
+MRO,2024-11-21,2024-11-22,0,COP,0.255,112.17,,,,122113,,ConocoPhillips,28.55,1.0018686514886166,https://www.sec.gov/Archives/edgar/data/101778/0001104659-24-122113.txt
+MXIM,2021-08-25,2021-08-26,0,ADI,0.63,165.0,,,,257603,,Analog Devices,103.14,1.0078534031413613,https://www.sec.gov/Archives/edgar/data/743316/0001193125-21-257603.txt
+NBL,2020-10-02,2020-10-05,0,CVX,0.1191,71.52,,,,263378,,Chevron,8.46,1.006859574468085,https://www.sec.gov/Archives/edgar/data/72207/0001193125-20-263378.txt
+NLSN,2022-10-11,2022-10-12,28,,,,,,,260583,,Evergreen and Brookfield,27.98,1.0007147962830594,https://www.sec.gov/Archives/edgar/data/1492633/0001193125-22-260583.txt
+PARA_OLD,2025-08-06,2025-08-07,0,PSKY,1,11.64,,,,175027,,Class B default stock election,11.04,1.0543478260869568,https://www.sec.gov/Archives/edgar/data/813828/0001193125-25-175027.txt
+PBCT,2022-04-01,2022-04-04,0,MTB,0.118,165.0,,,,094315,,M&T Bank,19.41,1.0030911901081916,https://www.sec.gov/Archives/edgar/data/1378946/0001193125-22-094315.txt
+PXD,2024-05-02,2024-05-03,0,XOM,2.3234,116.0,,,,130052,,Exxon,269.619995,0.9996083561977662,https://www.sec.gov/Archives/edgar/data/1038357/0001193125-24-130052.txt
+RTN,2020-04-02,2020-04-03,0,RTX,2.3348,51.0,,,,097237,,Raytheon Technologies,116.96,1.0180813953488372,https://www.sec.gov/Archives/edgar/data/1047122/0001193125-20-097237.txt
+TECH,2026-12-01,2026-12-02,73,,,,,,,046493,,Private acquisition,72.99,1.0001370050691876,https://www.sec.gov/Archives/edgar/data/842023/0001140361-26-046493.txt
+TIF,2021-01-06,2021-01-07,131.50,,,,,,,004213,,LVMH,131.46,1.0003042750646585,https://www.sec.gov/Archives/edgar/data/98246/0001193125-21-004213.txt
+TWTR,2022-10-27,2022-10-28,54.20,,,,,,,272772,,X Holdings,53.7,1.0093109869646182,https://www.sec.gov/Archives/edgar/data/1418091/0001193125-22-272772.txt
+VAR,2021-04-14,2021-04-15,177.50,,,,,,,117256,,Siemens,177.07,1.0024284181397187,https://www.sec.gov/Archives/edgar/data/203527/0001193125-21-117256.txt
+WBA,2025-08-27,2025-08-28,11.45,,,,,,,190603,,Non-transferable contingent right valued at zero,11.98,0.9557595993322203,https://www.sec.gov/Archives/edgar/data/1618921/0001193125-25-190603.txt
+WBD,2026-10-05,2026-10-06,31.01666668,,,,,,,415055,,Including ticking consideration,30.95,1.0021540122778676,https://www.sec.gov/Archives/edgar/data/1437107/0001193125-26-415055.txt
+WCG,2020-01-23,2020-01-24,120,CNC,3.38,68.31,,,,001340,,Centene,349.92,1.0027657750342933,https://www.sec.gov/Archives/edgar/data/1279363/0001140361-20-001340.txt
+WRK,2024-07-05,2024-07-08,5,SW,1,47.4,,,,078355,,Smurfit WestRock,51.51,1.017278198408076,https://www.sec.gov/Archives/edgar/data/2005951/0001104659-24-078355.txt
+XLNX,2022-02-11,2022-02-14,0,AMD,1.7234,115.51,,,,021762,,AMD,194.92,1.0212904473630209,https://www.sec.gov/Archives/edgar/data/743988/0001104659-22-021762.txt

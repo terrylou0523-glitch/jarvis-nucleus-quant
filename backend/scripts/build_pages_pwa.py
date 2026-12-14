@@ -23,7 +23,7 @@ from datetime import date
 import statistics
 import hashlib
 import os
-from app.public_sources import exchange_close, filing_evidence, saved_source, reconcile_filings, persist_source
+from app.public_sources import research_candidates, exchange_close, filing_evidence, saved_source, reconcile_filings, persist_source
 from app.scan_archive import publish_observations
 from app.market_policy import peer_group, FOCUS
 from app.value_core import dcf_cash_flow
@@ -222,6 +222,10 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
     ]
 
     all_rows = get_screener(mode="resonance", preset="COMPOSITE_ALPHA", sector="ALL", as_of_date=as_of, only_forensic_pass=False, only_actionable=False, min_market_cap=0, min_dollar_vol=0)["rows"]
+    filing_path = out_dir/"history"/"filing-dates.json"
+    filing_index = json.loads(filing_path.read_text()) if live_network and filing_path.exists() else {}
+    extra = research_candidates(all_rows, filing_index, as_of)
+    targets = set(FOCUS) | set(extra)
     stocks_payload = {}
     statements = {}
     marks = {}
@@ -243,7 +247,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         previous = hist[-2]["close_price"] if len(hist)>1 else None
         hold = not previous or abs(last["close_price"]/previous-1) > .25
         independent = None
-        prior = saved_source(out_dir,tk,as_of) if live_network and tk in {"AAPL","NVDA","KLAC"} else {}
+        prior = saved_source(out_dir,tk,as_of) if live_network and tk in targets else {}
         comparison_source = None
         if live_network and (hold or tk in {"KLAC","AAPL","NVDA"}):
             independent = scan_res["ingestion"].get("official",{}).get(tk)
@@ -410,10 +414,11 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             },
         }
 
-        # The five research roles share one grounded request per changed dossier.
+        # Reuse already verified evidence and AI text on subsequent scans.
 
-        if live_network and tk in FOCUS:
-            latest_docs = filing_evidence(tk,as_of)
+        if live_network and tk in targets:
+            reused = prior.get("day")==as_of and any(d.get("excerpt") for d in prior.get("filings",[]))
+            latest_docs = [] if reused else filing_evidence(tk,as_of,extra.get(tk))
             evidence = reconcile_filings(latest_docs, prior.get("filings",[]),as_of)
             persist_source(out_dir,tk,as_of,independent if (comparison_source or "").startswith("NASDAQ") else None,evidence)
             doc_period = max((r.get("period") or "" for r in evidence),default="")
@@ -427,14 +432,20 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 stocks_payload[tk]["row"].update(gate="DATA_PENDING",action="HOLD_MONITOR",quad="DATA_PENDING")
             res_full["numerical_evidence"]={k:stmt.get(k) for k in ("revenue","net_income","cfo","capex","stock_based_comp","period_end_date","filing_date")}
             res_full["valuation_context"]={"ranking_incomplete":not audit.get("ranking_ready"),"reference":reference,"data_hold":pending or lag or hold,"price":row["price"],"price_date":as_of}
-            sig = hashlib.sha256(json.dumps(["roles-v3",os.getenv("STOCK_AI_PROVIDER","gemini"),os.getenv("GEMINI_MODEL"),v,m,res_full],sort_keys=True,default=str).encode()).hexdigest()
+            sig = hashlib.sha256(json.dumps(["research-v4",os.getenv("STOCK_AI_PROVIDER","gemini"),os.getenv("GEMINI_MODEL"),
+                as_of, tk, v.get("gate_status"),v.get("iv_base"),res_full["numerical_evidence"], evidence,
+                res_full["valuation_context"]["data_hold"],res_full["valuation_context"]["ranking_incomplete"]],
+                sort_keys=True,default=str).encode()).hexdigest()
             cache_file = out_dir/"history"/"research"/(tk+".json")
             cached = json.loads(cache_file.read_text()) if cache_file.exists() else {}
+            if not any(d.get("excerpt") for d in evidence):
+                stocks_payload[tk]["res"].update(memo_status="EVIDENCE_PENDING",filings=evidence)
+                continue
             if cached.get("signature")==sig and cached["memo"].get("status")=="LIVE_RESPONSE":
                 memo = cached["memo"]
             else:
                 memo = generate_stock_ai_memo(dd["security"], v, m, dd["resonance"], res_full)
-                if memo.get("status")=="LIVE_RESPONSE":
+                if memo.get("status")=="LIVE_RESPONSE" and memo.get("verified_quotes"):
                     cache_file.parent.mkdir(parents=True,exist_ok=True)
                     cache_file.write_text(json.dumps(dict(signature=sig,memo=memo),ensure_ascii=False))
             stocks_payload[tk]["res"].update(memo=memo["memo_markdown"],memo_source=memo["ai_source"],
@@ -445,6 +456,10 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
 
     if live_network:
         audit=scan_res["full_market_audit"]
+        audit["research_coverage"] = {
+            "targets": sorted(targets), "dossiers":len(stocks_payload),
+            "with_citations":sum(bool(x["res"].get("verified_quotes")) for x in stocks_payload.values()),
+            "unverified":sum(x["res"].get("mr")=="UNVERIFIED" for x in stocks_payload.values())}
         audit["entry_ready"]=bool(audit.get("entry_ready") and scan_res["regime"].get("new_entries_allowed")
                                   and scan_res["regime"].get("source")=="YAHOO_FINANCE_LIVE")
         for stock in stocks_payload.values():

@@ -75,13 +75,33 @@ class FilingText(HTMLParser):
             self.parts.append(data)
 
 
-def filing_evidence(ticker, as_of):
-    cik = {"AAPL": "0000320193", "NVDA": "0001045810", "KLAC": "0000319201"}[ticker]
+def research_candidates(rows, index, as_of, limit=3):
+    """Bound public work per report. No portfolio or identity data enters this queue."""
+    from app.market_policy import FOCUS
+    choices = [r for r in rows if re.fullmatch(r"[A-Z][A-Z0-9.-]{0,13}",r["ticker"]) and r["ticker"] not in FOCUS
+               and r.get("gate_status") in ("PASS", "SECTOR_ROUTED")
+               and r.get("quote_date") == as_of
+               and index.get(r["ticker"], {}).get("checked") == as_of
+               and str(index[r["ticker"]].get("cik", "")).isdigit()]
+    choices.sort(key=lambda r: (-(r.get("resonance_score") or 0), r["ticker"]))
+    return {r["ticker"]: index[r["ticker"]]["cik"] for r in choices[:limit]}
+
+
+def filing_evidence(ticker, as_of, issuer=None):
+    from app.filing_index import pace
+    cik = {"AAPL": "0000320193", "NVDA": "0001045810", "KLAC": "0000319201"}.get(ticker,issuer)
+    if not str(cik).isdigit():
+        return []
+    cik = str(cik).zfill(10)
     docs = []
     try:
-        recent = json.loads(
+        pace()
+        submission = json.loads(
             download(f"https://data.sec.gov/submissions/CIK{cik}.json", 6000000)
-        )["filings"]["recent"]
+        )
+        if issuer and ticker not in submission.get("tickers", []):
+            return []
+        recent = submission["filings"]["recent"]
         for form, day, accession, doc, period in zip(
             *(
                 recent[k]
@@ -100,30 +120,26 @@ def filing_evidence(ticker, as_of):
             item = dict(form=form, date=day, period=period, url=url, excerpt=None)
             docs.append(item)
             try:
+                pace()
                 parser = FilingText()
                 parser.feed(download(url, 18000000).decode("utf-8", "replace"))
                 lines = [
                     " ".join(line.split())
                     for line in "".join(parser.parts).splitlines()
                 ]
-                for line in lines:
-                    sentences = re.split(r"(?<=[.!?])\s+", line)
-                    match = next(
-                        (
-                            s
-                            for s in sentences
-                            if 65 < len(s) < 850
-                            and re.search(
-                                r"concentration|accounted for .*revenue|intellectual property|competitive advantage|switching costs|customer dependence",
-                                s,
-                                re.I,
-                            )
-                        ),
-                        None,
-                    )
-                    if match:
-                        item["excerpt"] = match
-                        break
+                # Capture specific evidence for both the thesis and its countercase.
+                sentences = [s for line in lines for s in re.split(r"(?<=[.!?])\s+", line)
+                             if 65 < len(s) < 850]
+                excerpts = []
+                for pattern in (
+                    r"intellectual property|patents?|proprietary|technolog|switching costs|network effects",
+                    r"market share|pricing power|accounted for .*revenue|retention|competitive advantage",
+                    r"concentration|customer dependence|competitive pressure|competition|substitut|obsolesc",
+                ):
+                    found = next((s for s in sentences if s not in excerpts and re.search(pattern, s, re.I)), None)
+                    if found:
+                        excerpts.append(found)
+                item["excerpt"] = "\n".join(excerpts) or None
             except (OSError, ValueError):
                 pass
             if len(docs) == 2:

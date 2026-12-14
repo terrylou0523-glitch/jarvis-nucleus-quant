@@ -61,3 +61,16 @@ def test_target_is_excluded_and_peer_metric_is_isolated():
     ref['members']['5']=['Software',100.0]
     assert sample()==dict(count=5,median=13)
     assert sample('Real Estate')==dict(count=0,median=None)
+
+
+def test_public_research_priority_and_missing_evidence(monkeypatch):
+    from app import public_sources as sources
+    from app.ai_analyst import _filing_memo
+    day="2026-12-11"
+    q=[dict(ticker=t,gate_status='PASS',quote_date=day,resonance_score=i) for i,t in enumerate(['A','B','C','D','AAPL','../A'])]
+    ix={r['ticker']:dict(cik=12,checked=day) for r in q}
+    assert list(sources.research_candidates(q,ix,day))==['D','C','B']
+    monkeypatch.setattr(sources,'download',lambda *args:b'{"tickers":["B"]}')
+    assert sources.filing_evidence('D',day,12)==[]
+    text, citations=_filing_memo(json.dumps({'analysis':'競爭激烈','moat':'毫無競爭對手'}),[])
+    assert not citations and '毫無競爭對手' not in text

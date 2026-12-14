@@ -291,3 +291,25 @@ test('research selector, business evidence and private stress never call the bro
    assert.deepEqual(errors,[])
  }finally{w.close()}
 })
+test('regime research separates ETF holdout and paper stocks, no broker read',async()=>{
+ const {w,d,el,calls,errors}=await simulate()
+ try {
+   if(initial.meta.full_market_audit.market_signal){
+     assert.match(el('market-route').textContent,/ETF 模擬目標/)
+     el('nav-auto').click()
+     d.querySelector('[data-asub="lab"]').click()
+     assert.match(el('regime-study').textContent,/未達 20% 目標/)
+     assert.match(el('regime-study').textContent,/12.84%/)
+     assert.equal(el('regime-study').querySelectorAll('tbody tr').length,10)
+   }
+   el('nav-my').click();el('my-sub-shield').click()
+   assert.equal(d.querySelectorAll('[data-regime]').length,3)
+   for(const mode of ['BEAR_DEFENSIVE','BULL_CONFIRMED','AUTO']){
+     d.querySelector('[data-regime="'+mode+'"]').click()
+     assert.ok(d.querySelector('[data-regime="'+mode+'"]').classList.contains('btn-gold'))
+   }
+   await wait()
+   assert.equal(calls.filter(c=>c.path==='/read').length,0)
+   assert.deepEqual(errors,[])
+ }finally{w.close()}
+})

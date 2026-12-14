@@ -89,6 +89,64 @@ def exposure(mode, prior):
     return 1.0 if trend["above"] else (0.5 if mode == "BLEND_HALF" else 0.0)
 
 
+# Keep a small execution margin after a bear rebalance, but do not trim again
+# until the actual opening weight exceeds the hard limit.
+BEAR_LIMIT = 0.25
+BEAR_BUFFER = 0.0025
+
+
+def _defensive_trims(holdings, bars, frozen, execution, sales, cash, limit, cost_bps):
+    """Merge opening trims with planned exits. Return names unavailable for sale.
+
+    Value any quarantined holdings at the last mark. They consume capacity but
+    never receive a synthetic fill. No current-session low or close is used.
+    """
+    blocked = []
+    available = {}
+    locked_mv = tradable_mv = fees = 0.0
+    nav = cash
+    max_cost = 0.0
+    for t, h in holdings.items():
+        bar = bars.get(t, {})
+        op = bar.get("open")
+        verified = t not in frozen and not bar.get("hold") and number(op) and op > 0
+        price = op if verified else h["mark"]
+        nav += h["qty"] * price
+        planned = sales.get(t, (0, None))[0]
+        if planned:
+            gross = price * planned
+            fees += gross * trading_cost(h, gross, cost_bps)
+        left = h["qty"] - planned
+        if not left:
+            continue
+        if not verified or execution.get(t, {}).get("trade_hold"):
+            blocked.append(t)
+            locked_mv += left * price
+            continue
+        tradable_mv += left * price
+        available[t] = left
+        max_cost = max(max_cost, trading_cost(h, h["qty"] * price, cost_bps))
+
+    if tradable_mv and locked_mv + tradable_mv > limit * (nav - fees):
+        # Costs are monotone in order size. Bound the cost of a merged order
+        # using the largest full-position rate. For a sale S, require
+        # gross - S <= target * (NAV - fees - max_cost * S).
+        target = max(0, limit - BEAR_BUFFER)
+        for t in available:
+            if t in sales:
+                h = holdings[t]
+                gross = bars[t]["open"] * sales[t][0]
+                fees += gross * (max_cost - trading_cost(h, gross, cost_bps))
+        excess = (locked_mv + tradable_mv - target * (nav - fees)) / (
+            1 - target * max_cost
+        )
+        keep = max(0, 1 - excess / tradable_mv)
+        for t, left in available.items():
+            retained = math.floor(left * keep)
+            sales[t] = (holdings[t]["qty"] - retained, "BEAR_GROSS_LIMIT")
+    return blocked
+
+
 def replay(observations, mode, cost_bps=10, capital=100000.0):
     cash = peak = equity = capital
     holdings, ledger, closed, curve, rejected = {}, [], [], [], []
@@ -167,10 +225,22 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
 
         if pending and datetime.fromisoformat(pending["captured_at"]) < opening:
             wanted = {r["ticker"]: r for r in pending["targets"].get(mode, [])}
+            routed = pending.get("version", 2) >= 4
+            verified = pending.get("regime_verified", True) and pending.get(
+                "market_side"
+            ) in ("BEAR", "BULL")
+            bear = routed and verified and pending["market_side"] == "BEAR"
+            limit = pending.get("gross_limit", 1)
+            risk_multiplier = pending.get("risk_multiplier", 1)
+            if bear:
+                limit = min(limit, BEAR_LIMIT)
+                risk_multiplier = min(risk_multiplier, 0.5)
             fraction = exposure(mode, pending)
             active = pending.get("ready", True) and mode in pending["targets"]
-            if fraction is None or (
-                mode in BLENDS and not pending.get("blend_ready", True)
+            if (
+                (routed and not verified)
+                or fraction is None
+                or (mode in BLENDS and not pending.get("blend_ready", True))
             ):
                 unavailable.append(day)
                 active = False
@@ -213,7 +283,8 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                     if k in info:
                         h[k] = info[k]
 
-            for sym in list(holdings):
+            sales = {}
+            for sym in holdings:
                 b, h = bars.get(sym, {}), holdings[sym]
                 op = b.get("open")
                 if sym in frozen or not op or b.get("hold"):
@@ -255,36 +326,46 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                     sell = h["qty"] - math.floor(h["qty"] * fraction / h["fraction"])
                     reason = "TREND_REDUCTION"
                 if sell:
-                    px = op * (1 - trading_cost(h, op * sell, cost_bps))
-                    cash += px * sell
-                    pnl = (px - h["entry"]) * sell
-                    h["qty"] -= sell
-                    if h["qty"] > 0:
+                    sales[sym] = (sell, reason)
+            if bear:
+                blocked = _defensive_trims(
+                    holdings,
+                    bars,
+                    frozen,
+                    pending.get("execution", {}),
+                    sales,
+                    cash,
+                    limit,
+                    cost_bps,
+                )
+                for sym in blocked:
+                    rejected.append([day, sym, "BEAR_HOLD_UNTRADEABLE"])
+                if blocked or any(
+                    reason == "BEAR_GROSS_LIMIT" for _, reason in sales.values()
+                ):
+                    can_buy = False
+            for sym, (sell, reason) in sales.items():
+                op, h = bars[sym]["open"], holdings[sym]
+                px = op * (1 - trading_cost(h, op * sell, cost_bps))
+                cash += px * sell
+                pnl = (px - h["entry"]) * sell
+                h["qty"] -= sell
+                if h["qty"] > 0:
+                    if reason == "TREND_REDUCTION" or (
+                        active and fraction < h["fraction"]
+                    ):
                         h["fraction"] = fraction
-                        h["booked"] = h.get("booked", 0) + pnl
-                        reductions += pnl
-                        record(
-                            sym,
-                            "SELL_TRIM",
-                            sell,
-                            px,
-                            reason,
-                            pending["captured_at"],
-                            round(pnl, 2),
-                        )
-                    else:
-                        closed.append(pnl + h.get("booked", 0))
-                        reductions -= h.get("booked", 0)
-                        record(
-                            sym,
-                            "SELL_EXIT",
-                            sell,
-                            px,
-                            reason,
-                            pending["captured_at"],
-                            round(pnl, 2),
-                        )
-                        del holdings[sym]
+                    h["booked"] = h.get("booked", 0) + pnl
+                    reductions += pnl
+                    action = "SELL_TRIM"
+                else:
+                    closed.append(pnl + h.get("booked", 0))
+                    reductions -= h.get("booked", 0)
+                    action = "SELL_EXIT"
+                    del holdings[sym]
+                record(
+                    sym, action, sell, px, reason, pending["captured_at"], round(pnl, 2)
+                )
             for sym, r in wanted.items():
                 prev = holdings.get(sym)
                 if (
@@ -300,6 +381,9 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                     continue
                 if r.get("trade_hold"):
                     rejected.append([day, sym, "UNVERIFIED_LIQUIDITY"])
+                    continue
+                if bear and not r.get("defensive_ok"):
+                    rejected.append([day, sym, "BEAR_FILTER"])
                     continue
                 if prev:
                     if mode == "VCP_STAGED":
@@ -361,7 +445,7 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                 scale = (
                     risk_scale(r.get("volatility"), r.get("dte"), linked / equity)
                     * drawdown_scale
-                    * pending.get("risk_multiplier", 1)
+                    * risk_multiplier
                 )
                 if (
                     pending.get("version", 2) >= 3
@@ -378,6 +462,13 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                     )
 
                 invested_open = sum(opening_value(t, h) for t, h in holdings.items())
+                # Recompute NAV after gaps, exits and opening fees. Using the
+                # cost-inclusive fill price for sizing also reserves buy fees.
+                gross_budget = (
+                    (cash + invested_open) * max(0, limit - BEAR_BUFFER)
+                    if bear
+                    else equity * limit
+                )
                 sector_mv = sum(
                     opening_value(t, h)
                     for t, h in holdings.items()
@@ -394,7 +485,7 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                     min(
                         cash / px,
                         equity * tier * scale * add_budget / risk,
-                        (equity * pending.get("gross_limit", 1) - invested_open) / px,
+                        (gross_budget - invested_open) / px,
                         (r.get("dollar_volume") or equity * 100) * 0.01 / px,
                         (equity * 0.06 - heat) / risk,
                         equity * (size if mode in BLENDS else 1) / 6 / px - existing,
@@ -526,7 +617,9 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
     ]
     return dict(
         strategy_mode=mode,
-        version="forward-v3"
+        version="forward-v4"
+        if observations[-1].get("version", 2) >= 4
+        else "forward-v3"
         if observations[-1].get("version", 2) >= 3
         else "forward-v2",
         unavailable_sessions=unavailable,

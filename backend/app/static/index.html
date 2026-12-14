@@ -506,7 +506,7 @@
           maxSectorPct: Number(initPol.max_sector_exposure_pct || 35.0),
           ddHalvePct: Number(initPol.drawdown_halve_pct || 5.0),
           ddHaltPct: Number(initPol.drawdown_halt_pct || 8.0),
-          regimeOverride: initPol.regime_override || 'AUTO',
+          regimeOverride: ['BEAR_LOCKDOWN','VOLATILE_CAUTION'].includes(initPol.regime_override)?'BEAR_DEFENSIVE':initPol.regime_override || 'AUTO',
         },
         peakEquity: Number(META.risk_dashboard?.peak_equity || 100000),
         simPosId: null,
@@ -635,12 +635,15 @@
 
       // 5-Layer Risk Shield computed strictly over USER's personal portfolio
       function getEffectiveRegime() {
-        const base = META.risk_dashboard?.regime || { spy_close: 711.45, vix_close: 24.19, dist_days_20d: 7, natural_regime: 'BEAR_LOCKDOWN' };
+        const base = META.risk_dashboard?.regime || {};
         const ov = STATE.riskPolicy.regimeOverride;
-        const regName = (ov && ov !== 'AUTO') ? ov : (base.natural_regime || 'BULL_CONFIRMED');
-        if (regName === 'BULL_CONFIRMED') return { ...base, regime: 'BULL_CONFIRMED', maxGross: 100, mult: 1.0, allowed: true, shortZh: '多頭進攻', zh: '多頭確認 · 全額進攻' };
-        if (regName === 'VOLATILE_CAUTION') return { ...base, regime: 'VOLATILE_CAUTION', maxGross: 55, mult: 0.5, allowed: true, shortZh: '震盪警戒', zh: '震盪警戒 · 減半風險配額' };
-        return { ...base, regime: 'BEAR_LOCKDOWN', maxGross: 20, mult: 0.25, allowed: false, shortZh: '空頭封鎖', zh: '空頭封鎖 · 禁止開新倉' };
+        const manual = ov && ov !== 'AUTO';
+        const bull = (manual ? ov : base.natural_regime) === 'BULL_CONFIRMED';
+        const allowed = base.regime_verified === true || (base.regime_verified == null && base.new_entries_allowed === true);
+        const label = allowed ? (bull?'牛市進取':'熊市防守') : '待核實';
+        return {...base,regime:bull?'BULL_CONFIRMED':'BEAR_DEFENSIVE',maxGross:bull?100:25,mult:bull?1:0.5,allowed,
+          shortZh:manual?'試算 · '+label:label,zh:label+' · 股票上限 '+(bull?'100%':'25%')};
+
       }
 
       function computeUserRisk() {
@@ -733,7 +736,7 @@
         let status = '安全正常';
         let tone = 'success';
         if (!regime.allowed || ddMult === 0 || critAlerts > 0 || principalHeatPct >= pol.maxHeatPct) { status = '高危封鎖'; tone = 'error'; }
-        else if (ddMult < 1 || regime.regime === 'VOLATILE_CAUTION' || sectors.some((s) => s.breached) || principalHeatPct >= 0.75 * pol.maxHeatPct) { status = '警戒控倉'; tone = 'warning'; }
+        else if (ddMult < 1 || regime.regime === 'BEAR_DEFENSIVE' || sectors.some((s) => s.breached) || principalHeatPct >= 0.75 * pol.maxHeatPct) { status = '警戒控倉'; tone = 'warning'; }
         else if (activeAlerts.length > 0) { status = '留意警報'; tone = 'primary'; }
 
         return {
@@ -744,7 +747,7 @@
       }
 
       function eligible(row) {
-        return ['PASS','SECTOR_ROUTED'].includes(row?.gate) && !row.quote_hold && !row.financial_hold && !row.supplement && META.full_market_audit?.ranking_ready !== false && META.full_market_audit?.entry_ready !== false;
+        return ['PASS','SECTOR_ROUTED'].includes(row?.gate) && !row.quote_hold && !row.financial_hold && !row.supplement && !row.regime_hold && !row.trade_hold && META.full_market_audit?.ranking_ready !== false && META.full_market_audit?.entry_ready !== false;
       }
 
       function pairedCorrelation(x={},y={},n=60) {
@@ -809,7 +812,7 @@
           <a class="underline text-[#00e5ff]" href="./history/screen-retry.json" download>下載未判定原因及欠缺欄位</a></div>`:''}
           ${a.quote_recovery?`<p class="text-[#ffb020]">即時來源暫時無法使用，已按最新名冊重新篩選同日收市資料。<a href="./${esc(a.quote_recovery.archive)}">查閱 ${esc(a.quote_recovery.observed_at)} 原始紀錄</a></p>`:''}
           ${!a.ranking_ready?'<p class="text-[#ffb020]">暫停新買點。待確認收市及各組至少完成 90% 評分。現有結果只供研究。</p>':''}
-          ${a.ranking_ready && a.entry_ready===false?'<p>市況未核實或禁止開新倉。</p>':''}
+          ${a.ranking_ready && a.entry_ready===false?`<p>${a.intraday?'等候收市確認，盤中初篩只供參考。':'等候完整行情或交易條件確認。'}</p>`:''}
           ${a.observation_archive?`<a class="text-[#00e5ff]" href="./${esc(a.observation_archive)}">查閱紙上組合採用嘅掃描版本</a>`:''}
           ${a.daily_observation?`<p>紙上觀察時間 ${esc(a.daily_observation)}</p>`:''}
         </div>`;
@@ -853,7 +856,8 @@
         const item=STOCKS[ticker], stock=item?.row;
         if (!['PASS','SECTOR_ROUTED'].includes(stock?.gate)) { shares=0; reasons.push('未通過財務或流動性審查'); }
         if (META.full_market_audit?.ranking_ready===false) { shares=0; reasons.push('深度排名未齊，暫停新倉'); }
-        if (META.full_market_audit?.entry_ready===false && META.full_market_audit?.ranking_ready) { shares=0; reasons.push('市況未確認或限制新倉'); }
+        if (META.full_market_audit?.entry_ready===false && META.full_market_audit?.ranking_ready) { shares=0; reasons.push('等候收市及市場數據確認'); }
+        if(r.regime.regime==='BEAR_DEFENSIVE' && !stock?.defensive_ok){shares=0;reasons.push('未通過熊市 60 日相對回報及波幅檢查');}
         if(stock?.trade_hold){shares=0;reasons.push('差價或成交額異常，暫停開倉試算');}
         const linked=r.posList.reduce((sum,p)=>sum+((linkedReturns(item?.returns,STOCKS[p.ticker]?.returns)||
           (stock?.peer_group&&stock.peer_group!=='Unknown'&&stock.peer_group===STOCKS[p.ticker]?.row.peer_group))?p.mv:0),0);
@@ -908,9 +912,9 @@
         const rp = document.getElementById('hdr-regime-pill');
         const isl = document.getElementById('island-regime');
         rp.textContent = rk.regime.shortZh;
-        const rTone = rk.regime.regime === 'BULL_CONFIRMED' ? 'badge-emerald' : rk.regime.regime === 'VOLATILE_CAUTION' ? 'badge-gold' : 'badge-crimson';
+        const rTone = rk.regime.regime === 'BULL_CONFIRMED' ? 'badge-emerald' : rk.regime.regime === 'BEAR_DEFENSIVE' ? 'badge-gold' : 'badge-crimson';
         rp.className = `px-2 py-1 rounded-lg font-semibold ${rTone}`;
-        if (isl) { isl.textContent = rk.regime.shortZh; isl.className = rk.regime.regime === 'BULL_CONFIRMED' ? 'text-[#00f5a0]' : rk.regime.regime === 'VOLATILE_CAUTION' ? 'text-[#ffb020]' : 'text-[#ff3b5c]'; }
+        if (isl) { isl.textContent = rk.regime.shortZh; isl.className = rk.regime.regime === 'BULL_CONFIRMED' ? 'text-[#00f5a0]' : rk.regime.regime === 'BEAR_DEFENSIVE' ? 'text-[#ffb020]' : 'text-[#ff3b5c]'; }
 
         const hp = document.getElementById('hdr-heat-pill');
         hp.textContent = rk.posList.length ? '本機 '+rk.principalHeatPct+'%' : '本機未計';
@@ -1148,7 +1152,7 @@
               </div>
             </section>
 
-            <!-- Verified 100% Full-US-Market Audit Proof Card -->
+            ${regimeCard(audit)}
             <section class="hud-card p-3 space-y-2.5">
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <div class="flex items-center gap-1.5">
@@ -1821,6 +1825,7 @@
         const outlook=(res.filings||[]).find(f=>f.form==='8-K EX-99.1'||f.outlook);
         return `<section id="price-drivers" class="hud-card p-3.5 space-y-3 text-sm leading-relaxed">
           <h3 class="text-base font-bold text-[#00e5ff]">股價驅動因素</h3>
+          ${typeof r.defensive_ok==='boolean'?`<p>熊市 60 日防守篩選 · ${r.defensive_ok?'通過':'未通過或資料不足'}。比較同期 SPY 回報及波幅。</p>`:''}
           ${Number.isFinite(r.intraday?.price)?`<p class="hud-sub p-2">盤中快照 US$ ${labNum(r.intraday.price)} · 美東 ${esc(META.full_market_audit.intraday.day)} ${esc(r.intraday.time_et)}。報價可能延遲，估值仍用收市價。</p>`:''}
           <div class="grid grid-cols-2 gap-2">
           ${[['12–2 月動量',labPct(r.mom_12_2)],['每股盈利修訂',Number.isFinite(r.revision)?labPct(r.revision):'收集中'],
@@ -1850,6 +1855,45 @@
         </section>`;
       }
 
+      function regimeCard(a,detail=false) {
+        const sig=a?.market_signal, study=a?.regime_study;
+        if(!study)return '';
+        const id=study.selected, h=study.holdout, m=h[id]['10'], spy=h.SPY['10'];
+        const pct=n=>Number.isFinite(n)?n.toFixed(2)+'%':'—';
+        if(!detail){
+          if(!sig)return '<div class="hud-card p-3 text-[#ffb020]">等候 SPY 完整收市資料，暫停新增模擬倉位。</div>';
+          const bull=sig.side==='BULL';
+          const alloc=sig.target?.map((n,i)=>n?['SPY','QQQ','IEF','短債'][i]+' '+Math.round(n*100)+'%':'').filter(Boolean).join(' · ');
+          return `<section id="market-route" class="hud-card p-3 space-y-2 text-sm leading-relaxed">
+            <div class="flex justify-between items-center"><strong class="${bull?'text-[#00f5a0]':'text-[#ffb020]'}">${bull?'牛市進取':'熊市防守'} · 收市訊號</strong><span class="text-xs text-[#a9cde1]">${esc(sig.day)}</span></div>
+            <p>SPY 含息收市 ${labNum(sig.close)} · 200 日均線 ${labNum(sig.sma200)}</p>
+            <p class="hud-sub p-2"><strong>ETF 模擬目標</strong><br>${esc(alloc||'等候債券數據')}</p>
+            <p>個股模擬倉 · ${bull?'按原策略篩選，總股票上限 100%。':'股票上限 25%，每筆風險減半。只考慮過去 60 日跑贏 SPY、波幅不高於 SPY 嘅股票。'}</p>
+            ${!bull?'<p>通過防守及基本資料檢查 '+(a.lab?.defensive_eligible??0)+' 股，另按各策略篩選。</p>':''}
+            <p class="text-xs text-[#a9cde1]">${a.intraday?'盤中只做初篩。':''}收市後確認，最快下個開市模擬成交。詳見「系統倉 → 回測驗證」。</p>
+          </section>`;
+        }
+        const maps={SPY:'買入持有 SPY',BALANCED:'股指各半',NO_STOCKS_BEAR:'A 弱市全短債',A:'A 股指各半',B:'B 增持 QQQ',C:'C 全 QQQ',D:'D 加入 IEF',E:'E 切換緩衝',MA180:'180 日敏感度',MA220:'220 日敏感度'};
+        const f=a.etf_forward;
+        return `<section id="regime-study" class="hud-card p-3 space-y-3 text-sm leading-relaxed">
+          <div class="flex items-center justify-between gap-2"><h3 class="text-[#00e5ff] font-bold">牛熊 ETF 回測 · ${esc(id)}</h3>${badge(study.passed?'達到 20% 目標':'未達 20% 目標',study.passed?'success':'warning')}</div>
+          <p>封存期 2019 年初至 ${esc(study.end)} · ${m.sessions.toLocaleString()} 個交易日</p>
+          <div class="grid grid-cols-2 gap-2">${[['複合年化',pct(m.cagr)],['最大回撤','−'+pct(m.max_dd)],['高成本年化',pct(h[id]['25'].cagr)],['SPY 年化',pct(spy.cagr)]].map(([k,v])=>`<div class="hud-sub p-2"><span class="text-[#a9cde1]">${k}</span><br><strong class="text-base tabular-nums">${v}</strong></div>`).join('')}</div>
+          <p>年化相對 SPY ${(m.cagr-spy.cagr).toFixed(2)} 個百分點，最大回撤幅度相差 ${(m.max_dd-spy.max_dd).toFixed(2)} 個百分點。</p>
+          <p>2010 至 2018 逐年驗證年化 ${pct(study.walk['10'].cagr)}。2003 年起全期年化 ${pct(study.full[id]['10'].cagr)}，含訓練期。</p>
+          <details class="hud-sub p-2 space-y-2"><summary class="text-[#00e5ff]">全部候選、基準及敏感度</summary>
+            <table class="w-full text-right text-xs tabular-nums"><thead><tr><th class="text-left py-2">封存期</th><th>年化</th><th>高成本</th><th>回撤幅度</th></tr></thead>
+            <tbody>${Object.entries(maps).map(([code,label])=>`<tr class="${code===id?'text-[#ffb020]':''}"><td class="text-left py-1.5">${label}</td><td>${pct(h[code]['10'].cagr)}</td><td>${pct(h[code]['25'].cagr)}</td><td>${pct(h[code]['10'].max_dd)}</td></tr>`).join('')}</tbody></table>
+            <p>股指各半指 SPY 同 QQQ。A、B、C 牛市 QQQ 佔 50%、75%、100%，熊市保留 25% SPY，其餘短債。D 沿用 B，熊市 IEF 高於 100 日均線時以 IEF 代替短債。E 加入上下各 1% 緩衝區，區內沿用上次狀態。</p>
+            <p>2003 至 2018 選定 E。封存期按每邊 10 及 25 基點計費，短債按貼現率估算。收市確認，翌日開市換倉，每月首個開市再平衡。回撤用每日開市及期末收市估算，未計稅項及匯率。</p>
+            <p>63 日分組抽樣 5,000 次，考慮五組候選後，年化相對 SPY 嘅 99% 區間為 ${study.interval99.excess.map(v=>v.toFixed(2)).join(' 至 ')} 個百分點。</p>
+            <a href="https://github.com/terrylou0523-glitch/jarvis-nucleus-quant/blob/main/docs/regime-protocol-v4.md" target="_blank" rel="noopener noreferrer" class="text-[#00e5ff] underline">查看測試規格及選擇方法</a>
+          </details>
+          <p class="text-[#ffb020]">ETF 模擬追蹤 · ${f?.status==='TRACKING'?f.sessions+' 段，累計 '+pct(f.net_pct):f?.status==='DATA_HOLD'?'資料不齊，暫停計算':'等候首個可用開市'}</p>
+          <p class="text-xs text-[#a9cde1]">以下個股組合獨立記賬。ETF 歷史測試無法證明個股策略回報。</p>
+        </section>`;
+      }
+
       function strategyLab(sp) {
         const a=META.full_market_audit||{}, info=a.lab, mode=STATE.sysStrategy;
         const trend=a.trend10, pair=a.allocation_review, picks=info?.candidates?.[mode];
@@ -1869,7 +1913,7 @@
           <p>10 個月平均線 · ${trend?esc(trend.end)+' 收市 '+labNum(trend.close)+' ／ 均線 '+labNum(trend.sma)+(trend.above?' · 偏強':' · 偏弱'):'收集中，依賴趨勢嘅策略暫停調倉'}</p>
           ${mode!=='BLEND_FULL'?`<p>預算轉出部分按 13 週美國國庫券貼現率估算利息，受可用現金限制。前一日缺利率時保留現金，暫停評審。</p>
             <p>最新貼現率 ${a.bill?esc(a.bill.date)+' · '+a.bill.discount_pct.toFixed(3)+'%':'待核實'} · 累計模擬利息 US$ ${labNum(sp.bill_income_usd)}</p>`:''}`:''}
-          ${descriptions[mode]?`<p>${descriptions[mode]} 原有熊市封鎖及倉位上限繼續生效。</p>`:''}
+          ${descriptions[mode]?`<p>${descriptions[mode]} 熊市改用防守篩選及 25% 股票上限。</p>`:''}
           ${sp.sample_pending?'<p class="text-[#ffb020]">等候首個新版本收市觀察。舊日子唔會補算交易。</p>':''}
           ${sp.research_status==='RETIRED'?'<p class="text-[#ffb020]">驗證期兩種成本情境均落後，停止新增模擬倉位。</p>':''}
           ${picks?`<div><p class="text-[#a9cde1]">本輪研究候選 · 未有下單</p><div class="flex gap-2 flex-wrap">${picks.map(t=>`<button type="button" class="sys-open-btn rounded-lg btn-cyan px-3 py-2" data-open-ticker="${esc(t)}">${esc(t)}</button>`).join('')||'暫無符合條件嘅股票'}</div></div>`:''}
@@ -2730,12 +2774,12 @@
             <!-- L1 Macro Regime -->
             <section class="hud-card p-3 space-y-2 text-xs font-mono">
               <div class="flex items-center justify-between">
-                <span class="font-bold text-[#00e5ff]">L1 // 大盤市況熔斷器</span>
+                <span class="font-bold text-[#00e5ff]">市況情境試算</span>
                 <span class="text-[#84a9c9]">SPY $${rk.regime.spy_close} · VIX ${rk.regime.vix_close}</span>
               </div>
               <div class="hud-sub p-2 text-[#e6f4ff]">${esc(rk.regime.zh)}（風險乘數 ${rk.regime.mult}x）</div>
-              <div class="grid grid-cols-4 gap-1">
-                ${[['AUTO', '實盤'], ['BULL_CONFIRMED', '多頭'], ['VOLATILE_CAUTION', '警戒'], ['BEAR_LOCKDOWN', '封鎖']].map(([k, l]) => `
+              <div class="grid grid-cols-3 gap-1">
+                ${[['AUTO', '自動'], ['BULL_CONFIRMED', '牛市進取'], ['BEAR_DEFENSIVE', '熊市防守']].map(([k, l]) => `
                   <button type="button" data-regime="${k}" class="regime-btn py-1.5 rounded-lg font-semibold ${pol.regimeOverride === k ? 'btn-gold' : 'hud-sub text-[#84a9c9]'}">${l}</button>
                 `).join('')}
               </div>
@@ -2946,7 +2990,7 @@
       }
 
       function runSystemDailyRebalanceClient() {
-        STATE.banner = '組合按已發佈嘅收市觀察更新。訊號只可喺之後嘅開市模擬成交，熊市封鎖不開新倉。';
+        STATE.banner = '組合按已發佈嘅收市觀察更新。訊號只可喺之後嘅開市模擬成交，熊市只考慮通過防守條件嘅股票。';
         renderAuto();
       }
 
@@ -3045,6 +3089,7 @@
           const reasons={MISSING_INPUT:'缺少策略輸入',PENDING_FIRST_SIGNAL:'等候首個新版本收市觀察',SESSIONS:'交易日不足',CLOSED_TRADES:'平倉樣本不足',COST_CURVE:'未有成本曲線',HOLDOUT_EXITS:'驗證期未有足夠平倉',DATE_MISMATCH:'交易日不一致',INVALID_EQUITY:'淨值異常',STALE_MARKS:'持倉缺價'};
           const benchmarkPct=x=>x==null?'資料收集中':x.toFixed(2)+'%';
           subHtml = `
+            ${regimeCard(META.full_market_audit,true)}
             <section class="hud-card p-3 space-y-2.5 text-xs font-mono">
               <a class="text-[#00e5ff]" href="./research/prior-momentum-ledger.csv" download>下載舊版動能逐筆對帳（2026-09-10 至 12-10）</a>
               ${bench?`<div class="hud-sub p-2 space-y-1">

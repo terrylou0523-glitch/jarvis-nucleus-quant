@@ -301,10 +301,9 @@ export const JarvisNucleusShieldView: React.FC<Props> = ({ onSelectTicker, onDat
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {[
-                  [null, '實盤自適應 (AUTO)'],
-                  ['BULL_CONFIRMED', '多頭全額'],
-                  ['VOLATILE_CAUTION', '警戒減半'],
-                  ['BEAR_LOCKDOWN', '空頭封鎖 (禁止開倉)'],
+                  [null, '按收市訊號 (AUTO)'],
+                  ['BULL_CONFIRMED', '牛市進取'],
+                  ['BEAR_DEFENSIVE', '熊市防守 (25% 上限)'],
                 ].map(([ov, label]) => (
                   <button
                     key={String(ov)}

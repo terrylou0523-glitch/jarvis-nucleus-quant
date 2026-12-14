@@ -1134,7 +1134,11 @@ def api_risk_dashboard(live_regime: bool = False) -> dict[str, Any]:
 
 @app.post("/api/risk/policy")
 def api_risk_policy(req: RiskPolicyRequest) -> dict[str, Any]:
-    override_val = req.regime_override if req.regime_override in ("BULL_CONFIRMED", "VOLATILE_CAUTION", "BEAR_LOCKDOWN") else None
+    override_val = req.regime_override
+    if override_val in ("VOLATILE_CAUTION", "BEAR_LOCKDOWN"):
+        override_val = "BEAR_DEFENSIVE"
+    elif override_val not in ("BULL_CONFIRMED", "BEAR_DEFENSIVE"):
+        override_val = None
     with get_connection() as conn:
         conn.execute(
             """

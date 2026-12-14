@@ -109,19 +109,25 @@ def evaluate_market_regime(
     conn: sqlite3.Connection,
     live_network: bool = True,
     override: str | None = None,
+    as_of: str | None = None,
 ) -> dict[str, Any]:
     """
     Evaluate Layer 1 Macro Market Regime using live SPY/QQQ/IWM/^VIX (with SQLite breadth fallback).
     """
     data: dict[str, Any] | None = None
 
+    from app.regime_model import regime_signal, report, etf_factors
+    local = _now_utc().astimezone(ZoneInfo("America/New_York"))
+    cutoff = (local.date() - timedelta(days=int(local.hour < 16))).isoformat()
+    cutoff = min(as_of or cutoff, cutoff)
     if live_network:
         now_ts = time.time()
-        if _REGIME_CACHE["data"] is not None and (now_ts - float(_REGIME_CACHE["ts"])) < 600.0:
+        if _REGIME_CACHE["data"] is not None and _REGIME_CACHE.get("cutoff")==cutoff and (now_ts - float(_REGIME_CACHE["ts"])) < 600.0:
             data = dict(_REGIME_CACHE["data"])
         else:
             try:
-                dl = yf.download(["SPY", "QQQ", "IWM", "^VIX", "^SOX", "^IRX"], period="1y", auto_adjust=False, group_by="ticker", progress=False, threads=False)
+                dl = yf.download(["SPY", "QQQ", "IWM", "IEF", "^VIX", "^SOX", "^IRX"], period="2y", auto_adjust=False, group_by="ticker", progress=False, threads=False)
+                dl = dl.loc[:cutoff]
                 spy_df = _extract_ticker_df(dl, "SPY")
                 qqq_df = _extract_ticker_df(dl, "QQQ")
                 vix_df = _extract_ticker_df(dl, "^VIX")
@@ -141,12 +147,15 @@ def evaluate_market_regime(
                     from app.trader_lab import price_map
                     spy_prices = price_map(spy_df, "Adj Close")
                     sox_prices = price_map(_extract_ticker_df(dl, "^SOX"), "Close")
+                    signal = regime_signal(spy_prices, price_map(_extract_ticker_df(dl,"IEF"), "Adj Close"), spy_df.index[-1].date().isoformat(), report()["selected"])
                     data = {
+                        "etf_factors":etf_factors([spy_df,qqq_df,_extract_ticker_df(dl,"IEF")],spy_df.index[-1].date().isoformat()),
+                        "signal":signal,
                         "spy_total":total_return_pair(spy_df),
                         "spy_prices":spy_prices, "sox_prices":sox_prices,
-                        "bill_rates":price_map(_extract_ticker_df(dl, "^IRX"), "Close"),
+                        "bill_rates":{i.date().isoformat():float(v) for i,v in _extract_ticker_df(dl,"^IRX").get("Close",{}).items() if np.isfinite(v) and -5<=v<30},
                         "macro_day":spy_df.index[-1].date().isoformat(),
-                        "regime_verified":not vix_df.empty and vix_df.index[-1].date()==spy_df.index[-1].date(),
+                        "regime_verified":bool(signal and (not as_of or signal["day"]==as_of)),
                         "source": "YAHOO_FINANCE_LIVE",
                         "spy_close": round(spy_close, 2),
                         "spy_sma50": round(spy_sma50, 2),
@@ -157,10 +166,20 @@ def evaluate_market_regime(
                         "vix_close": round(vix_close, 2),
                         "dist_days_20d": dist_days_20d,
                     }
+                    _REGIME_CACHE["cutoff"] = cutoff
                     _REGIME_CACHE["ts"] = now_ts
                     _REGIME_CACHE["data"] = dict(data)
-            except Exception:
+            except Exception as exc:
+                logging.warning("Regime inputs unavailable: %s",type(exc).__name__)
                 data = None
+
+    if not live_network and conn is not None:
+        latest = conn.execute("SELECT regime_snapshot_json FROM market_scan_runs ORDER BY scan_id DESC LIMIT 1").fetchone()
+        if latest:
+            stored = json.loads(latest[0])
+            if stored.get("source") == "YAHOO_FINANCE_LIVE" and stored.get("signal"):
+                stored.pop("full_market_audit",None)
+                data = stored
 
     if data is None:
         # Deterministic breadth/regime snapshot derived from active SQLite securities
@@ -191,45 +210,26 @@ def evaluate_market_regime(
             "breadth_above_200sma_pct": above_200_pct,
         }
 
-    spy_c = float(data["spy_close"])
-    spy_50 = float(data["spy_sma50"])
-    spy_200 = float(data["spy_sma200"])
-    vix = float(data["vix_close"])
-    dd20 = int(data["dist_days_20d"])
-
-    if spy_c > spy_50 and spy_c > spy_200 and vix < 22.0 and dd20 <= 4:
-        natural_regime = "BULL_CONFIRMED"
-    elif spy_c < spy_200 or vix >= 28.0 or dd20 >= 6:
-        natural_regime = "BEAR_LOCKDOWN"
-    else:
-        natural_regime = "VOLATILE_CAUTION"
-
-    eff_regime = override if override in ("BULL_CONFIRMED", "VOLATILE_CAUTION", "BEAR_LOCKDOWN") else natural_regime
-    if eff_regime == "BULL_CONFIRMED":
-        max_gross = 100.0
-        risk_mult = 1.0
-        allowed = True
-        label_zh = "多頭確認 · 全額出擊模式"
-    elif eff_regime == "BEAR_LOCKDOWN":
-        max_gross = 20.0
-        risk_mult = 0.25
-        allowed = False
-        label_zh = "空頭封鎖 · 禁止開新倉 (20% 防守上限)"
-    else:
-        max_gross = 55.0
-        risk_mult = 0.5
-        allowed = True
-        label_zh = "震盪警戒 · 減半風險配額 (55% 總倉上限)"
-
+    signal = data.get("signal")
+    verified = bool(signal and data.get("regime_verified") and (not as_of or signal["day"] == as_of))
+    automatic = "BULL_CONFIRMED" if verified and signal["side"]=="BULL" else "BEAR_DEFENSIVE"
+    if override in ("VOLATILE_CAUTION", "BEAR_LOCKDOWN"):
+        override="BEAR_DEFENSIVE"
+    forced = override in ("BULL_CONFIRMED", "BEAR_DEFENSIVE")
+    effective = override if forced else automatic
+    bull = effective=="BULL_CONFIRMED"
+    allowed = verified or (not live_network and forced)
     return {
         **data,
-        "natural_regime": natural_regime,
-        "regime": eff_regime,
-        "override_active": eff_regime != natural_regime or bool(override),
-        "max_gross_exposure_pct": max_gross,
-        "risk_multiplier": risk_mult,
+        "regime_verified": verified,
+        "natural_regime": automatic,
+        "regime": effective,
+        "market_side": "BULL" if bull else "BEAR",
+        "override_active": forced,
+        "max_gross_exposure_pct": 100.0 if bull else 25.0,
+        "risk_multiplier": 1.0 if bull else .5,
         "new_entries_allowed": allowed,
-        "label_zh": label_zh,
+        "label_zh": ("牛市進取 · 股票上限 100%" if bull else "熊市防守 · 股票上限 25%") if allowed else "等候完整收市資料",
     }
 
 
@@ -877,13 +877,17 @@ def run_full_market_scan(
 
     sec_info = fetch_sec_exchange_universe(live_network=live_network)
     full_audit = scan_all_us_exchange_equities(live_network=live_network)
-    regime = evaluate_market_regime(conn, live_network=live_network, override=override)
+    regime = evaluate_market_regime(conn, live_network=live_network, override=override, as_of=full_audit.get("quote_reference_session"))
     full_audit["spy_total"]=regime.get("spy_total")
     from app.trader_lab import trend_signal
     regime = dict(regime)
     bill_day=full_audit.get("quote_reference_session")
     from app.benchmarks import treasury_bill
     rates=regime.pop("bill_rates",{})
+    if bill_day:
+        before=sorted(d for d in rates if d<=bill_day)
+        if before and (date.fromisoformat(bill_day)-date.fromisoformat(before[-1])).days<=7:
+            regime["etf_discount"]=dict(day=before[-1],pct=rates[before[-1]])
     full_audit["bill"]=treasury_bill(bill_day,rates) if live_network else None
     for key in ("spy_prices","sox_prices"):
         full_audit[key] = regime.pop(key,{})
@@ -1057,6 +1061,21 @@ def run_full_market_scan(
             r["fraction"] is not None and r["fraction"]>=MIN_COVERAGE and (r["company_fraction"] or 0)>=MIN_COVERAGE for r in full_audit["groups"].values())
         approved=[t for t,rec in full_audit["decisions"].items() if rec.get("deep_status")=="SCORED"
                   and not rec.get("model") and t not in ingest_stats["quote_holds"]]
+        if regime["market_side"]=="BEAR":
+            from app.regime_model import defensive_ok
+            from app.trader_lab import daily_changes
+            changes=daily_changes(full_audit.get("spy_prices",{}),session)
+            approved_set=set(approved)
+            series={}
+            for symbol,stamp,px in conn.execute(
+                "SELECT ticker, trade_date, adj_close FROM daily_market_data WHERE trade_date BETWEEN ? AND ? ORDER BY trade_date",
+                (min(sorted(changes)[-61:],default=session),session)):
+                if symbol in approved_set and px and px>0:
+                    series.setdefault(symbol,[]).append((stamp,px))
+            approved=[symbol for symbol, prices in series.items() if defensive_ok(
+                {d:v/prices[i-1][1]-1 for i,(d,v) in enumerate(prices) if i},changes,session)]
+            approved_set=set(approved)
+            top_candidates=[row for row in top_candidates if row["ticker"] in approved_set]
         allow_entries=not full_audit.get("intraday") and full_audit["ranking_ready"] and regime["new_entries_allowed"] and regime["source"]=="YAHOO_FINANCE_LIVE"
         allow_entries=allow_entries and regime.get("regime_verified",False) and regime.get("macro_day")==session
         full_audit["entry_ready"]=bool(allow_entries)

@@ -98,7 +98,7 @@ def test_scanner_daily_auto_guarantee_and_5layer_risk_control(tmp_path: Path, mo
         assert gk_data["approved_shares"] < 250
         assert any("POS_CAP" in r or "SECTOR_CAP" in r or "HEAT_CAP" in r for r in gk_data["clamp_reasons"])
 
-        # Macro Regime BEAR_LOCKDOWN blocks new entries completely (0 approved shares)
+        # Existing seed positions already exceed the defensive gross cap.
         pol_bear = client.post(
             "/api/risk/policy",
             json={
@@ -106,19 +106,24 @@ def test_scanner_daily_auto_guarantee_and_5layer_risk_control(tmp_path: Path, mo
                 "max_single_position_pct": 20.0,
                 "max_sector_exposure_pct": 35.0,
                 "drawdown_halt_pct": 8.0,
-                "regime_override": "BEAR_LOCKDOWN",
+                "regime_override": "BEAR_DEFENSIVE",
             },
         )
         assert pol_bear.status_code == 200
-        assert pol_bear.json()["shield_status"] == "DEFCON_1_HALT"
+        regime = pol_bear.json()["regime"]
+        assert regime["regime"] == "BEAR_DEFENSIVE"
+        assert regime["new_entries_allowed"] is True
+        assert regime["max_gross_exposure_pct"] == 25
+        assert regime["risk_multiplier"] == 0.5
 
         gk_bear = client.post(
             "/api/risk/gatekeep",
-            json={"ticker": "AAPL", "sector": "Information Technology", "entry_price": 180.0, "stop_loss": 170.0, "requested_shares": 50},
+            json={"ticker": "NEE", "sector": "Utilities", "entry_price": 100.0, "stop_loss": 95.0, "requested_shares": 50},
         )
         assert gk_bear.status_code == 200
         assert gk_bear.json()["approved"] is False
         assert gk_bear.json()["approved_shares"] == 0
+        assert any(r.startswith("GROSS_CAP") for r in gk_bear.json()["clamp_reasons"])
 
         # Auto-derisk executes CRITICAL EXIT-01 alert (TRAP_M) & reduces portfolio heat
         derisk = client.post("/api/risk/auto-derisk")
@@ -126,3 +131,43 @@ def test_scanner_daily_auto_guarantee_and_5layer_risk_control(tmp_path: Path, mo
         dr_json = derisk.json()
         assert "TRAP_M" in dr_json["closed_tickers"]
         assert dr_json["heat_after_pct"] <= dr_json["heat_before_pct"]
+
+
+def test_defensive_override_permits_limited_entries_and_respects_data_holds(tmp_path, monkeypatch):
+    db_file = tmp_path / "defensive_risk.db"
+    monkeypatch.setenv("QUANT_DB_PATH", str(db_file))
+    from app.db import get_connection
+    from app.main import app, bootstrap_database
+
+    bootstrap_database()
+    with get_connection(db_file) as conn:
+        conn.execute("UPDATE portfolio_positions SET is_open=0")
+        day = conn.execute("SELECT MAX(trade_date) FROM daily_market_data").fetchone()[0]
+        conn.execute("INSERT INTO session_entry_policy VALUES (?,1,?)", (day, '["NEE"]'))
+    order = dict(ticker="NEE", sector="Utilities", entry_price=100, stop_loss=90, requested_shares=500)
+    with TestClient(app) as client:
+        def set_regime(mode):
+            result = client.post("/api/risk/policy", json={"regime_override": mode})
+            assert result.status_code == 200
+            return result.json()
+
+        def proposal():
+            result = client.post("/api/risk/gatekeep", json=order)
+            assert result.status_code == 200
+            return result.json()
+
+        set_regime("BULL_CONFIRMED")
+        bull_shares = proposal()["approved_shares"]
+        for mode in ("BEAR_DEFENSIVE", "BEAR_LOCKDOWN", "VOLATILE_CAUTION"):
+            dash = set_regime(mode)
+            assert dash["policy"]["regime_override"] == "BEAR_DEFENSIVE"
+            assert dash["shield_status"] == "DEFCON_2_ELEVATED"
+            assert 0 < proposal()["approved_shares"] <= bull_shares / 2
+
+        with get_connection(db_file) as conn:
+            conn.execute("UPDATE session_entry_policy SET allow_entries=0 WHERE trade_date=?", (day,))
+        for mode in ("BEAR_DEFENSIVE", "BULL_CONFIRMED", "AUTO"):
+            set_regime(mode)
+            held = proposal()
+            assert held["approved_shares"] == 0
+            assert any(r.startswith("ENTRY_HOLD") for r in held["clamp_reasons"])

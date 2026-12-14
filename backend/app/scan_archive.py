@@ -178,6 +178,16 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
                 hold=not r.get("prev_close")
                 or abs(r["price"] / r["prev_close"] - 1) > 0.25,
             )
+    regime = scan.get("regime", {})
+    routed_rows = [
+        r for r in rows if not r.get("trade_hold")
+        and (regime.get("market_side") != "BEAR" or r.get("defensive_ok"))
+    ]
+    audit["lab"]["defensive_eligible"] = sum(
+        bool(r.get("defensive_ok")) and not r.get("trade_hold")
+        and r.get("gate") in {"PASS","SECTOR_ROUTED"}
+        and not r.get("financial_hold") and not r.get("supplement") for r in rows
+    )
     targets = {
         mode: [
             {
@@ -192,6 +202,7 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
                     "cost_spread",
                     "stress_spread",
                     "trade_hold",
+                    "defensive_ok",
                     "peer_group",
                     "shock_return",
                     "pivot",
@@ -200,7 +211,7 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
                     "dollar_volume",
                 )
             }
-            for r in ranked_candidates(rows, mode)
+            for r in ranked_candidates(routed_rows, mode)
         ]
         for mode in MODES
     }
@@ -217,13 +228,17 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         persist_source(out, "SPY", day, spy_close, [])
     ready = audit.get("ranking_ready", False)
     audit["candidate_counts"] = {key: len(value) for key, value in targets.items()}
-    regime = scan.get("regime", {})
     obs = dict(
         ready=ready,
         universe_momentum=market_momentum(audit.get("discovered_candidates", [])),
         spy_total=audit.get("spy_total"),
         archive=filename,
-        version=3,
+        version=4,
+        market_side=regime.get("market_side"),
+        regime_verified=bool(regime.get("regime_verified")),
+        market_signal=regime.get("signal"),
+        etf_factors=regime.get("etf_factors"),
+        etf_discount=regime.get("etf_discount"),
         trend10=audit.get("trend10"),
         bill=audit.get("bill"),
         retired=sorted(retired),
@@ -237,6 +252,7 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
                     "volatility",
                     "dollar_volume",
                     "trade_hold",
+                    "defensive_ok",
                     "peer_group",
                     "dte",
                     "shock_return",
@@ -335,6 +351,8 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
                 supplements.mkdir(exist_ok=True, parents=True)
                 sidecar.write_text(json.dumps(info))
                 h.update(info)
+    from app.regime_model import etf_forward
+    audit["etf_forward"] = etf_forward(history)
     audit["benchmarks"] = compare(history)
     audit["observation_archive"] = history[-1].get("archive")
     audit["observation_day"] = (

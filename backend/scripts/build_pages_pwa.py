@@ -172,46 +172,13 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
     macro_overview = _patch_missing_quotes(api_macro_overview(live_network=live_network))
     macro_brief = generate_macro_ai_brief(macro_overview)
 
-    # Sync live regime across scanner_status and risk_dashboard if available
-    idx_map = {x["symbol"]: x for x in macro_overview.get("indices", [])}
-    if "SPY" in idx_map and "^VIX" in idx_map and not macro_overview.get("baseline_indices"):
-        spy = idx_map["SPY"]
-        vix = idx_map["^VIX"]
-        b200 = float(macro_overview.get("full_market_breadth", {}).get("pct_above_200sma", 50.0))
-        if (not spy.get("above_200sma")) or float(vix.get("price", 15)) >= 24.0 or b200 < 35.0:
-            reg_code, max_g, mult, allow, lbl = (
-                "BEAR_LOCKDOWN", 20.0, 0.25, False, "空頭封鎖 · 禁止開新倉 (20% 防守上限)"
-            )
-        elif (not spy.get("above_50sma")) or float(vix.get("price", 15)) >= 18.0 or b200 < 50.0:
-            reg_code, max_g, mult, allow, lbl = (
-                "VOLATILE_CAUTION", 55.0, 0.5, True, "震盪警戒 · 減半注碼 (55% 總倉上限)"
-            )
-        else:
-            reg_code, max_g, mult, allow, lbl = (
-                "BULL_CONFIRMED", 100.0, 1.0, True, "多頭確認 · 全額出擊模式"
-            )
-        live_reg = {
-            "source": "YAHOO_FINANCE_LIVE",
-            "spy_close": spy["price"],
-            "spy_sma50": spy["sma50"],
-            "spy_sma200": spy["sma200"],
-            "qqq_close": idx_map.get("QQQ", {}).get("price", 0),
-            "qqq_sma50": idx_map.get("QQQ", {}).get("sma50", 0),
-            "iwm_close": idx_map.get("IWM", {}).get("price", 0),
-            "vix_close": vix["price"],
-            "dist_days_20d": spy.get("dist_days_20d", 0),
-            "breadth_above_200sma_pct": b200,
-            "natural_regime": reg_code,
-            "regime": reg_code,
-            "override_active": False,
-            "max_gross_exposure_pct": max_g,
-            "risk_multiplier": mult,
-            "new_entries_allowed": allow,
-            "label_zh": lbl,
-        }
-        scan_res["regime"]=live_reg
-        scanner_status["regime"] = live_reg
-        risk_dash["regime"] = live_reg
+    # Risk, research and UI must route the identical completed-session signal.
+    from app.regime_model import report
+    if live_network:
+        scanner_status["regime"] = risk_dash["regime"] = scan_res["regime"]
+        scan_res["full_market_audit"]["regime_study"]=report()
+        scan_res["full_market_audit"]["market_signal"]=scan_res["regime"].get("signal")
+        scan_res["full_market_audit"]["market_side"]=scan_res["regime"]["market_side"]
 
     presets = {}
     for p in ("COMPOSITE_ALPHA", "MAGIC_FORMULA", "ACQUIRERS_MULTIPLE", "TRENDING_VALUE", "QUALITY_COMPOUNDER", "DEEP_VALUE_NETNET"):
@@ -499,9 +466,15 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             "unverified":sum(x["res"].get("mr")=="UNVERIFIED" for x in stocks_payload.values())}
         audit["entry_ready"]=bool(audit.get("entry_ready") and scan_res["regime"].get("new_entries_allowed")
                                   and scan_res["regime"].get("source")=="YAHOO_FINANCE_LIVE")
+        from app.regime_model import defensive_ok
+        from app.trader_lab import daily_changes, estimate_costs
+        spy_changes=daily_changes(audit.get("spy_prices",{}),as_of)
+        estimate_costs([s["row"] for s in stocks_payload.values()])
         for stock in stocks_payload.values():
             r=stock["row"]
-            if not audit["entry_ready"] or r["quote_hold"] or r["financial_hold"] or r.get("supplement"):
+            r["defensive_ok"]=defensive_ok(stock["returns"],spy_changes,as_of)
+            r["regime_hold"]=audit.get("market_side")=="BEAR" and not r["defensive_ok"]
+            if not audit["entry_ready"] or r["quote_hold"] or r["financial_hold"] or r.get("supplement") or r["regime_hold"] or r["trade_hold"]:
                 if r["quad"] in {"PRIME_RESONANCE","VALUE_BUY_ZONE","MOMENTUM_VCP_READY"}:
                     r["research_quad"]=r["quad"]
                     r["quad"]="RESEARCH_ONLY"

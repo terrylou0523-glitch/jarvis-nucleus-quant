@@ -205,7 +205,7 @@ def compute_risk_dashboard(conn: sqlite3.Connection, live_regime: bool = False) 
 
     if (not regime["new_entries_allowed"]) or dd_mult == 0.0 or crit_count > 0 or principal_heat_pct >= max_heat_pct:
         shield_status = "DEFCON_1_HALT"
-    elif dd_mult < 1.0 or regime["regime"] == "VOLATILE_CAUTION" or bool(pos_breaches) or bool(sec_breaches) or principal_heat_pct >= 0.75 * max_heat_pct:
+    elif dd_mult < 1.0 or regime["regime"] == "BEAR_DEFENSIVE" or bool(pos_breaches) or bool(sec_breaches) or principal_heat_pct >= 0.75 * max_heat_pct:
         shield_status = "DEFCON_2_ELEVATED"
     elif len(unack_alerts) > 0:
         shield_status = "DEFCON_3_GUARDED"
@@ -304,7 +304,7 @@ def gatekeep_order(
     # Layer 1 & 4: Macro Regime & Drawdown Halt
     if not regime["new_entries_allowed"]:
         shares = 0
-        clamp_reasons.append(f"MACRO_HALT: 宏觀市況處於 {regime['regime']}，禁止開新倉")
+        clamp_reasons.append("MACRO_HALT: 市況資料未核實，暫停新增模擬倉位")
     elif dash["drawdown_multiplier"] == 0.0:
         shares = 0
         clamp_reasons.append(f"DD_HALT: 帳戶回撤 {dash['current_drawdown_pct']}% 觸發熔斷線 {pol['drawdown_halt_pct']}%")

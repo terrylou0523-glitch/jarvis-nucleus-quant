@@ -1,0 +1,23 @@
+universe,asset,issuer,last_session,evidence,evidence_by,ratio,stock,cash_usd,quote_by,gross_recovery,release,source,note
+history,ddec52290ca5,Chemical Waste Management,1995-01-24,incomplete,1995-02-08,0,,0,,,1995-02-22,104938_000244 104938_000019,Fraction of a convertible debt instrument. No verified executable market value.
+history,c237b06c2d6f,E-Systems,1995-05-08,filings,1995-05-09,0,,64,,1.0019569471624,1995-06-06,82267_000914,
+history,d8aa9d69ccd0,Duracell,1996-12-31,filings,1996-12-31,0.904,Gillette,0,1997-01-02,1.0091162790698,1997-01-29,41499_005470,
+history,0b3cf22ea698,Green Tree Financial,1998-06-30,filings,1998-07-15,0.9165,Conseco,0,1998-07-01,1.0676890510949,1998-07-29,719241_000027,Next close method differs from a contemporaneous implied delisting estimate.
+history,882dcd3b89b0,Excite,1999-05-28,filings,1999-06-14,1.041902,At Home,0,1999-06-01,0.92096694642857,1999-06-28,1020620_002679,Share count before the June 1999 split.
+history,c84b5496256e,ReliaStar Financial,2000-09-01,filings,2000-09-05,0,,54,,1.0011587485516,2000-10-02,841528_000331 841528_000579 841528_000608,Agreement and approval corroborated by Form 15 after closing.
+history,f2fd8be07964,Lafarge North America,2006-05-16,filings,2006-06-01,0,,85.5,,1.0004680552305,2006-06-14,65656_006395 716783_002814,
+history,c6a50287ca1b,Hilton Hotels,2007-10-24,filings,2007-10-24,0,,47.5,,1.0004212299916,2007-11-21,23309_076613,
+history,667aad32270d,Hewitt Associates,2010-10-01,filings,2010-10-04,0.6362,Aon,25.61,2010-10-04,1.0097690771075,2010-10-29,89431_222359,Default mixed consideration.
+history,190c2b8987eb,Concur Technologies,2014-12-04,filings,2014-12-04,0,,129,,1.0017083398043,2015-01-05,86525_433565,
+history,c5df37fd92ef,Kraft Foods Group,2015-07-02,filings,2015-07-02,1,Kraft Heinz,16.5,2015-07-06,1.0144007257059,2015-07-31,13598_244355,Special cash dividend plus one share. Last pre-dividend price.
+history,1a7e7810955b,Pall,2015-08-28,filings,2015-08-31,0,,127.2,,1.0007080481473,2015-09-28,35051_000588,
+history,f22bea0c4674,Whole Foods Market,2017-08-25,filings,2017-08-28,0,,42,,1.0002381519409,2017-09-25,WFM,
+history,48d4d92f6250,Shockwave Medical,2024-05-30,filings,2024-05-31,0,,335,,1.0007468259895,2024-06-28,18456_151730,
+sp500,KRFT,Kraft Foods Group,2015-07-02,filings,2015-07-02,1,Kraft Heinz,16.5,2015-07-06,1.0144006976237,2015-07-31,13598_244355,Special cash dividend plus one share. Last pre-dividend price.
+sp500,WFM,Whole Foods Market,2017-08-25,filings,2017-08-28,0,,42,,1.0002381119584,2017-09-25,WFM,
+sp500,CSRA,CSRA,2018-04-03,filings,2018-04-03,0,,41.25,,1.000485094785,2018-05-01,CSRA,
+sp500,APC,Anadarko Petroleum,2019-08-08,filings,2019-08-08,0.2934,OXY,59,2019-08-09,1.0007962808796,2019-09-06,APC,
+sp500,TSS,Total System Services,2019-09-17,filings,2019-09-20,0.8101,GPN,0,2019-09-18,0.99902401689584,2019-10-15,TSS,
+sp500,ALXN,Alexion,2021-07-20,filings,2021-07-22,2.1243,AZN,60,2021-07-21,1.0012099232877,2021-08-17,ALXN,
+sp500,XLNX,Xilinx,2022-02-11,filings,2022-02-14,1.7234,AMD,0,2022-02-14,1.0103269025752,2022-03-14,XLNX,
+sp500,SGEN,Seagen,2023-12-13,filings,2023-12-14,0,,229,,1.0011366376698,2024-01-12,SGEN,

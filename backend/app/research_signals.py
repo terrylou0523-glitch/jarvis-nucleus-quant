@@ -80,10 +80,10 @@ def research_picks(usable, mode):
             if (
                 (r.get("surprise") or 0) > 0
                 and (window.get("drift") or 0) > 0
-                and (window.get("vs_sector") or 0) > 0
+                and (window.get("drift_vs_sector") or 0) > 0
                 and (r.get("days_since_event") or 0) <= 20
             ):
-                return window["vs_sector"]
+                return window["drift_vs_sector"]
         elif (r.get("sector_momentum") or 0) > 0 and (r.get("rs") or 0) >= 70:
             return r["sector_momentum"], r["rs"]
 

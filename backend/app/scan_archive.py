@@ -225,6 +225,7 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         archive=filename,
         version=3,
         trend10=audit.get("trend10"),
+        bill=audit.get("bill"),
         retired=sorted(retired),
         blend_ready=bool(targets["BLEND_FULL"]),
         execution={

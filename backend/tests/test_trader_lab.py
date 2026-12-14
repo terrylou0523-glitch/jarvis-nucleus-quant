@@ -36,7 +36,9 @@ def test_screen_rotation_does_not_lose_listings(tmp_path):
 def test_chart_cross_session_refused():
     ts = [
         int(d.timestamp())
-        for d in pd.bdate_range(end="2026-12-10 21:00", periods=65, tz="UTC", normalize=False)
+        for d in pd.bdate_range(
+            end="2026-12-10 21:00", periods=65, tz="UTC", normalize=False
+        )
     ]
     meta = dict(
         symbol="A",
@@ -273,3 +275,89 @@ def test_release_requires_same_issuer_and_dated_item(monkeypatch):
     )
     assert not src.earnings_release(recent, 123, "2026-12-09")
     assert "expected" in src.earnings_release(recent, 123, "2026-12-11")["excerpt"]
+
+
+def test_bill_carry_only_after_actual_weak_open():
+    h = days("BLEND_CASH")
+    h[0]["trend10"]["above"] = False
+    h[0]["bill"] = dict(date=h[0]["date"], discount_pct=4.2)
+    h[1]["bill"] = dict(date=h[1]["date"], discount_pct=12)
+    p = replay(h[:2], "BLEND_CASH")
+    assert p["bill_income_usd"] == 0
+    p = replay(h[:3], "BLEND_CASH")
+    assert p["bill_income_usd"] == round(100000 * 0.042 / (360 - 91 * 0.042), 2)
+    assert p["bill_sessions"] == 1 and not p["unavailable_sessions"]
+    assert p["realized_pnl_usd"] == p["bill_income_usd"]
+    h[0]["bill"]["date"] = h[1]["date"]
+    p = replay(h, "BLEND_CASH")
+    assert p["unavailable_sessions"] == [h[1]["date"]] and p["bill_sessions"] == 0
+
+
+def test_dated_calendar_and_analysts():
+    from app.earnings_calendar import read_calendar, add_sample_size
+
+    df = pd.DataFrame(
+        {
+            "Reported EPS": [2.68, None],
+            "EPS Estimate": [2.48, 2.87],
+            "Surprise(%)": [8.28, None],
+        },
+        index=pd.to_datetime(["2026-11-17 16:00", "2027-02-24 16:00"]).tz_localize(
+            "America/New_York"
+        ),
+    )
+    observed = pd.Timestamp("2026-12-14T10:00Z")
+    r = read_calendar(df, "2026-12-11", observed)
+    assert r["event_info"]["phase"] == "POST" and r["event_info"][
+        "surprise"
+    ] == pytest.approx(0.0828)
+    assert r["next_consensus"]["date"] == "2027-02-24"
+    add_sample_size(
+        r["next_consensus"],
+        pd.DataFrame(
+            [dict(numberOfAnalysts=43, currency="USD", avg=2.86706)], index=["0q"]
+        ),
+    )
+    assert r["next_consensus"]["analysts"] == 43
+    assert "event_info" not in read_calendar(df, "2026-11-16", observed)
+    assert "next_consensus" not in read_calendar(
+        df, "2026-12-11", pd.Timestamp("2027-02-24T10:00Z")
+    )
+
+
+def test_relative_drift_needs_five_closes_after_reaction():
+    dates = [str(d.date()) for d in pd.bdate_range("2026-11-02", periods=7)]
+
+    def run(n):
+        spy = dict.fromkeys(dates[:n], 100)
+        spy["2026-10-30"] = 100
+        sox = dict(spy)
+        sox[dates[1]] = 110
+        for day in dates[2:n]:
+            sox[day] = 110
+        if n == 7:
+            sox[dates[6]] = 121
+        row = dict(
+            ticker="S",
+            sector="T",
+            peer_group="Semiconductors",
+            earnings_event=dict(date=dates[0], phase="POST"),
+        )
+        stock = dict.fromkeys(dates[1:n], 0)
+        stock[dates[1]] = 0.2
+        if n == 7:
+            stock[dates[6]] = 0.04
+        enrich_lab(
+            dict(S=dict(row=row, returns=stock)),
+            [],
+            {},
+            dates[-1],
+            dict(spy_prices=spy, sox_prices=sox),
+        )
+        return row["windows"]["5"]
+
+    assert run(6)["drift"] is None
+    result = run(7)
+    assert result["drift"] == pytest.approx(0.04)
+    assert result["drift_vs_sector"] == pytest.approx(-0.06)
+    assert result["vs_sector"] == pytest.approx(0.10)

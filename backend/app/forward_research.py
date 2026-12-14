@@ -3,7 +3,7 @@
 import math
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
-from app.trader_lab import BLENDS, EXPERIMENTS
+from app.trader_lab import BLENDS, EXPERIMENTS, number
 from app.research_signals import (
     STRATEGIES,
     research_picks,
@@ -95,7 +95,10 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
     pending = None
     tier = 0.01
     max_dd = 0.0
-    dividends = reductions = 0.0
+    dividends = reductions = bill_income = 0.0
+    # Only the part explicitly moved out of equities accrues short-bill carry.
+    bill_position = None
+    bill_sessions = 0
     unavailable = []
     actions = []
     frozen = set()
@@ -103,6 +106,20 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
     for obs in observations:
         day, bars = obs["date"], obs["bars"]
         opening = datetime.combine(datetime.fromisoformat(day).date(), time(9, 30), ET)
+
+        if bill_position:
+            principal, discount, placed = bill_position
+            length = (opening.date() - placed).days
+            if 0 < length <= 7:
+                # 13-week annual bank discount to holding-period return on purchase price.
+                interest = principal * discount * length / (360 - 91 * discount)
+                cash += interest
+                equity += interest
+                bill_income += interest
+                bill_sessions += 1
+            else:
+                unavailable.append(day)
+            bill_position = None
 
         for sym, h in holdings.items():
             b = bars.get(sym, {})
@@ -428,6 +445,20 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                     "PRIOR_PUBLISHED_SIGNAL",
                     pending["captured_at"],
                 )
+            if active and mode in BLENDS and fraction < 1:
+                bill = pending.get("bill") or {}
+                discount = bill.get("discount_pct")
+                principal = min(cash, equity * (1 - fraction))
+                if (
+                    number(discount)
+                    and 0 <= discount < 30
+                    and bill.get("date") == pending["date"]
+                ):
+                    if principal > 0:
+                        bill_position = (principal, discount / 100, opening.date())
+                else:
+                    # Keep cash when the previous session lacks an authenticated yield.
+                    unavailable.append(day)
         for sym, h in list(holdings.items()):
             b = bars.get(sym, {})
             if sym in frozen or b.get("hold"):
@@ -520,9 +551,11 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
         total_return_pct=round((equity / capital - 1) * 100, 3),
         corporate_actions=actions,
         dividends_usd=round(dividends, 2),
-        realized_pnl_usd=round(sum(closed) + reductions + dividends, 2),
+        bill_income_usd=round(bill_income, 2),
+        bill_sessions=bill_sessions,
+        realized_pnl_usd=round(sum(closed) + reductions + dividends + bill_income, 2),
         unrealized_pnl_usd=round(
-            equity - capital - sum(closed) - reductions - dividends, 2
+            equity - capital - sum(closed) - reductions - dividends - bill_income, 2
         ),
         max_drawdown_pct=round(max_dd, 3),
         win_rate_pct=round(100 * sum(x > 0 for x in closed) / len(closed), 1)

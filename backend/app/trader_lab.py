@@ -116,11 +116,40 @@ def event_windows(row, changes, benchmark):
             end=window[-1],
             total=gross,
             vs_spy=gross - (math.prod(1 + benchmark[d] for d in window) - 1),
-            drift=(1 + gross) / (1 + changes[window[0]]) - 1
-            if n > 1 and changes[window[0]] > -1
-            else None,
+            drift=None,
         )
+        # A five-session drift after the first close needs six sessions.
+        after = days[1 : n + 1]
+        if n > 1 and len(after) == n and all(d in changes for d in after):
+            drift = math.prod(1 + changes[d] for d in after) - 1
+            result[str(n)].update(
+                drift=drift,
+                drift_end=after[-1],
+                drift_vs_spy=drift - (math.prod(1 + benchmark[d] for d in after) - 1),
+            )
     return result
+
+
+def sector_window(sym, stocks, dates, semi):
+    r = stocks[sym]["row"]
+    if r.get("peer_group") == "Semiconductors" and all(d in semi for d in dates):
+        return math.prod(1 + semi[d] for d in dates) - 1, "SOX", 0
+    if r.get("sector") in (None, "Unknown", ""):
+        return None
+    peers = [
+        s["returns"]
+        for t, s in stocks.items()
+        if t != sym
+        and s["row"]["sector"] == r["sector"]
+        and not s["row"].get("quote_hold")
+        and all(d in s["returns"] for d in dates)
+    ]
+    if len(peers) >= 5:
+        return (
+            median(math.prod(1 + p[d] for d in dates) - 1 for p in peers),
+            "SECTOR_MEDIAN",
+            len(peers),
+        )
 
 
 def stock_inputs(history, annual, fields):
@@ -270,7 +299,7 @@ def enrich_lab(stocks, history, bars, day, audit):
                 diff = event["actual"] - pre["mean"]
                 if abs(pre["mean"]) > 0.001:
                     r["surprise"] = diff / abs(pre["mean"])
-                if (pre.get("std") or 0) > 0:
+                if number(pre.get("std")) and pre["std"] > 0:
                     r["sue"] = diff / pre["std"]
         r["windows"] = event_windows(r, changes, benchmark)
         r["days_since_event"] = (
@@ -283,37 +312,31 @@ def enrich_lab(stocks, history, bars, day, audit):
         if event:
             for horizon, w in r["windows"].items():
                 dates = sorted(d for d in benchmark if d <= w["end"])[-int(horizon) :]
-                if r.get("peer_group") == "Semiconductors" and all(
-                    d in semi for d in dates
-                ):
+                sector = sector_window(sym, stocks, dates, semi)
+                if sector:
                     w.update(
-                        vs_sector=w["total"]
-                        - (math.prod(1 + semi[d] for d in dates) - 1),
-                        basis="SOX",
+                        vs_sector=w["total"] - sector[0],
+                        basis=sector[1],
+                        peers=sector[2],
                     )
-                else:
-                    peers = [
-                        s["returns"]
-                        for t, s in stocks.items()
-                        if t != sym
-                        and s["row"]["sector"] == r["sector"]
-                        and not s["row"].get("quote_hold")
-                        and all(d in s["returns"] for d in dates)
+                if w.get("drift_end"):
+                    later = sorted(d for d in benchmark if d <= w["drift_end"])[
+                        -int(horizon) :
                     ]
-                    if len(peers) >= 5:
+                    follow = sector_window(sym, stocks, later, semi)
+                    if follow:
                         w.update(
-                            vs_sector=w["total"]
-                            - median(
-                                math.prod(1 + p[d] for d in dates) - 1 for p in peers
-                            ),
-                            basis="SECTOR_MEDIAN",
-                            peers=len(peers),
+                            drift_vs_sector=w["drift"] - follow[0],
+                            drift_basis=follow[1],
+                            drift_peers=follow[2],
                         )
+        r["post_return"] = r["windows"].get("5", {}).get("drift")
         if sym in bars:
             bars[sym].update(close_verified=not r.get("quote_hold"))
     audit["lab"] = dict(
         estimates=sum(number(r.get("eps_forward")) for r in rows),
         revisions=sum("revision" in r for r in rows),
+        next_consensus=sum(bool(r.get("next_consensus")) for r in rows),
         frozen_consensus=sum(bool(r.get("pre_release")) for r in rows),
         timed_spreads=sum(observed_spread(r) for r in rows),
         cost_holds=sum(r["trade_hold"] for r in rows),

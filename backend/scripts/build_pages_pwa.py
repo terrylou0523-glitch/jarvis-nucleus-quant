@@ -318,10 +318,6 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         fields=scan_res["ingestion"].get("research_fields",{}).get(tk,{})
         marks[tk].update(split=fields.get("split_ratio"),dividend=fields.get("dividend"))
         event=fields.get("event")
-        drift=None
-        if event:
-            post=[b for b in hist if b["trade_date"]>event[0]]
-            if 2<=len(post)<=20 and post[0]["adj_close"]:drift=post[-1]["adj_close"]/post[0]["adj_close"]-1
         confidence="樣本有限" if not reference.get("median") or reference.get("historical",0)<3 else "具同行及歷史樣本"
         pending=row["gate_status"]=="DATA_PENDING"
         if pending:confidence="財報待核實"
@@ -336,7 +332,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 "confidence":confidence,"earnings_growth":growth,"cashflow_growing":cashflow_growing,
                 **stock_inputs(hist, annual, fields),
                 "eps_period":fields.get("eps_period"),
-                "eps_forward":fields.get("eps_forward"),"surprise":event[1] if event else None,"post_return":drift,
+                "eps_forward":fields.get("eps_forward"),"surprise":event[1] if event else None,
                 "trailing_pe":audit.get("decisions",{}).get(tk,{}).get("pe"),
                 "mom3":last["adj_close"]/hist[-64]["adj_close"]-1 if len(hist)>=64 and hist[-64]["adj_close"] else None,
                 "volatility":statistics.stdev(dated_returns.values()) if len(dated_returns)>=20 else None,

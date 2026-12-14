@@ -121,7 +121,7 @@ def evaluate_market_regime(
             data = dict(_REGIME_CACHE["data"])
         else:
             try:
-                dl = yf.download(["SPY", "QQQ", "IWM", "^VIX", "^SOX"], period="1y", auto_adjust=False, group_by="ticker", progress=False, threads=True)
+                dl = yf.download(["SPY", "QQQ", "IWM", "^VIX", "^SOX", "^IRX"], period="1y", auto_adjust=False, group_by="ticker", progress=False, threads=True)
                 spy_df = _extract_ticker_df(dl, "SPY")
                 qqq_df = _extract_ticker_df(dl, "QQQ")
                 vix_df = _extract_ticker_df(dl, "^VIX")
@@ -144,6 +144,7 @@ def evaluate_market_regime(
                     data = {
                         "spy_total":total_return_pair(spy_df),
                         "spy_prices":spy_prices, "sox_prices":sox_prices,
+                        "bill_rates":price_map(_extract_ticker_df(dl, "^IRX"), "Close"),
                         "macro_day":spy_df.index[-1].date().isoformat(),
                         "regime_verified":not vix_df.empty and vix_df.index[-1].date()==spy_df.index[-1].date(),
                         "source": "YAHOO_FINANCE_LIVE",
@@ -744,6 +745,9 @@ def _ingest_live_market_batch(
             if recovered:restored[t]=recovered
             accepted[t]=result
         supplement_filing(result,result.daily_bars[-1]["trade_date"])
+    if session and history_dir() and not exhausted and not services.rows["Yahoo"]["limited"]:
+        from app.earnings_calendar import refresh
+        refresh({t:r for t,r in accepted.items() if dates[t]==session}, session, services)
     from app.sec_facts import enrich
     evidence=enrich(accepted,filings,session,history_dir(),services) if session else {}
     services.stats["incremental"]=sum(bool((getattr(r,"security",None) or {}).get("incremental")) for t,r in accepted.items() if t not in reused)
@@ -831,6 +835,9 @@ def run_full_market_scan(
     full_audit["spy_total"]=regime.get("spy_total")
     from app.trader_lab import trend_signal
     regime = dict(regime)
+    bill_day=full_audit.get("quote_reference_session")
+    discount=regime.pop("bill_rates",{}).get(bill_day)
+    full_audit["bill"]=dict(date=bill_day,discount_pct=discount,source="^IRX") if discount and 0<discount<30 else None
     for key in ("spy_prices","sox_prices"):
         full_audit[key] = regime.pop(key,{})
     full_audit["trend10"]=trend_signal(full_audit["spy_prices"],full_audit.get("quote_reference_session") or today_date)

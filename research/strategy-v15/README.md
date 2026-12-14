@@ -75,3 +75,17 @@ python backend/scripts/refresh_p10.py --out-dir "$PAGES_STAGE" --cache "$PRIVATE
 ~~~
 
 工具取最新公開掃描，核對收市日期、SPY 含息變動、SEC 名單與季度申報，重新檢查全體紀錄。只有完整檢驗通過才會準備新資料。原掃描不變，已完成的收市、過期收市及跨日補單均拒絕覆寫。檢查 `history/p10` 的資料來源、時間、名單摘要及前瞻帳本，並核對三個 JSON 快照和內嵌頁面後再發佈。交易所報價及證券資料齊備程度會影響實際可用性，未有保證每日或每個月末必定可用。
+
+## 事後風險調整對照
+
+依[事前列下的回歸方法](../../docs/strategy-exposure-v15.md)重現 [576 項](out/exposure.csv)解釋性比較，其中 432 項有至少 60 個完整月份。原始資料取自 [Kenneth R. French Data Library](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/data_library.html)。在 2026 年 12 月 14 日下載的美國月度資料均截至 2026 年 10 月。兩個 zip 檔放入獨立資料夾，程式核對 SHA-256，以免新資料覆寫舊期結果。日後上游修訂時，須取對應存檔才可完全重現。
+
+- [F-F_Research_Data_5_Factors_2x3_CSV.zip](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Research_Data_5_Factors_2x3_CSV.zip)
+- [F-F_Momentum_Factor_CSV.zip](https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/F-F_Momentum_Factor_CSV.zip)
+
+~~~sh
+python py/exposure15.py "$FRENCH_FACTOR_FOLDER"
+python py/check_exposure15.py "$FRENCH_FACTOR_FOLDER"
+~~~
+
+第一個指令需要 NumPy、pandas 及 SciPy。另以 QR 分解及七個月移動加總的 Bartlett 等價公式交叉核對。第二個指令使用 statsmodels 0.15.0，直接從月份轉換的位置取月末淨值，重新估計所有可用樣本及區間。最大絕對差異小於 0.000000000001。離線測試只需原有的 pandas 和 pytest，會核對日期、未估計項、校正及差額等式。

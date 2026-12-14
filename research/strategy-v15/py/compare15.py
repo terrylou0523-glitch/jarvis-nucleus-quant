@@ -87,7 +87,7 @@ def metrics(x, years):
     }
 
 
-def compare(root=ROOT):
+def histories(root=ROOT):
     rates = pd.read_csv(root / RATES.name, index_col=0).daily_cash_growth
     assert rates.index.is_unique and rates.between(0.99, 1.01).all()
     for key, cases in FAMILIES.items():
@@ -120,23 +120,28 @@ def compare(root=ROOT):
                     "regime": timing,
                     "spy": hold,
                 }
-                values = {
-                    f"{name}_{k}": v
-                    for name, x in paths.items()
-                    for k, v in metrics(x, years).items()
-                }
-                yield dict(
-                    scope=key,
-                    period=period,
-                    bps=bps,
-                    start=equity.index[0],
-                    end=equity.index[-1],
-                    trades=len(switches),
-                    fees_fraction_sum=costs,
-                    **values,
-                    selection_gap=values["p10_cagr"] - values["regime_cagr"],
-                    timing_gap=values["regime_cagr"] - values["spy_cagr"],
-                )
+                yield key, period, bps, equity.index, years, len(switches), costs, paths
+
+
+def compare(root=ROOT):
+    for key, period, bps, idx, years, n_trades, costs, paths in histories(root):
+        values = {
+            f"{name}_{k}": v
+            for name, x in paths.items()
+            for k, v in metrics(x, years).items()
+        }
+        yield dict(
+            scope=key,
+            period=period,
+            bps=bps,
+            start=idx[0],
+            end=idx[-1],
+            trades=n_trades,
+            fees_fraction_sum=costs,
+            **values,
+            selection_gap=values["p10_cagr"] - values["regime_cagr"],
+            timing_gap=values["regime_cagr"] - values["spy_cagr"],
+        )
 
 
 if __name__ == "__main__":

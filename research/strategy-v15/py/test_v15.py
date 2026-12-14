@@ -178,3 +178,35 @@ def test_regime_control_fees_and_close():
     assert value[1] == 2.0 and value[2] == pytest.approx(
         2.0 * (0.25 * 0.9 + 0.75 * 1.03)
     )
+
+
+def test_exposure_report_keeps_short_periods_and_both_controls():
+    x = pd.read_csv(HOME / "out/exposure.csv")
+    assert len(x) == 576 and x.status.eq("estimated").sum() == 432
+    assert not x.duplicated(["scope", "period", "bps", "spec", "book"]).any()
+    assert x.spec.isin(["market", "six"]).all()
+    assert x.book.isin(["p10", "regime", "spy", "relative"]).all()
+    assert ((x.months < 60) == x.alpha_annual.isna()).all()
+    assert x[x.scope.eq("filings")].status.eq("short").all()
+    assert x.through.max() == "2026-10"
+    good = x[x.months >= 60]
+    assert good.alpha_diff.max() < 1.0e-11 and good.variance_diff.max() < 1.0e-14
+    assert (good.low < good.alpha_annual).all() and (
+        good.high > good.alpha_annual
+    ).all()
+    for k in [202, 576]:
+        assert (good["p" + str(k)] - (k * good.p).clip(upper=1)).abs().max() < 1.0e-11
+    stats = good.pivot(
+        index=["scope", "period", "bps", "spec"], columns="book", values="alpha_annual"
+    )
+    assert (stats.p10 - stats.regime - stats.relative).abs().max() < 1e-10
+    original = good[
+        good.scope.eq("large")
+        & good.period.eq("linked")
+        & good.bps.eq(25)
+        & good.spec.eq("six")
+        & good.book.eq("p10")
+    ].iloc[0]
+    assert original.months == 359 and original.alpha_annual == pytest.approx(
+        0.17032, abs=0.00001
+    )

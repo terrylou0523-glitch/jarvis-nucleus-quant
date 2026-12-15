@@ -269,6 +269,23 @@ test('Gemini key is not loaded without opt-in and can be removed',async()=>{
    assert.equal(w.localStorage.getItem(key),null)
  }finally{w.close()}
 })
+function strategyPage(d,name='main'){
+ d.getElementById('nav-auto').click()
+ if(name!=='main')d.querySelector('[data-asub="'+name+'"]').click()
+ assert.equal(d.querySelector('[data-asub][aria-pressed="true"]').dataset.asub,name)
+}
+function moreAnalysis(d,mode){
+ const trigger=d.getElementById('scan-more')
+ assert.equal(trigger.getAttribute('aria-expanded'),'false')
+ trigger.click()
+ const area=d.getElementById('scan-other')
+ assert.equal(area.hidden,false)
+ assert.equal(trigger.getAttribute('aria-expanded'),'true')
+ d.getElementById('eng-'+mode).click()
+ assert.equal(d.getElementById('scan-other').hidden,true)
+ assert.equal(d.getElementById('scan-more').getAttribute('aria-pressed'),'true')
+}
+
 test('scenario and strategy tabs render without activating any broker reads',async()=>{
  const {w,d,el,calls,errors}=await simulate()
  try{
@@ -286,7 +303,7 @@ test('research selector, business evidence and private stress never call the bro
  try {
    el('nav-stock').click(); el('dd-sub-biz').click()
    if(initial.meta.full_market_audit.lab)assert.ok(el('price-drivers'))
-   el('nav-auto').click()
+   strategyPage(d,'holdings')
    const selector=el('research-strategy')
    assert.equal(selector.options.length,Object.keys(initial.meta.system_portfolios).length)
    if(initial.meta.system_portfolios.BLEND_HALF){
@@ -308,9 +325,10 @@ test('regime research separates ETF holdout and paper stocks, no broker read',as
  const {w,d,el,calls,errors}=await simulate()
  try {
    if(initial.meta.full_market_audit.market_signal){
-     assert.match(el('market-route').textContent,/ETF 模擬目標/)
+     assert.doesNotMatch(el('market-route').textContent,/ETF 模擬目標/)
      el('nav-auto').click()
      d.querySelector('[data-asub="lab"]').click()
+     assert.match(el('regime-study').textContent,/ETF 模擬目標/)
      assert.match(el('regime-study').textContent,/未達 20% 目標/)
      assert.match(el('regime-study').textContent,/12.84%/)
      assert.equal(el('regime-study').querySelectorAll('tbody tr').length,10)
@@ -332,6 +350,7 @@ function mockClose(w, side) {
   const signal={rule:'E',day,side,close:side==='BULL'?105:95,sma200:100}
   Object.assign(meta.risk_dashboard.regime,{
     signal,market_side:side,regime_verified:true,new_entries_allowed:true,
+    max_gross_exposure_pct:side==='BEAR'?25:100,risk_multiplier:side==='BEAR'?.5:1,
     natural_regime:side==='BULL'?'BULL_CONFIRMED':'BEAR_DEFENSIVE',
   })
   const a=meta.full_market_audit
@@ -395,7 +414,7 @@ test('returning via the dock restores scan priorities and uses the close, not th
  try{
    el('nav-my').click();el('my-sub-shield').click()
    d.querySelector('[data-regime="BULL_CONFIRMED"]').click(); await wait()
-   el('nav-scan').click();el('eng-value').click()
+   el('nav-scan').click();moreAnalysis(d,'value')
    assert.equal(el('eng-value').getAttribute('aria-pressed'),'true')
    mockClose(w,'BEAR')
    el('nav-scan').click()
@@ -440,9 +459,11 @@ test('a scan tap while snapshot is loading opens priorities when the data arrive
 test('net return comparison starts with the longer record, handles all costs locally and preserves active strategy', async()=>{
   const {w,d,el,calls,errors}=await simulate()
   try {
-    el('nav-auto').click()
+    strategyPage(d,'holdings')
     const official=el('research-strategy').value
     d.querySelector('[data-asub="lab"]').click()
+    assert.equal(el('lab-study').open,false)
+    el('lab-study').querySelector('summary').click()
     const root=el('study-review'),summary=el('study-results')
     assert.ok(root)
     const select=(name,index)=>{
@@ -530,6 +551,7 @@ test('P10 is a separate preview with full-market coverage, a comparison shortcut
  const {w,d,el,errors,calls}=await simulate()
  try{
   el('nav-scan').click()
+  assert.equal(el('p10-track'),null)
   const baseline=priorityCodes(d)
   const meta=w.__META__, snap=meta.full_market_audit
   const symbol=Object.keys(w.__STOCKS__)[0]
@@ -537,9 +559,11 @@ test('P10 is a separate preview with full-market coverage, a comparison shortcut
     shortlist:[{rank:1,ticker:symbol,price:51.5,momentum:.36},{rank:2,ticker:'ABC<',price:1,momentum:.9}],
     preview:{SPY:.25},coverage:{inspected:7953,domestic:4399,priced:4288,missing_cap:111},assessed:500,
     size:500,qualified:26,missing:[],short_history:['AB'],issues:[],forward:{fills:0}}
-  el('nav-scan').click()
+  strategyPage(d,'lab')
   let card=el('p10-track')
   assert.ok(!card.open)
+  assert.equal(card.querySelector('summary').textContent,'P10 模擬追蹤')
+  assert.equal(el('lab-study').open,false)
   assert.equal(card.querySelectorAll('.p10-ranks b').length,1)
   assert.match(card.querySelector('.p10-brief').textContent,/只供觀察/)
   assert.match(card.querySelector('.p10-brief').textContent,/[+]36.00%/)
@@ -554,35 +578,40 @@ test('P10 is a separate preview with full-market coverage, a comparison shortcut
   assert.match(card.textContent,/未有模擬成交/)
   assert.equal(card.querySelectorAll('tbody tr').length,1)
   assert.equal(card.querySelectorAll('td small').length,0)
-  assert.deepEqual(priorityCodes(d),baseline)
+  assert.equal(d.querySelector('.priority-pick'),null)
   el('p10-review').click()
+  assert.equal(el('lab-study').open,true)
   assert.equal(el('study-model').value,'P10')
   assert.equal(el('study-review').querySelector('.study-cagr').textContent,'25.81%')
   assert.equal(d.querySelectorAll('#p10-track').length,1)
   Object.assign(snap.p10,{index:{bull:true,close:102,distance:.02},preview:{[symbol]:.1}})
-  el('nav-scan').click()
+  strategyPage(d,'lab')
   card=el('p10-track')
   assert.match(card.textContent,/牛市動能/)
   assert.equal(card.querySelectorAll('td small').length,1)
+  card.querySelector('summary').click()
   card.querySelector('[data-p10-open]').click()
   assert.ok(el('dd-back'))
   el('dd-back').click()
+  assert.equal(el('p10-track').open,true)
+  assert.equal(d.querySelector('[data-asub="lab"]').getAttribute('aria-pressed'),'true')
+  el('nav-scan').click()
   assert.deepEqual(priorityCodes(d),baseline)
   Object.assign(snap.p10,{issues:['COVERAGE'],ready:false,sources:{limited:true}})
-  el('nav-scan').click()
+  strategyPage(d,'lab')
   assert.match(el('p10-track').textContent,/報價限流/)
   assert.ok(!el('p10-track').querySelector('.p10-ranks'))
   assert.match(el('p10-track').querySelector('.p10-brief').textContent,/排名待核/)
   assert.equal(el('p10-track').querySelectorAll('td small').length,0)
   Object.assign(snap.p10,{recheck:{match:false},forward:{fills:1,first:'2026-08-31',through:meta.as_of_date,
     positions:{SPY:.25},exposure:.25,net:.035,drawdown:.025,spy:.012,skipped:1}})
-  el('nav-scan').click()
+  strategyPage(d,'lab')
   assert.match(el('p10-track').textContent,/短債 75.00%/)
   assert.match(el('p10-track').textContent,/複核有差異/)
   assert.match(el('p10-track').textContent,/扣費累積 3.50%/)
   assert.match(el('p10-track').textContent,/已錯過 1 次/)
   snap.p10.day='1985-01-01'
-  el('nav-scan').click()
+  strategyPage(d,'lab')
   assert.match(el('p10-track').textContent,/未有同日數據/)
   assert.equal(el('p10-track').querySelectorAll('tbody tr').length,0)
   assert.ok(!calls.some(x=>x.path==='/read'))
@@ -605,7 +634,7 @@ test('P10 explanations, every ranked page and ticker lookup stay on the frozen c
   a.p10={version:view.version,day:view.day,observed:obs,coverage,index:{bull:false,close:3000,distance:-.06},issues:[],
     ready:true,shortlist:list,assessed:500,size:500,qualified:22,short_history:[],forward:{fills:0}}
   a.p10_lookup=view
-  el('nav-scan').click()
+  strategyPage(d,'lab')
   const card=el('p10-track')
   card.querySelector('summary').click()
   const total=calls.length
@@ -637,7 +666,7 @@ test('P10 explanations, every ranked page and ticker lookup stay on the frozen c
   assert.equal(card.querySelectorAll('tbody tr').length,20)
   assert.equal(calls.length,total)
   a.p10.recheck={match:false,issues:[],decisions_match:true,ranking_match:true,index_match:true,issuer_session:view.day}
-  el('nav-scan').click()
+  strategyPage(d,'lab')
   assert.match(el('p10-track').textContent,/全部 22 個排名同市況不變/)
   assert.match(el('p10-track').textContent,/同日已核實嘅 SEC/)
   Object.assign(a.p10.recheck,{inspected:502,decisions_match:false,scope_changes:[
@@ -645,7 +674,7 @@ test('P10 explanations, every ranked page and ticker lookup stay on the frozen c
    {ticker:'X500',cap_before:500,cap_after:null,status_after:null},
    {ticker:'<svg onload=alert(1)>',cap_before:50,cap_after:null}
   ]})
-  el('nav-scan').click()
+  strategyPage(d,'lab')
   assert.match(el('p10-track').textContent,/首 500 隻名單或篩選結果有變。全部 22 個排名同市況不變/)
   assert.match(el('p10-track').textContent,/今次重掃 502 條/)
   assert.match(el('p10-track').textContent,/EXTRA 進入市值首 500/)
@@ -655,25 +684,25 @@ test('P10 explanations, every ranked page and ticker lookup stay on the frozen c
   assert.match(query('x500'),/原排第 500 名/)
   a.p10.recheck.rank_changes=[{ticker:'X021',before:21,after:22}]
   a.p10.recheck.ranking_match=false
-  el('nav-scan').click()
+  strategyPage(d,'lab')
   assert.match(el('p10-track').textContent,/複核有差異/)
   assert.match(query('x021'),/觀察排名由第 21 名變為第 22 名/)
   assert.doesNotMatch(el('p10-track').textContent,/排名同市況不變/)
   a.p10.recheck.ranking_match=true
   a.p10.recheck.issues=['COVERAGE']
-  el('nav-scan').click()
+  strategyPage(d,'lab')
   assert.match(el('p10-track').textContent,/複核資料未齊/)
   assert.doesNotMatch(query('extra'),/同日重掃時/)
   assert.doesNotMatch(el('p10-track').textContent,/排名同市況不變/)
   delete a.p10.recheck
   for(const field of ['observed','digest','day','version']){
    a.p10_lookup={...view,[field]:'stale'}
-   el('nav-scan').click()
+   strategyPage(d,'lab')
    assert.equal(el('p10-find'),null)
   }
   a.p10_lookup=view
   a.p10.ready=false
-  el('nav-scan').click()
+  strategyPage(d,'lab')
   assert.equal(el('p10-find'),null)
   assert.deepEqual(errors,[])
  }finally{w.close()}
@@ -785,8 +814,9 @@ test('drawdown panel reads research only, rejects stale observations and does no
   const select=(key,v)=>{el(key).value=v;el(key).dispatchEvent(new w.Event('change',{bubbles:true}))}
   el('nav-scan').click()
   const before=priorityCodes(d)
-  el('nav-auto').click()
+  strategyPage(d,'holdings')
   const old=el('research-strategy').value
+  strategyPage(d)
   el('dd-lab').querySelector('summary').click()
   assert.match(el('dd-signal').textContent,/曾經符合/)
   assert.match(el('dd-signal').textContent,/10.67%/)
@@ -825,9 +855,13 @@ test('drawdown panel reads research only, rejects stale observations and does no
   }
   assert.match(el('dd-result').textContent,/第二個交易日/)
   assert.match(el('dd-result').textContent,/風控/)
+  assert.equal(el('research-strategy'),null)
+  strategyPage(d,'holdings')
   assert.equal(el('research-strategy').value,old)
   el('nav-scan').click()
   assert.deepEqual(priorityCodes(d),before)
+  strategyPage(d,'lab')
+  el('p10-track').querySelector('summary').click()
   el('p10-risk').click()
   assert.equal(el('dd-lab').open,true)
   assert.ok(el('dd-result'))
@@ -879,8 +913,8 @@ test('new scan filters and pages use whole universe and preserve state',async()=
  const {w,d,el,calls,errors}=await simulate()
  try{
   el('nav-scan').click()
-  const ta=d.querySelector('.priority-pick')
-  if(ta)assert.equal(ta.compareDocumentPosition(el('p10-track'))&4,4)
+  assert.equal(el('p10-track'),null)
+  assert.ok(el('priority-route'))
   const stocks=w.__STOCKS__, sample=Object.values(stocks)[0]
   for(const code of Object.keys(stocks))delete stocks[code]
   const codes=Array.from({length:47},(_,i)=>'TST'+String(i+1).padStart(2,'0'))
@@ -892,7 +926,7 @@ test('new scan filters and pages use whole universe and preserve state',async()=
   w.__META__.presets.COMPOSITE_ALPHA=codes
   w.__META__.presets.MAGIC_FORMULA=codes.slice().reverse()
   for(const mode of ['resonance','mm','value']) {
-   el('eng-'+mode).click()
+   moreAnalysis(d,mode)
    assert.equal(el('scan-page').options.length,3)
    assert.equal(d.querySelectorAll('#scan-list .open-stock-btn').length,20)
    assert.equal(el('scan-prev').disabled,true)
@@ -1258,5 +1292,176 @@ test('Wyckoff separates entering the price zone from a confirmed test, using the
     pending:{day,target:'TEST',left:5,low,checks:test}}
   assert.match(lookup().querySelector('.wy-checks').textContent,/未確認縮量再測.*Spring 後.*1\.00 倍/s)
   assert.equal(calls.some(c=>c.path==='/api/mcp'||c.path==='/charts'),false)
+  assert.deepEqual(errors,[])
+})
+
+test('daily route, risk limits and one ranking agree across home, header and strategy in both markets',async t=>{
+  const {w,d,el,errors,calls}=await simulate()
+  t.after(()=>w.close())
+  for(const [side,label,cap,risk] of [['BEAR','熊市防守','25%','減半'],['BULL','牛市進取','100%','正常']]){
+    const a=mockClose(w,side)
+    a.quote_recovery=null
+    el('nav-core').click()
+    assert.equal(el('hdr-regime-pill').textContent,label)
+    el('market-route').open=true
+    el('home-strategy').click()
+    assert.equal(d.activeElement.dataset.asub,'main')
+    assert.equal(el('rule-title').textContent,label)
+    assert.equal(el('current-strategy').dataset.side,side)
+    assert.deepEqual(Array.from(d.querySelectorAll('.rule-values dd'),n=>n.textContent),[cap,risk])
+    assert.match(el('current-strategy').textContent,/只供觀察/)
+    assert.equal(el('rule-switch').open,false)
+    assert.equal(el('dd-lab').open,false)
+    assert.equal(d.querySelector('#research-strategy, #p10-track, #study-model, #regime-study'),null)
+    el('rule-picks').click()
+    assert.equal(el('priority-route').dataset.side,side)
+    assert.equal(el('eng-priority').getAttribute('aria-pressed'),'true')
+    assert.equal(el('p10-track'),null)
+    assert.equal(priorityCodes(d).includes('RISK'),side==='BULL')
+    a.entry_ready=true
+    el('hdr-regime-pill').click()
+    assert.match(el('current-strategy').textContent,/排名已更新/)
+    a.intraday={session:a.quote_reference_session}
+    el('nav-auto').click()
+    assert.match(el('current-strategy').textContent,/沿用上次收市/)
+    assert.match(el('current-strategy').textContent,/只供觀察/)
+  }
+  assert.deepEqual(calls.map(c=>c.path),['/snapshot'])
+  assert.deepEqual(errors,[])
+})
+
+test('missing verification, unsynchronised lists, recovery and no qualifying stocks never present a fresh entry',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  const a=mockClose(w,'BEAR')
+  a.entry_ready=true
+  a.quote_recovery=null
+  a.session_confirmed=false
+  strategyPage(d)
+  assert.equal(el('current-strategy').dataset.side,'UNKNOWN')
+  assert.equal(el('rule-switch'),null)
+  assert.equal(el('current-strategy').querySelector('.rule-values'),null)
+  assert.match(el('current-strategy').textContent,/排名暫停/)
+  el('rule-picks').click()
+  assert.deepEqual(priorityCodes(d),[])
+  a.session_confirmed=true
+  a.strategy_candidates.side='BULL'
+  strategyPage(d)
+  assert.match(el('current-strategy').textContent,/未同步/)
+  a.strategy_candidates.side='BEAR'
+  a.quote_recovery=true
+  strategyPage(d)
+  assert.match(el('current-strategy').textContent,/只供觀察/)
+  a.quote_recovery=null
+  a.strategy_candidates.by_mode={}
+  strategyPage(d)
+  assert.match(el('current-strategy').textContent,/本輪未有同時符合/)
+  el('rule-picks').click()
+  assert.match(el('priority-route').textContent,/只供觀察/)
+  assert.deepEqual(priorityCodes(d),[])
+  assert.deepEqual(calls.map(c=>c.path),['/snapshot'])
+  assert.deepEqual(errors,[])
+})
+
+test('switching grouped ledgers, trade logs or research does not change the daily list or open a broker connection',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  mockClose(w,'BEAR')
+  el('nav-scan').click()
+  const before=priorityCodes(d)
+  assert.ok(before.length>1)
+  strategyPage(d,'holdings')
+  const picker=el('research-strategy')
+  const expected=Object.keys(initial.meta.system_portfolios).sort()
+  assert.deepEqual(Array.from(picker.options,opt=>opt.value).sort(),expected)
+  assert.equal(picker.querySelectorAll(':scope > option').length,0)
+  if(expected.includes('BLEND_FULL')){
+    const group=picker.querySelector('option[value="BLEND_FULL"]').parentElement
+    assert.equal(group, picker.querySelector('option[value="BLEND_CASH"]').parentElement)
+    assert.match(group.label,/倉位預算/)
+  }
+  const other=expected.find(k=>k!==picker.value)
+  assert.ok(other)
+  picker.value=other
+  picker.dispatchEvent(new w.Event('change'))
+  assert.equal(el('research-strategy').value,other)
+  assert.equal(d.activeElement,el('research-strategy'))
+  for(const name of ['trades','holdings']){
+    d.querySelector('[data-paper="'+name+'"]').click()
+    assert.equal(d.querySelector('[data-paper][aria-pressed="true"]').dataset.paper,name)
+    assert.equal(el('research-strategy').value,other)
+    assert.equal(el('p10-track'),null)
+  }
+  d.querySelector('[data-asub="lab"]').click()
+  assert.equal(el('research-strategy').value,other)
+  for(const id of ['lab-study','p10-track','lab-compare','lab-stress'])assert.equal(el(id).open,false)
+  assert.equal(el('current-strategy'),null)
+  el('hdr-regime-pill').click()
+  assert.equal(el('research-strategy'),null)
+  assert.equal(el('current-strategy').dataset.side,'BEAR')
+  el('rule-picks').click()
+  assert.deepEqual(priorityCodes(d),before)
+  assert.deepEqual(calls.map(c=>c.path),['/snapshot'])
+  assert.deepEqual(errors,[])
+})
+
+test('Wyckoff stays one tap away and advanced analysis can be dismissed without losing the daily list',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  mockClose(w,'BULL')
+  el('nav-scan').click()
+  const before=priorityCodes(d)
+  assert.ok(before.length)
+  assert.equal(el('scan-other').hidden,true)
+  assert.equal(el('scan-more').getAttribute('aria-controls'),'scan-other')
+  assert.equal(d.querySelectorAll('.priority-toolbar button').length,3)
+  el('scan-more').click()
+  el('eng-value').focus()
+  el('eng-value').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+  assert.equal(el('scan-other').hidden,true)
+  assert.equal(d.activeElement,el('scan-more'))
+  assert.deepEqual(priorityCodes(d),before)
+  el('eng-wy').click()
+  assert.equal(el('eng-wy').getAttribute('aria-pressed'),'true')
+  assert.equal(el('scan-other').hidden,true)
+  assert.equal(el('p10-track'),null)
+  for(const mode of ['resonance','mm','value']){
+    moreAnalysis(d,mode)
+    assert.equal(d.activeElement,el('scan-more'))
+    assert.equal(el('eng-'+mode).getAttribute('aria-pressed'),'true')
+    assert.equal(el('p10-track'),null)
+  }
+  el('scr-search').value='AAA'
+  el('scr-search').dispatchEvent(new w.Event('input'))
+  el('nav-auto').click()
+  el('rule-picks').click()
+  assert.equal(el('scr-search').value,'')
+  assert.equal(el('scan-more').getAttribute('aria-pressed'),'false')
+  assert.deepEqual(priorityCodes(d),before)
+  assert.deepEqual(calls.map(c=>c.path),w.__META__.full_market_audit.archive_url?['/snapshot','./scan-index.json']:['/snapshot'])
+  assert.deepEqual(errors,[])
+})
+
+test('a close without paper history or stress matrices still opens the daily strategy and independent studies',async t=>{
+  const {system_portfolios,backtest}=initial.meta
+  let sim
+  try {
+    delete initial.meta.system_portfolios
+    delete initial.meta.backtest
+    sim=await simulate()
+  } finally {
+    Object.assign(initial.meta,{system_portfolios,backtest})
+  }
+  const {w,d,el,errors}=sim
+  t.after(()=>w.close())
+  mockClose(w,'BULL')
+  strategyPage(d)
+  assert.equal(el('current-strategy').dataset.side,'BULL')
+  strategyPage(d,'holdings')
+  assert.match(el('jarvis-scroll').textContent,/未有紙上組合紀錄/)
+  strategyPage(d,'lab')
+  assert.ok(el('p10-track'))
+  assert.match(el('lab-stress').textContent,/未有壓力測試數據/)
+  assert.equal(el('btn-rerun-mc'),null)
   assert.deepEqual(errors,[])
 })

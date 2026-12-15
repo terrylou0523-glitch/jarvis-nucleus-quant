@@ -16,6 +16,26 @@ import statistics, math
 from app.forward_research import ET, MODES, ranked_candidates, replay
 
 
+def can_finish_observation(prior, scan, ready):
+    """Only replace an incomplete observation before its first possible fill."""
+    day = scan["as_of_date"]
+    if not ready or prior.get("date") != day or prior.get("ready") is not False:
+        return False
+    from app.p10_tracking import when
+    from app.scan_clock import parse
+
+    captured = parse(prior.get("captured_at"))
+    start = parse(scan.get("started_at"))
+    completed = parse(scan.get("completed_at"))
+    if not (captured and start and completed and captured <= start <= completed):
+        return False
+    try:
+        close, _, opening = when(day)
+    except (ValueError, TypeError, OverflowError):
+        return False
+    return close <= start and completed < opening
+
+
 def strategy_candidates(day, side, targets):
     """Expose the ranked ticker lists for this close without any order parameters."""
     return {
@@ -326,10 +346,7 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         and bool(scan.get("regime", {}).get("new_entries_allowed", False))
         and scan.get("regime", {}).get("source") == "YAHOO_FINANCE_LIVE",
     )
-    same_day = history and history[-1]["date"] == day
-    upgrade = (
-        same_day and history[-1].get("ready") is False and ready and started[:10] == day
-    )
+    upgrade = bool(history) and can_finish_observation(history[-1], scan, ready)
     if audit.get("session_confirmed") and not audit.get("intraday") and (not audit["daily_observation"] or upgrade):
         if upgrade:
             history.pop()

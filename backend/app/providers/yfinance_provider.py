@@ -13,6 +13,7 @@ import yfinance as yf
 from app.db import compute_available_date
 from app.providers.base import MarketDataProvider, ProviderFetchResult
 from app.providers.external_api_provider import _map_sector
+from app.screen_metadata import same_session_info
 
 
 def _pick(df: pd.DataFrame | None, col: Any, candidates: list[str], default: float = 0.0) -> float:
@@ -135,9 +136,24 @@ class YFinanceProvider(MarketDataProvider):
                 return ProviderFetchResult(t, False, self.name, "No completed daily bars")
 
             disclosed=getattr(self,"disclosed",{}).get(t)
+            screen_info = None
+            session = getattr(self, "session", None)
+            if (
+                incremental and not disclosed and session
+                and hist.index[-1].date().isoformat() == session
+                and getattr(self, "verified_statements", {}).get(t)
+                and getattr(self, "filing_dates", {}).get(t, {}).get("checked") == session
+                and t not in ("AAPL", "NVDA", "KLAC")
+            ):
+                screen_info = same_session_info(
+                    getattr(self, "screen_quotes", {}).get(t),
+                    previous, session, float(hist["Close"].iloc[-1]), now_et.to_pydatetime(),
+                )
             info: dict[str, Any] = {}
             try:
-                if disclosed:
+                if screen_info:
+                    info = screen_info
+                elif disclosed:
                     # The screener already supplied the exchange, price and market cap.
                     info=dict(shortName=disclosed.get("company_name"),exchange=disclosed.get("exchange"),
                               currency="USD",sector=disclosed.get("sector"),
@@ -158,6 +174,7 @@ class YFinanceProvider(MarketDataProvider):
 
             sec = {
                 "incremental": incremental,
+                "screen_metadata": bool(screen_info),
                 "ticker": t,
                 "company_name": info.get("shortName") or info.get("longName") or t,
                 "exchange": info.get("exchange") or "US",

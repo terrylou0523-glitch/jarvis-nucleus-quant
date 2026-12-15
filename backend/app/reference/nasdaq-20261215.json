@@ -1,0 +1,37 @@
+{
+  "AAPL": {
+    "lastSalePrice": "$327.63",
+    "lastTradeTimestamp": "Closed at Dec 15, 2026 4:00 PM ET",
+    "observed": "2026-12-15T23:31:19.842285+00:00",
+    "sha256": "af878f700de6d254d7ccf8739f4b0f041b97de0e10eb53c8deabc1d08cd3a8b7",
+    "url": "https://api.nasdaq.com/api/quote/AAPL/info?assetclass=stocks"
+  },
+  "BYND": {
+    "lastSalePrice": "$10.70",
+    "lastTradeTimestamp": "Closed at Dec 15, 2026 4:00 PM ET",
+    "observed": "2026-12-15T23:31:20.768341+00:00",
+    "sha256": "c28940df1bcead90e86626f2aad6b2b3edf96333e85dd2d3d92644ef75ffb248",
+    "url": "https://api.nasdaq.com/api/quote/BYND/info?assetclass=stocks"
+  },
+  "KLAC": {
+    "lastSalePrice": "$132.66",
+    "lastTradeTimestamp": "Closed at Dec 15, 2026 4:00 PM ET",
+    "observed": "2026-12-15T23:31:21.640613+00:00",
+    "sha256": "0d459f124f47ff60908a302ae87678a576b40f12d6566ed9d971daa1fcd913de",
+    "url": "https://api.nasdaq.com/api/quote/KLAC/info?assetclass=stocks"
+  },
+  "NVDA": {
+    "lastSalePrice": "$119.13",
+    "lastTradeTimestamp": "Closed at Dec 15, 2026 4:00 PM ET",
+    "observed": "2026-12-15T23:31:22.382151+00:00",
+    "sha256": "a49f8871e7dc535e340aece971281c9164fa67e60bf21dd9374c0acd24c5f25b",
+    "url": "https://api.nasdaq.com/api/quote/NVDA/info?assetclass=stocks"
+  },
+  "SPY": {
+    "lastSalePrice": "$688.535",
+    "lastTradeTimestamp": "Closed at Dec 15, 2026 4:00 PM ET",
+    "observed": "2026-12-15T23:31:23.127210+00:00",
+    "sha256": "bad6a8ba2655fc550cc6d5b1de40d511f831b3a244bb173e49ad6fe4f9447b6b",
+    "url": "https://api.nasdaq.com/api/quote/SPY/info?assetclass=etf"
+  }
+}

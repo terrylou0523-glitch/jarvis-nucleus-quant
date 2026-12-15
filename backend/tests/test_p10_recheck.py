@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import json
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
@@ -84,14 +85,25 @@ def test_hold_cannot_be_lifted_by_a_single_feed_or_prior_day():
     assert not tracking.verify_closes(audit, DAY, ["AB"], {}, lambda t, d: 100.0)[0]
 
 
-def test_dated_exchange_evidence_does_not_roll_forward(monkeypatch):
+def test_dated_exchange_evidence_does_not_roll_forward(monkeypatch, tmp_path):
     def fail(*_):
         raise OSError("offline")
 
     monkeypatch.setattr(public_sources, "download", fail)
+    source = Path(public_sources.__file__).parent / "reference"
+    local = tmp_path / "reference"
+    local.mkdir()
+    monkeypatch.setattr(public_sources, "__file__", str(tmp_path / "public_sources.py"))
+    filename = "nasdaq-20261214.json"
+    (local / filename).write_bytes((source / filename).read_bytes())
     for sym, value in [("KLAC", 135.3), ("NVDA", 123.55), ("AAPL", 332.63)]:
         assert public_sources.exchange_close(sym, DAY) == value
         assert public_sources.exchange_close(sym, "2026-12-15") is None
+    filename = "nasdaq-20261215.json"
+    (local / filename).write_bytes((source / filename).read_bytes())
+    for sym, value in [("KLAC", 132.66), ("NVDA", 119.13), ("AAPL", 327.63)]:
+        assert public_sources.exchange_close(sym, "2026-12-15") == value
+        assert public_sources.exchange_close(sym, "2026-12-16") is None
 
 
 def test_spy_change_disagreement():

@@ -22,6 +22,7 @@ from app.providers.external_api_provider import FMPProvider
 from app.market_policy import fair_queue, history_dir, coverage, waiting_counts, reference_for_day, MIN_COVERAGE
 from app.filing_index import reconcile_dates, refresh_index, supplement_filing
 from app.market_input_cache import MarketInputCache
+from app.screen_metadata import snapshot as quote_snapshot
 from app.disclosures import eligible, load_pack, replace_statements, evidence as disclosure_evidence, fund_score
 from app.listing_directory import listed_equities
 from app.providers.yfinance_provider import YFinanceProvider
@@ -598,6 +599,7 @@ def _screen_panel(roster,quotes,reference_day,repair,elapsed,pages,total_reporte
                 "chg_52w_pct": float(item["fiftyTwoWeekChangePercent"]) if item.get("fiftyTwoWeekChangePercent") is not None else None,
                 "tag": tag,
                 "sector": item.get("sector") or item.get("sectorKey"),
+                "_metadata": quote_snapshot(item) if not recovery else {},
             })
 
     decisions = {}
@@ -699,6 +701,9 @@ def _ingest_live_market_batch(
     annual_repairs,restored={},{}
     accepted={}
     provider = YFinanceProvider()
+    provider.screen_quotes = {
+        row["ticker"]: row.pop("_metadata", {}) for row in extra_discovered or []
+    }
     observed_at = _now_utc()
     cache = MarketInputCache(os.environ.get("SCAN_INPUT_CACHE"),observed_at,session)
     provider.previous=cache.previous
@@ -834,6 +839,10 @@ def _ingest_live_market_batch(
     from app.sec_facts import enrich
     evidence=enrich(accepted,filings,session,history_dir(),services) if session else {}
     services.stats["incremental"]=sum(bool((getattr(r,"security",None) or {}).get("incremental")) for t,r in accepted.items() if t not in reused)
+    services.stats["screen_metadata"] = sum(
+        bool((getattr(r, "security", None) or {}).get("screen_metadata"))
+        for t, r in accepted.items() if t not in reused
+    )
     for t,result in accepted.items():
         sources[t]=getattr(result,"source","yfinance")
         bars=result.daily_bars
@@ -968,6 +977,7 @@ def run_full_market_scan(
         for item in candidates:
             t=item["ticker"]
             if t not in funds:continue
+            item.pop("_metadata", None)
             record=full_audit["decisions"][t]
             record["model"]="NPORT"
             score=fund_score(funds[t],record,session)

@@ -253,6 +253,8 @@ def reusable_statements(day, filings, annual_repairs=None):
                 continue
             if any(r[1] > saved["date"] for r in filings[t]["reports"]):
                 continue
+            if any(saved["date"] < filed <= day for filed, _ in filings[t].get("events", [])):
+                continue
             previous[t] = [{k: v for k, v in s.items() if k != "id"} for s in current]
     return previous
 

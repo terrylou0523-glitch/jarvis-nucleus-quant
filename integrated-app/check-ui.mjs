@@ -1213,3 +1213,50 @@ test('global search includes verified price-only names and explains exclusions w
   assert.equal(calls.some(c=>c.path==='/charts'||c.path==='/api/mcp'),false)
   assert.deepEqual(errors,[])
 })
+
+test('Wyckoff separates entering the price zone from a confirmed test, using the current close only',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  const panel=wyMock(w).wyckoff,day=panel.day
+  const x=w.__STOCKS__.AAPL.wyckoff
+  const test={window:true,zone:true,inside:true,volume:true,relative:false,range:false}
+  const low=x.s+0.35*(x.r-x.s)
+  const pending={day,target:'ST',left:6,low,checks:test}
+  const item={...x,phase:'A',rv:1.17,events:x.events.slice(0,2),pending}
+  panel.extra.UNRANK={...item,name:'Unranked'}
+  const lookup=()=>{
+    el('open-lookup').click()
+    const box=el('lookup-query')
+    box.value='UNRANK';box.dispatchEvent(new w.Event('input'))
+    d.querySelector('#lookup-options [data-match="UNRANK"]').click()
+    return el('lookup-options')
+  }
+  el('nav-core').click()
+  const result=lookup(),checks=result.querySelector('.wy-checks')
+  assert.match(result.querySelector('.wy-explain').textContent,/已入測試區.*1\.17 倍.*1\.10 倍.*未收窄/)
+  assert.match(checks.textContent,/點解未確認二次測試.*最多可再觀察 6 個交易日/s)
+  assert.equal(checks.querySelectorAll('.wy-line').length,6)
+  checks.querySelector('summary').click()
+  assert.ok(checks.open)
+  assert.equal(checks.querySelectorAll('.wy-miss').length,2)
+  el('lookup-close').click()
+  for(const [obj,key,invalid] of [[pending,'day',panel.days[88]],[pending,'target','TEST'],
+      [pending,'left',12],[pending,'low',x.close*2],[test,'volume','false'],[test,'range',null]]){
+    const saved=obj[key]
+    obj[key]=invalid
+    const rerender=lookup()
+    assert.equal(rerender.querySelector('.wy-checks'),null)
+    assert.doesNotMatch(rerender.querySelector('.wy-explain').textContent,/已入測試區/)
+    obj[key]=saved
+    el('lookup-close').click()
+  }
+  panel.extra.UNRANK={...x,pending:{day,target:'SOS',left:55,low,checks:{
+      window:true,level:false,up:true,position:false,relative:false,range:false}}}
+  assert.match(lookup().querySelector('.wy-checks').textContent,/未確認放量突破.*上三分之一.*1\.30 倍/s)
+  el('lookup-close').click()
+  panel.extra.UNRANK={...x,events:[...x.events.slice(0,3),['SPRING',panel.days[84],x.s*.99,1.35,1.03]],
+    pending:{day,target:'TEST',left:5,low,checks:test}}
+  assert.match(lookup().querySelector('.wy-checks').textContent,/未確認縮量再測.*Spring 後.*1\.00 倍/s)
+  assert.equal(calls.some(c=>c.path==='/api/mcp'||c.path==='/charts'),false)
+  assert.deepEqual(errors,[])
+})

@@ -71,6 +71,43 @@ class Step(NamedTuple):
         return Event(code, self.bar.day, price, self.rv, self.spread, peak_day)
 
 
+def secondary_checks(x: Step, age: int, sc: Bar, r: float, unit: float):
+    """Conditions after AR. Test price, absolute volume and relative volume separately."""
+    b, s = x.bar, sc.low
+    return {
+        "window": 5 <= age <= 35,
+        "zone": s - 0.5 * unit <= b.low <= s + 0.40 * (r - s),
+        "inside": s <= b.close <= r,
+        "volume": b.volume <= 0.85 * sc.volume,
+        "relative": x.rv <= 1.1,
+        "range": b.high - b.low < sc.high - sc.low,
+    }
+
+
+def breakout_checks(x: Step, age: int, r: float, unit: float):
+    """A close after ST can qualify with or without a prior Spring."""
+    return {
+        "window": age >= 15,
+        "level": x.bar.close > r + 0.2 * unit,
+        "up": x.bar.close > x.previous,
+        "position": x.position >= 2 / 3,
+        "relative": x.rv >= 1.3,
+        "range": x.spread >= 1.2,
+    }
+
+
+def spring_checks(x: Step, elapsed: int, spring: Bar, s: float, r: float):
+    b = x.bar
+    return {
+        "window": 1 <= elapsed <= 10,
+        "zone": spring.low < b.low <= s + 0.40 * (r - s),
+        "inside": s <= b.close <= r,
+        "volume": b.volume < spring.volume,
+        "relative": x.rv <= 1,
+        "range": b.high - b.low < spring.high - spring.low,
+    }
+
+
 @dataclass(slots=True)
 class Cycle:
     """Each qualifying low is an independent hypothesis with fixed price levels."""
@@ -166,13 +203,7 @@ class Cycle:
         if (
             self.st is not None
             and age >= 15
-            and (
-                b.close > r + 0.2 * u
-                and b.close > x.previous
-                and x.position >= 2 / 3
-                and x.rv >= 1.3
-                and x.spread >= 1.2
-            )
+            and all(breakout_checks(x, age, r, u).values())
         ):
             self.sos = x
             self.mark("D", x.event("SOS", b.close))
@@ -187,14 +218,7 @@ class Cycle:
         if self.st is None:
             if age > 35:
                 return False
-            if (
-                age >= 5
-                and s - 0.5 * u <= b.low <= s + 0.40 * width
-                and b.close <= r
-                and b.volume <= 0.85 * self.sc.volume
-                and x.rv <= 1.1
-                and b.high - b.low < self.sc.high - self.sc.low
-            ):
+            if all(secondary_checks(x, age, self.sc, r, u).values()):
                 self.st = x
                 self.mark("B", x.event("ST", b.low))
             return True
@@ -207,13 +231,8 @@ class Cycle:
             return True
         if b.close <= r and age >= 15 and since >= 3:
             if self.spring is not None:
-                sp = self.spring.bar
-                if (
-                    sp.low < b.low <= s + 0.4 * width
-                    and b.volume < sp.volume
-                    and x.rv <= 1
-                    and b.high - b.low < sp.high - sp.low
-                ):
+                elapsed = i - self.spring.index
+                if all(spring_checks(x, elapsed, self.spring.bar, s, r).values()):
                     self.mark("C", x.event("TEST", b.low))
                     self.spring = None
             elif self.phase == "B":

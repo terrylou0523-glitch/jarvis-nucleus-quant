@@ -596,6 +596,10 @@
     .wy-more[open]{padding-bottom:6px}
     .wy-more a{display:inline-block;margin-top:7px;text-decoration:underline}
     .wy-more .wy-line{padding:4px 0}
+    .wy-checks .wy-line{flex-wrap:nowrap;gap:12px}
+    .wy-checks .wy-line b{flex:none}
+    .wy-checks .wy-miss{color:#ffd186}
+    .wy-checks .wy-line:last-of-type{margin-bottom:6px}
     .wy-breadth>.wy-line{margin-bottom:9px}
     .wy-distribution b{color:#eef7ff}
     .wy-distribution{margin-bottom:8px}
@@ -1718,16 +1722,58 @@
         const tag=wyLast(x)[0],phase=x.phase==='X'?'':x.phase+' · ';
         return phase+({SPRING:'Spring 待測',TEST:'縮量再測',HL:'較高低位',LPS:'縮量回踩',SOS:'放量突破',FALSE:'突破失敗',LOST:'失守支持'}[tag]||wyStages[x.phase]);
       }
+      // Only render same-close checks from the scorer. Never infer a pass from a rounded label.
+      function wyPending(x){
+        const q=x?.pending,last=wyLast(x)?.[0];
+        if(!q||q.day!==META.as_of_date||!Number.isFinite(q.low)||q.low<=0||q.low>x.close
+          ||!Number.isInteger(q.left)||q.left<0||q.left>84-x.age||!q.checks)return null;
+        const target=x.phase==='A'&&last==='AR'?'ST':x.phase==='B'||x.phase==='C'?(last==='SPRING'?'TEST':'SOS'):null;
+        if(!target||target!==q.target)return null;
+        const prior=target==='SOS'?x.events[2]:wyLast(x);
+        if(!prior||prior[1]>=q.day)return null;
+        if(target==='ST'&&q.left!==35-x.age)return null;
+        if(target==='TEST'&&q.left!==Math.min(84-x.age,10-(89-wyBoard()?.days?.indexOf(prior[1]))))return null;
+        if(target==='SOS'&&q.left!==84-x.age)return null;
+        const keys=target==='SOS'?['window','level','up','position','relative','range']:['window','zone','inside','volume','relative','range'];
+        if(keys.some(k=>typeof q.checks[k]!=='boolean')||keys.every(k=>q.checks[k]))return null;
+        return {target,keys,checks:q.checks,low:q.low,left:q.left,day:q.day};
+      }
+      function wyCheckList(x){
+        const q=wyPending(x);
+        if(!q)return '';
+        const test=q.target==='TEST',level=wyPrice(x.r+.2*x.unit);
+        const lines=q.target==='SOS'?
+          ['賣壓高峰後至少 15 個交易日','收市高過 $'+level,'收市高過上一交易日','收喺全日幅度上三分之一','量比至少 1.30 倍','高低幅比至少 1.20 倍']:
+          test?['Spring 後第 1 至 10 個交易日','低位高過 Spring 低位，處於區間下四成','收市喺支持同阻力之間','成交量低過 Spring 當日','量比不高於 1.00 倍','高低幅窄過 Spring 當日']:
+          ['賣壓高峰後第 5 至 35 個交易日','低位落喺二次測試區','收市喺支持同阻力之間','成交量不超過賣壓高峰嘅 85%','量比不高於 1.10 倍','高低幅窄過賣壓高峰當日'];
+        const limit=q.left?'最多可再觀察 '+q.left+' 個交易日。':'本次觀察期已屆滿。';
+        return `<details class="wy-more wy-checks"><summary>點解未確認${wyNames[q.target]}？</summary>
+          <p class="wy-small">${esc(q.day)} 收市 · ${limit}</p>
+          ${q.keys.map((k,i)=>`<div class="wy-line"><span>${lines[i]}</span><b class="${q.checks[k]?'gain':'wy-miss'}">${q.checks[k]?'符合':'未達'}</b></div>`).join('')}
+          <p class="wy-small">量比 ${x.rv.toFixed(2)} 倍 · 高低幅比 ${x.spread.toFixed(2)} 倍<br>以未四捨五入嘅數據核對，條件要同日成立。</p></details>`;
+      }
       function wyNext(x){
         const last=wyLast(x)?.[0],p=wyPrice;
         if(x.phase==='-')return '近 85 個交易日未見仍然有效嘅吸籌結構。先等跌勢中出現放量、波幅擴大及收離低位，再觀察反彈。';
         if(x.phase==='X')return last==='FALSE'?'收市跌返入原區間，之前嘅突破已失效。等新結構形成。':'收市已失守原先支持，今輪吸籌假設失效。等重新止跌。';
+        const q=wyPending(x);
+        if(q&&q.target==='ST'){
+          const zone='$'+p(x.s-.5*x.unit)+' 至 $'+p(x.s+.4*(x.r-x.s));
+          const now='今輪低位 $'+p(q.low)+(q.checks.zone?' 已入':' 未入')+'測試區（'+zone+'）。';
+          if(!q.left)return now+'限期內未通過二次測試。';
+          if(!q.checks.relative&&x.rv>1.1)return now+'量比 '+x.rv.toFixed(2)+' 倍，高過 1.10 倍上限。'+(q.checks.range?'':'高低幅亦未收窄。');
+          if(!q.checks.range)return now+'高低幅仍要窄過賣壓高峰當日。';
+          if(!q.checks.volume)return now+'成交量仍要降到賣壓高峰嘅 85% 或以下。';
+          if(!q.checks.window)return now+'最快喺賣壓高峰後第 5 個交易日先可以確認。';
+          return now+'要同時縮量、收窄波幅，收市守住支持。';
+        }
+        if(q&&!q.left)return q.target==='TEST'?'今次 Spring 喺限期內未通過縮量再測。':'原本嘅觀察期已完結，未見放量突破。';
         if(x.warning==='WEAK_BREAK')return '收市高過阻力，但未符合放量轉強條件。留意會唔會跌返入區間。';
         if(x.warning==='REENTRY')return '收市跌返入區間。再收低於原阻力，突破就失效。';
         if(x.warning==='REJECTED')return '盤中穿過阻力後放量回落，留意上方沽壓。';
         if(last==='SC')return '留意有冇反彈至 $'+p(x.s+2*x.unit)+' 或以上。要等高位後回落先可以確定阻力。';
-        if(last==='AR')return '下一步睇低位會否回到 $'+p(x.s-.5*x.unit)+' 至 $'+p(x.s+.4*(x.r-x.s))+'，同時量縮、波幅收窄，收市守住支持。';
-        if(last==='SPRING')return '跌穿後已收復。等 10 個交易日內縮量再測，低位要高過 Spring 低位 $'+p(wyLast(x)[2])+'。';
+        if(last==='AR')return '二次測試要求低位喺 $'+p(x.s-.5*x.unit)+' 至 $'+p(x.s+.4*(x.r-x.s))+'，同時量縮、波幅收窄，收市守住支持。';
+        if(last==='SPRING')return '跌穿後已收復。喺 Spring 後 10 個交易日內留意縮量再測，低位要高過 Spring 低位 $'+p(wyLast(x)[2])+'。';
         if(x.phase==='B'||x.phase==='C')return (last==='EXPIRED'?'上次 Spring 未通過限時再測。':'')+'下一步睇收市能否突破 $'+p(x.r+.2*x.unit)+'，成交量達 1.3 倍、波幅達 1.2 倍，並強勢收高。';
         if(last==='SOS')return '留意回落到原阻力附近，成交量同波幅有冇收窄，收市能否企穩。';
         if(last==='LPS')return '回踩暫時守得住。下一步睇能否連續 5 日收喺原阻力之上，再突破放量日高位。';
@@ -1769,7 +1815,7 @@
             ${['前段下跌，創低及回撤達標','成交量達平時 1.5 倍','高低幅達平時 1.2 倍','收市離最低位至少全日幅度三成'].map((label,i)=>`<div class="wy-line"><span>${label}</span><b class="${x.sc[i]?'gain':'wy-small'}">${x.sc[i]?'符合':'未達'}</b></div>`).join('')}
             <p class="wy-small">四項同時成立先標記 SC。之後仍要觀察反彈同回測。</p></details>`;
         }
-        return `<div class="wy-events"><h4>結構紀錄</h4>${x.events.map(([code,date,price,rv,spread,peak],i)=>
+        return wyCheckList(x)+`<div class="wy-events"><h4>結構紀錄</h4>${x.events.map(([code,date,price,rv,spread,peak],i)=>
           `<div class="wy-event" data-date="${esc(date)}"><b>${i+1}</b><div><strong>${esc(date.slice(5))}　${wyNames[code]}${code.length<=3?' '+code:''}</strong>
           <small>${wyShort(date)?'半日市 · ':''}${peak?'反彈高位喺 '+esc(peak.slice(5))+' 出現，回落後確認':'量 '+rv.toFixed(2)+' 倍 · 幅 '+spread.toFixed(2)+' 倍'}</small></div><span>$${wyPrice(price)}</span></div>`
         ).join('')}</div>`;

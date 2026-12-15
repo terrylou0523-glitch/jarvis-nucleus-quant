@@ -11,7 +11,18 @@ from pathlib import Path
 from statistics import fmean, median
 
 from app.p10_market import positive, valid_quote
-from app.wyckoff import CHART, MARKET, VERSION, WINDOW, Bar, replay
+from app.wyckoff import (
+    CHART,
+    MARKET,
+    MAX_AGE,
+    VERSION,
+    WINDOW,
+    Bar,
+    breakout_checks,
+    replay,
+    secondary_checks,
+    spring_checks,
+)
 
 LOG = logging.getLogger(__name__)
 
@@ -86,6 +97,44 @@ def candles(rows, days):
     return out, None
 
 
+def next_check(bars, reading, step):
+    """Explain a pending test at this close. Never score or forecast an event.
+
+    An earlier AR, ST or Spring is required. On the confirming close for that
+    precursor the next test cannot yet have been observed. Use the same full
+    precision bars and predicates as replay, before rounding for the interface.
+    """
+    if reading.phase not in ("A", "B", "C") or not reading.resistance:
+        return None
+    last = reading.events[-1]
+    age, r, unit = reading.age, reading.resistance, reading.unit
+    if last.code == "AR":
+        if last.day == step.bar.day:
+            return None
+        sc = bars[step.index - age]
+        flags = secondary_checks(step, age, sc, r, unit)
+        target, left = "ST", 35 - age
+    elif last.code == "SPRING":
+        if last.day == step.bar.day:
+            return None
+        start = next(i for i, b in enumerate(bars) if b.day == last.day)
+        elapsed = step.index - start
+        flags = spring_checks(step, elapsed, bars[start], reading.support, r)
+        target, left = "TEST", min(10 - elapsed, MAX_AGE - age)
+    else:
+        if reading.events[2].day == step.bar.day:
+            return None
+        flags = breakout_checks(step, age, r, unit)
+        target, left = "SOS", MAX_AGE - age
+    return {
+        "target": target,
+        "day": step.bar.day,
+        "low": round(step.bar.low, 4),
+        "left": left,
+        "checks": flags,
+    }
+
+
 def analyse(rows, days, benchmark=None):
     bars, error = candles(rows, days)
     if error:
@@ -135,6 +184,9 @@ def analyse(rows, days, benchmark=None):
         )
         if reading.warning:
             detail["warning"] = reading.warning
+        pending = next_check(bars, reading, x)
+        if pending:
+            detail["pending"] = pending
     else:
         # Observable tests only. Never sum these to a "chance of a bottom".
         top = max(z.close for z in bars[-41:-1])

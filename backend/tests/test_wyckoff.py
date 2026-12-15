@@ -610,3 +610,74 @@ def test_published_supplement_is_confined_to_the_original_observation():
     assert all(len(x["identity"]) == 64 for x in sample.values())
     assert sample["AMZN"]["observation"]["events"][-1][1] == "2026-11-06"
     assert sample["MSFT"]["observation"]["phase"] == "-"
+
+
+def review_path(bars):
+    from app.wyckoff_watch import analyse
+
+    window = bars[-WINDOW:]
+    rows = [[*b, b.close] for b in window]
+    return analyse(rows, [b.day for b in window])[0]
+
+
+def test_secondary_pending_compares_price_volume_and_spread_without_rounding():
+    bars, sc = path(count=6)
+    assert "pending" not in review_path(bars[: sc + 4])  # AR confirmed just now
+    waiting = review_path(bars[: sc + 5])["pending"]
+    assert waiting["target"] == "ST" and waiting["left"] == 31
+    assert not waiting["checks"]["zone"] and not waiting["checks"]["window"]
+    assert review_path(bars)["phase"] == "B"
+    assert "pending" not in review_path(bars)  # ST cannot precede SOS on the same bar
+    bars[-1] = bars[-1]._replace(high=104, volume=110.001)
+    current = review_path(bars)
+    assert current["phase"] == "A" and current["rv"] == 1.10
+    p = current["pending"]
+    assert p["target"] == "ST" and p["day"] == bars[-1].day
+    assert p["low"] == 99 and p["left"] == 30
+    assert p["checks"] == {
+        "window": True,
+        "zone": True,
+        "inside": True,
+        "volume": True,
+        "relative": False,
+        "range": False,
+    }
+    bars[-1] = bars[-1]._replace(high=103.999, volume=110)
+    assert review_path(bars)["phase"] == "B"
+    bars[-1] = bars[-1]._replace(open=102, low=101.001, close=102)
+    assert review_path(bars)["pending"]["checks"]["zone"] is False
+
+
+def test_pending_spring_and_breakout_follow_actual_event_order():
+    bars, sc = path()
+    assert "pending" not in review_path(bars[: sc + 17])
+    pending = review_path(bars[: sc + 18])["pending"]
+    assert pending["target"] == "TEST" and pending["left"] == 9
+    assert pending["checks"]["zone"] is False and pending["checks"]["volume"]
+    ready = review_path(bars[: sc + 20])
+    assert ready["events"][-1][0] == "TEST"
+    assert ready["pending"]["target"] == "SOS"
+    assert not ready["pending"]["checks"]["level"]
+    assert "pending" not in review_path(bars[: sc + 24])
+    assert "pending" not in review_path(bars)
+    bars[sc + 23] = bars[sc + 23]._replace(volume=129.999)
+    pending = review_path(bars[: sc + 24])["pending"]
+    assert pending["target"] == "SOS"
+    assert [k for k, v in pending["checks"].items() if not v] == ["relative"]
+    bars[sc + 23] = bars[sc + 23]._replace(volume=130)
+    assert review_path(bars[: sc + 24])["phase"] == "D"
+
+
+def test_unconfirmed_windows_cannot_be_extended_by_display():
+    bars, sc = path(count=37)
+    for i in range(sc + 4, len(bars)):
+        bars[i] = bars[i]._replace(open=103, high=104, low=102, close=103, volume=100)
+    pending = review_path(bars[: sc + 36])["pending"]
+    assert pending["target"] == "ST" and pending["left"] == 0
+    assert "pending" not in review_path(bars)
+    bars, sc = path(count=28)
+    for i in range(sc + 17, len(bars)):
+        bars[i] = bars[i]._replace(open=103, high=104, low=102, close=103, volume=100)
+    pending = review_path(bars[:-1])["pending"]
+    assert pending["target"] == "TEST" and pending["left"] == 0
+    assert review_path(bars)["pending"]["target"] == "SOS"

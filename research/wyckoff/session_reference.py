@@ -145,11 +145,23 @@ def generate(archive, snapshot, dbfile, ya, dest):
             if signature(report) != signature(item["observation"]):
                 raise ValueError(f"Overlapping signals disagree for {ticker}")
             matched += 1
-        if (
-            rec["wy_state"] == "NO_BARS"
-            and ticker not in snap["stocks"]
+        if ticker in snap["stocks"]:
+            continue
+        # A new verified close can contain corrections to a previous low.
+        # Rebuild from both source panels above, including all prior supplements.
+        # Never relax the identity check or copy a previous result into the file.
+        prior = live["wyckoff"]["extra"].get(ticker)
+        if prior and prior.get("daily_reference") is True:
+            if signature(prior) != signature(item["observation"]):
+                raise ValueError(f"Recomputed reference differs for {ticker}")
+            checks["RECONFIRMED"] += 1
+            rows[ticker] = item
+        elif (
+            not prior
+            and rec["wy_state"] == "NO_BARS"
             and live["wyckoff"]["missing"].get(ticker) == "NO_BARS"
         ):
+            checks["FILLED"] += 1
             rows[ticker] = item
     db.close()
     if not matched or not rows:

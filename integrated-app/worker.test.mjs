@@ -421,3 +421,194 @@ test('chart requests share one fixed URL, including when user data is in query p
  }
  assert.equal((await (await run('/charts?private=yes')).json()).version,'same')
 })
+
+// In-memory stand-in for R2 conditional puts. Fresh requests intentionally omit
+// all browser cookies, as when iOS launches a different isolated WebView.
+function storeFor(t) {
+ const rows=new Map()
+ let count=0
+ env.BUCKET={
+  async head(key){return rows.get(key)||null},
+  async get(key){return rows.get(key)||null},
+  async put(key,content,{onlyIf}={}){
+    if(onlyIf?.etagMatches&&rows.get(key)?.etag!==onlyIf.etagMatches)return null
+    if(onlyIf?.etagDoesNotMatch==='*'&&rows.has(key))return null
+    const entry={etag:String(++count),text:async()=>content}
+    rows.set(key,entry)
+    return entry
+  }
+ }
+ t.after(()=>{delete env.BUCKET})
+ return rows
+}
+async function authorizeSaved(reply=token,mode='portfolio') {
+ const {state,c}=await start(mode)
+ globalThis.fetch=async(url,options)=>{
+   assert.equal(url,'https://webapi.futunn.com/oauth2/token')
+   assert.equal(options.body.get('grant_type'),'authorization_code')
+   return Response.json(reply)
+ }
+ const r=await run('/futu/return?code=test&state='+state,null,c)
+ assert.equal(r.headers.get('location'),'/?auth=ok')
+ assert.ok(!r.headers.getSetCookie().some(x=>x.startsWith('__Host-jfv1session=')))
+}
+const statusOf=async(...args)=>(await run('/status',null,...args)).json()
+test('sealed grant survives a cookie-free restart, is owner-only, never reads balances at startup',async t=>{
+ const rows=storeFor(t)
+ await authorizeSaved()
+ const calls=mcp()
+ const s=await statusOf()
+ assert.equal(s.scope,'quote:read trade:read')
+ assert.ok(s.saved&&s.renewable)
+ assert.ok(s.until>Date.now()+13*86400000)
+ assert.equal(rows.size,1)
+ const [[key,blob]]=rows
+ assert.doesNotMatch(key+await blob.text()+JSON.stringify(s),/owner|mock|99990000|refresh_token|access_token/)
+ assert.equal((await statusOf('','another')).scope,'')
+ assert.equal((await run('/read',{action:'accounts'},'','another')).status,401)
+ assert.equal((await run('/status',null,'',null)).status,401)
+ const other='futu/v2/'+createHash('sha256').update(origin+'|another').digest('base64url')
+ rows.set(other,blob)
+ assert.equal((await statusOf('','another')).scope,'')
+ assert.deepEqual(calls,[])
+ assert.equal((await run('/read',{action:'accounts'})).status,200)
+ assert.deepEqual(calls.map(c=>c.name),['account_authorized_trd_accs'])
+ const bye=await run('/disconnect',new URLSearchParams())
+ assert.equal(bye.headers.get('location'),'/?auth=bye')
+ assert.equal((await statusOf()).scope,'')
+ assert.notEqual(await rows.get(key).text(),await blob.text())
+})
+test('promotes a previous sealed cookie once, never replays it after disconnect or privilege downgrade',async t=>{
+ const c=await login()
+ const oldStatus=await run('/status',null,c)
+ assert.match(oldStatus.headers.getSetCookie().find(v=>v.startsWith('__Host-jfv1session=')),/Max-Age=1209[0-9]{3}/)
+ const rows=storeFor(t)
+ assert.equal((await statusOf(c,'other')).scope,'')
+ assert.equal(rows.size,0)
+ const migrated=await run('/status',null,c)
+ assert.match(migrated.headers.getSetCookie().find(v=>v.startsWith('__Host-jfv1session=')),/Max-Age=0/)
+ assert.equal((await statusOf()).scope,'quote:read trade:read')
+ await authorizeSaved({...token,scope:'quote:read'},'quotes')
+ assert.equal((await statusOf(c)).scope,'quote:read')
+ assert.equal((await run('/read',{action:'accounts'},c)).status,403)
+ await run('/disconnect',new URLSearchParams())
+ assert.equal((await statusOf(c)).scope,'')
+ assert.equal((await run('/read',{action:'accounts'},c)).status,401)
+})
+test('refresh survives 503, 429, malformed replies and timeouts, reuses nonrotating grant and stops at expiry',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()})
+ storeFor(t)
+ await authorizeSaved({...token,refresh_token_expires_in:3*3600})
+ const initial=await statusOf()
+ assert.equal(initial.until-Date.now(),10800000)
+ t.mock.timers.tick(7300000)
+ const read=()=>run('/read',{action:'accounts'})
+ for(const reply of [new Response(null,{status:503}),new Response(null,{status:429}),new Response('not json'),null]){
+  globalThis.fetch=async()=>{if(reply)return reply;throw Error('timeout')}
+  const r=await read()
+  assert.ok([429,502].includes(r.status))
+  assert.equal((await statusOf()).until,initial.until)
+ }
+ mcp()
+ const send=globalThis.fetch
+ let renewed=0
+ globalThis.fetch=async(url,opt)=>{
+  if(!url.endsWith('/token'))return send(url,opt)
+  assert.equal(opt.body.get('refresh_token'),renewed===2?'rotated':token.refresh_token)
+  renewed++
+  return Response.json({...token,expires_in:90,refresh_token:renewed===2?'rotated':undefined})
+ }
+ for(let i=0;i<3;i++){
+   assert.equal((await read()).status,200)
+   assert.equal((await statusOf()).until,initial.until)
+   t.mock.timers.tick(92000)
+ }
+ assert.equal(renewed,3)
+ t.mock.timers.tick(3600000)
+ assert.equal((await statusOf()).scope,'')
+ assert.equal((await read()).status,401)
+ assert.equal(renewed,3)
+})
+test('a single premature MCP 401 or expired business token triggers exactly one renewal and retry',async t=>{
+ storeFor(t)
+ for(const failure of ['http','embedded','twice']){
+   await authorizeSaved()
+   mcp()
+   const send=globalThis.fetch
+   let refresh=0,opened=0
+   globalThis.fetch=async(url,opt)=>{
+     if(url.endsWith('/token')){refresh++;return Response.json(token)}
+     const {id,method}=JSON.parse(opt.body)
+     if(method==='initialize'&&++opened&&(failure==='twice'||(opened===1&&failure==='http')))return new Response(null,{status:401})
+     if(method==='tools/call'&&opened===1&&failure==='embedded')return Response.json({id,result:{structuredContent:{errcode:-12102}}})
+     return send(url,opt)
+   }
+   const r=await run('/read',{action:'accounts'})
+   assert.equal(r.status,failure==='twice'?502:200)
+   assert.equal(refresh,1);assert.equal(opened,2)
+   assert.equal((await statusOf()).scope,'quote:read trade:read')
+ }
+})
+test('confirmed revocation clears the owner grant, an access-only grant uses its own expiry',async t=>{
+ storeFor(t)
+ await authorizeSaved({...token,expires_in:30})
+ globalThis.fetch=async()=>Response.json({error:'invalid_grant'},{status:400})
+ assert.equal((await run('/read',{action:'accounts'})).status,401)
+ assert.equal((await statusOf()).scope,'')
+ await authorizeSaved({...token,refresh_token:undefined,expires_in:40})
+ const info=await statusOf()
+ assert.equal(info.renewable,false)
+ assert.ok(info.until-Date.now()<=40000)
+ mcp()
+ assert.equal((await run('/read',{action:'accounts'})).status,200)
+})
+test('disconnect wins over both an in-flight renewal and a pending OAuth callback',async t=>{
+ storeFor(t)
+ await authorizeSaved({...token,expires_in:20})
+ const pending=await start()
+ globalThis.fetch=async()=>{
+  await run('/disconnect',new URLSearchParams())
+  return Response.json(token)
+ }
+ const r=await run('/read',{action:'accounts'})
+ assert.equal(r.status,409)
+ assert.equal((await statusOf()).scope,'')
+ globalThis.fetch=async()=>Response.json(token)
+ const callback=await run('/futu/return?code=test&state='+pending.state,null,pending.c)
+ assert.equal(callback.headers.get('location'),'/?auth=changed')
+ assert.equal((await statusOf()).scope,'')
+})
+test('storage outages never downgrade to browser tokens or falsely confirm disconnect',async t=>{
+ storeFor(t)
+ await authorizeSaved()
+ const bucket=env.BUCKET
+ env.BUCKET={get:async()=>{throw Error('private')},put:async()=>{throw Error('private')}}
+ const r=await run('/status')
+ assert.equal(r.status,503)
+ assert.deepEqual(await r.json(),{error:'storage'})
+ const bye=await run('/disconnect',new URLSearchParams())
+ assert.equal(bye.headers.get('location'),'/?auth=storage')
+ env.BUCKET=bucket
+ assert.equal((await statusOf()).scope,'quote:read trade:read')
+})
+test('a pending browser-only authorization cannot overwrite a newer owner-wide disconnect',async t=>{
+ const legacy=await start()
+ storeFor(t)
+ await run('/disconnect',new URLSearchParams())
+ globalThis.fetch=async()=>{throw Error('must not exchange this code')}
+ const r=await run('/futu/return?code=test&state='+legacy.state,null,legacy.c)
+ assert.equal(r.headers.get('location'),'/?auth=changed')
+ assert.equal((await statusOf()).scope,'')
+})
+test('health checks the private storage binding without using customer keys or contacting an account API',async t=>{
+ storeFor(t)
+ const keys=[]
+ env.BUCKET.head=async k=>{keys.push(k);return null}
+ globalThis.fetch=async(url,opts)=>{
+  assert.equal(opts.headers?.Authorization,undefined)
+  return new Response(null,{status:url.endsWith('/mcp')?401:200})
+ }
+ const health=await (await run('/health',null,'',null)).json()
+ assert.deepEqual(keys,['health/connection-store'])
+ assert.deepEqual(health,{issuer:200,mcp:401,config:true,saved:true})
+})

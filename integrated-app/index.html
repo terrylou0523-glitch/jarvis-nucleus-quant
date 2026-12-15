@@ -3,6 +3,8 @@
   <section class="hud-card brokerCard">
     <div class="line"><h2 id="heading">富途牛牛</h2><span id="status" role="status">檢查連線中</span></div>
     <p id="intro">經富途官方登入。只限查閱，無法下單、撤單或修改自選股。</p>
+    <p class="muted" id="connectionInfo" hidden></p>
+    <button id="statusRetry" type="button" hidden>重新檢查連線</button>
     <form action="/connect" method="post" id="connect" target="_top">
       <input type="hidden" id="connectProof" name="csrf">
       <button class="primary" id="both" name="mode" value="portfolio" disabled>連接行情及持倉</button>
@@ -38,8 +40,8 @@
   </section>
   <details class="hud-card brokerCard"><summary>連線檢查、私隱及取消授權</summary>
     <button id="health" type="button">測試富途連線</button><p id="healthResult" role="status"></p>
-    <p>富途登入資料由富途處理。憑證以加密 Cookie 保存，最長 14 日。賬戶資料唔會傳去 GitHub 或 AI 模型。</p>
-    <p>「中斷連線」清除本機富途授權。手動加入嘅本機持倉會保留，可喺「本機持倉」管理。如要全面撤銷授權，請到富途 Access Token 控制台令授權失效。</p>
+    <p>密碼同驗證碼只喺富途輸入。私人 Jarvis 會加密保存唯讀授權，綁定你嘅登入身份。富途續期憑證預設有效 14 日，實際期限由富途決定。到期或撤銷後需要重新授權。</p>
+    <p>「中斷連線」會清除 Jarvis 保存嘅授權，手動加入嘅本機持倉會保留。要喺富途撤銷授權，請到富途 Access Token 控制台處理。賬戶資料唔會傳去 GitHub 或 AI 模型。</p>
     <a href="https://open.futunn.com/zh-hk/mcp-docs/authentication" target="_blank" rel="noreferrer noopener">富途官方授權說明</a>
   </details>
 </div>

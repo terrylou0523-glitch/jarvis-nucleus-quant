@@ -15,21 +15,25 @@ class Problem extends Error {
   constructor(code, status=502) {super(code); this.status=status}
 }
 function check(ok,code='format',status=502) { if(!ok) throw new Problem(code,status) }
-async function checkedFetch(url, opts={}) {
+async function fetchOnce(url, opts={}) {
   let r
   try { r = await fetch(url,{...opts,redirect:'manual',signal:AbortSignal.timeout(12000)}) }
   catch(e) {
     // A short, generic error class only. Never log request details, tokens or body.
     throw new Problem('network')
   }
+  return r
+}
+async function checkedFetch(url,opts) {
+  const r=await fetchOnce(url,opts)
   if (r.status===429) throw new Problem('rate',429)
   if (r.status===401) throw new Problem('reauth',401)
   if (r.status===403) throw new Problem('permission',403)
   check(r.ok,'upstream')
   return r
 }
-// AES-GCM protects the OAuth values from any JavaScript on the device.
-// The authenticated Site identity and cookie purpose are bound to each envelope.
+// The trusted Site identity, app origin and purpose are authenticated with
+// every envelope. Only the short PKCE handshake and CSRF proof need a browser.
 async function vault(request, env, headers) {
   const id=request.headers.get('oai-authenticated-user-id')
   check(id,'identity',401)
@@ -40,28 +44,83 @@ async function vault(request, env, headers) {
   const alg=(name,iv)=>({name:'AES-GCM',iv,additionalData:bytes(ORIGIN+'|'+name+'|'+id)})
   const write=(name,v,attr='')=>headers.append('Set-Cookie','__Host-jfv1'+name+'='+v+attrs+attr)
   const clear=name=>write(name,'','; Max-Age=0')
+  async function seal(name,obj) {
+    const iv=crypto.getRandomValues(new Uint8Array(12))
+    return b64(iv)+'.'+b64(await crypto.subtle.encrypt(alg(name,iv),key,bytes(JSON.stringify(obj))))
+  }
+  async function open(name,value) {
+    try {
+      const [iv,data]=value.split('.')
+      const plain=await crypto.subtle.decrypt(alg(name,un64(iv)),key,un64(data))
+      return JSON.parse(new TextDecoder().decode(plain))
+    } catch {return null}
+  }
+  const bucket=!env.PREVIEW_ONLY&&new URL(request.url).origin===ORIGIN&&env.BUCKET
+  const slot=bucket&&'futu/v2/'+await hash(ORIGIN+'|'+id)
+  const purpose='saved-grant-v2'
+  let etag
+  const cookie=name=>open(name,cookies['__Host-jfv1'+name])
+  const live=t=>t?.until>Date.now()&&(t.refresh||t.expiry>Date.now())
+  async function storage(operation) {
+    try {return await operation()} catch {throw new Problem('storage',503)}
+  }
+  // A disconnect leaves an encrypted empty marker. Stale devices can never
+  // re-import old cookies, nor can an in-flight refresh undo a disconnect.
+  async function save(value,expected) {
+    const payload=await seal(purpose,value)
+    const opts=expected===undefined?{}:{onlyIf:expected?{etagMatches:expected}:{etagDoesNotMatch:'*'}}
+    const result=await storage(()=>bucket.put(slot,payload,opts))
+    if(!result)return false
+    etag=result.etag
+    return true
+  }
+  async function get(name) {
+    if(name==='session'&&bucket) {
+      const stored=await storage(()=>bucket.get(slot))
+      etag=stored?.etag??null
+      if(stored) {
+        const data=await open(purpose,await storage(()=>stored.text()))
+        if(cookies['__Host-jfv1session'])clear(name)
+        if(live(data))return data
+        if(data?.until)await save({},etag)
+        return null
+      }
+      const legacy=await cookie(name)
+      if(!live(legacy))return null
+      if(!await save(legacy,null))throw new Problem('changed',409)
+      clear(name)
+      return legacy
+    }
+    const t=await cookie(name)
+    return (name==='session'?live(t):t?.until>Date.now())?t:null
+  }
+  async function set(name,obj,expected=etag) {
+    if(name==='session'&&bucket) {
+      if(!await save(obj,expected))throw new Problem('changed',409)
+      if(cookies['__Host-jfv1session'])clear(name)
+      return
+    }
+    const value=await seal(name,obj)
+    check(value.length<3900,'cookie')
+    const seconds=name==='login'?600:Math.max(0,Math.ceil((obj.until-Date.now())/1000))
+    write(name,value,'; Max-Age='+seconds)
+  }
   return {
-    clear,
-    async set(name,obj) {
-      const iv=crypto.getRandomValues(new Uint8Array(12))
-      const value=b64(iv)+'.'+b64(await crypto.subtle.encrypt(alg(name,iv),key,bytes(JSON.stringify(obj))))
-      check(value.length<3900,'cookie')
-      write(name,value,name==='login'?'; Max-Age=600':'')
-    },
-    async get(name) {
-      try {
-        const [iv,data]=cookies['__Host-jfv1'+name].split('.')
-        const plain=await crypto.subtle.decrypt(alg(name,un64(iv)),key,un64(data))
-        const obj=JSON.parse(new TextDecoder().decode(plain))
-        return obj.until>Date.now()?obj:null
-      } catch {return null}
+    get,set,clear,durable:!!bucket,
+    async revision(){return bucket?(await storage(()=>bucket.head(slot)))?.etag??null:undefined},
+    async forget(disconnect=false) {
+      if(bucket&&!await save({},disconnect?undefined:etag))throw new Problem('changed',409)
+      clear('session')
     }
   }
 }
 async function issue(params,grant) {
-  const response=await checkedFetch(TOKEN,{method:'POST',body:new URLSearchParams({...params,client_id:CLIENT,resource:ISSUER}),headers:{'Accept':'application/json'}})
-  const t=await response.json()
-  check(typeof t.access_token==='string' && t.access_token && /^bearer$/i.test(t.token_type||'Bearer'),'reauth',401)
+  const response=await fetchOnce(TOKEN,{method:'POST',body:new URLSearchParams({...params,client_id:CLIENT,resource:ISSUER}),headers:{'Accept':'application/json'}})
+  if(response.status===429)throw new Problem('rate',429)
+  if(response.status>=500)throw new Problem('network')
+  const t=await response.json().catch(()=>null)
+  if(t?.error==='invalid_grant'||Number(t?.errcode??t?.ret_code)===-12102)throw new Problem('reauth',401)
+  check(response.ok&&typeof t?.access_token==='string'&&t.access_token&&/^bearer$/i.test(t.token_type||'Bearer'),'renew')
   const scopes=(Array.isArray(t.scope)?t.scope:String(t.scope??grant.scope).trim().split(/\s+/))
   const allowed=grant.scope.split(' ')
   check(scopes.length && scopes.every(s=>allowed.includes(s)||/^accid:[A-Za-z0-9_*.-]+$/.test(s)),'scope',403)
@@ -69,14 +128,22 @@ async function issue(params,grant) {
   check(scope,'scope',403)
   const now=Date.now()
   const lifetime=Number(t.expires_in??7200)
-  check(Number.isFinite(lifetime) && lifetime>0,'reauth',401)
-  return {access:t.access_token,refresh:t.refresh_token||grant.refresh,scope,
-    expiry:now+1000*lifetime,until:grant.refresh?grant.until:now+14*86400000,nonce:grant.nonce||random()}
+  check(Number.isFinite(lifetime)&&lifetime>0,'renew')
+  const refresh=t.refresh_token||grant.refresh
+  check(!refresh||typeof refresh==='string','renew')
+  const expiry=now+1000*lifetime
+  // Futu normally keeps its original refresh token. A successful renewal
+  // changes the short-lived access token, never restarts the grant lifetime.
+  const refreshSeconds=Number(t.refresh_token_expires_in??t.refresh_expires_in)
+  const limit=Number.isFinite(refreshSeconds)&&refreshSeconds>0?Math.min(30*86400,refreshSeconds):14*86400
+  const until=refresh?Math.min(grant.refresh?grant.until:Infinity,now+1000*limit):expiry
+  check(until>now,'reauth',401)
+  return {access:t.access_token,refresh,scope,expiry,until,nonce:grant.nonce||random()}
 }
 async function login(store,accounts) {
   const state=random(),verifier=random()
   const scope=accounts?'quote:read trade:read':'quote:read'
-  await store.set('login',{state,verifier,scope,until:Date.now()+600000})
+  await store.set('login',{state,verifier,scope,revision:await store.revision(),until:Date.now()+600000})
   return AUTHORIZE+'?'+new URLSearchParams({response_type:'code',client_id:CLIENT,redirect_uri:CALLBACK,
     resource:ISSUER,scope,state,code_challenge_method:'S256',code_challenge:await hash(verifier)})
 }
@@ -84,12 +151,13 @@ async function callback(store,p) {
   const grant=await store.get('login')
   if (!grant || !p.get('state') || p.get('state')!==grant.state || (p.has('iss')&&p.get('iss')!==ISSUER)) return 'state'
   store.clear('login')
+  if(store.durable!==Object.hasOwn(grant,'revision'))return 'changed'
   if (!p.get('code')||p.get('error')) return 'cancel'
   try {
     const token=await issue({grant_type:'authorization_code',code:p.get('code'),redirect_uri:CALLBACK,code_verifier:grant.verifier},grant)
-    await store.set('session',token)
+    await store.set('session',token,grant.revision)
     return 'ok'
-  } catch(e) {return ['scope','cookie','network'].includes(e.message)?e.message:'oauth'}
+  } catch(e) {return ['scope','cookie','network','storage','changed'].includes(e.message)?e.message:'oauth'}
 }
 // Preserve the exact integer lexeme before a long broker ID can be rounded.
 // Match complete JSON strings first, so encoded inner text is left untouched
@@ -129,7 +197,8 @@ function checkEnvelope(o) {
     o.success===false||o.isError===true||o.error||Number(o.ret_type||o.retType||0)!==0
   if(!failed)return
   const reason=[o.errmsg,o.ret_msg,o.message,o.error?.code,o.error?.message].filter(v=>typeof v==='string').join(' ').slice(0,1024)
-  if([-11,-12,-13,429].includes(code)||/rate.?limit|quota|too many|频率|頻率|限流/i.test(reason))throw new Problem('rate',429)
+  if(code===-12102)throw new Problem('reauth',401)
+  if([-11,-12,-13,-12011,429].includes(code)||/rate.?limit|quota|too many|频率|頻率|限流/i.test(reason))throw new Problem('rate',429)
   if([-9,403].includes(code)||/permission|scope|access denied|not authorized|权限|權限|未授权|未授權/i.test(reason))throw new Problem('permission',403)
   if(code===-10||status==='no_data')throw new Problem('unavailable')
   if(code===-7)throw new Problem('symbol',400)
@@ -239,6 +308,7 @@ async function openMcp(token) {
     catch { throw new Problem(method==='initialize'?'mcpStart':'rpcReply') }
     if (obj.error || obj.result?.isError) {
       const detail=JSON.stringify(obj.error||obj.result).slice(0,3000)
+      if(Number(obj.error?.code??obj.result?.structuredContent?.errcode)===-12102)throw new Problem('reauth',401)
       if(/429|too many|rate.?limit|频率|頻率/i.test(detail)) throw new Problem('rate',429)
       if(/subscribe|订阅|訂閱|权限|權限|scope|permission/i.test(detail)) throw new Problem('permission',403)
       throw new Problem('broker')
@@ -332,6 +402,38 @@ async function dispatch(body,token,env,owner) {
   }
   return out
 }
+// Do not contact Futu at startup. Renew on the first explicit read and at
+// most once per request. An outage, quota error or malformed response does
+// not mean the customer withdrew their grant.
+async function readWithGrant(body,store,env,owner) {
+  let token=await store.get('session')
+  check(token,'reauth',401)
+  check(token.scope.split(' ').includes(body.action==='quote'?'quote:read':'trade:read'),'permission',403)
+  let renewed=false
+  async function refresh() {
+    if(!token.refresh) {
+      await store.forget()
+      throw new Problem('reauth',401)
+    }
+    try {
+      token=await issue({grant_type:'refresh_token',refresh_token:token.refresh},token)
+    } catch(e) {
+      if(e.message==='reauth')await store.forget()
+      throw e
+    }
+    await store.set('session',token)
+    renewed=true
+  }
+  if(token.refresh&&token.expiry<=Date.now()+60000)await refresh()
+  for(;;) {
+    try {return await dispatch(body,token,env,owner)}
+    catch(e) {
+      if(e.message!=='reauth')throw e
+      if(renewed)throw new Problem('renew',502)
+      await refresh()
+    }
+  }
+}
 export default {
  async fetch(request,env) {
    const headers=new Headers({
@@ -394,23 +496,26 @@ export default {
            return r.status
          } catch(e) {return e.name==='TimeoutError'?'timeout':'unavailable'}
        }
-       const [issuer,mcp]=await Promise.all([
+       const [issuer,mcp,saved]=await Promise.all([
          probe(ISSUER+'/.well-known/oauth-authorization-server'),
          probe(ISSUER+'/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream'},
-          body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'Jarvis-Read-Only',version:'1.0'}}})})
+          body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'Jarvis-Read-Only',version:'1.0'}}})}),
+         env.BUCKET?env.BUCKET.head('health/connection-store').then(()=>true,()=>false):false
        ])
-       return json({issuer,mcp,config:!!(env.SESSION_KEY?.length>=32&&url.origin===ORIGIN)})
+       return json({issuer,mcp,saved,config:!!(env.SESSION_KEY?.length>=32&&url.origin===ORIGIN)})
      }
      const store=await vault(request,env,headers)
      if(get&&path==='/status') {
        const t=await store.get('session')
+       if(t&&!store.durable)await store.set('session',t)
        // This is a separate random CSRF value, never an OAuth credential.
        let proof=await store.get('csrf')
        if(!proof) {
          proof={value:random(),until:Date.now()+86400000}
          await store.set('csrf',proof)
        }
-       return json({csrf:proof.value,scope:t && (t.expiry>Date.now()||t.refresh)?t.scope:'',preview:!!env.PREVIEW_ONLY})
+       return json({csrf:proof.value,scope:t?.scope||'',until:t?.until??null,renewable:!!t?.refresh,
+         saved:store.durable,preview:!!env.PREVIEW_ONLY})
      }
      check(!env.PREVIEW_ONLY && url.origin===ORIGIN,'preview',403)
      if(get&&path==='/futu/return') return redirect('/?auth='+await callback(store,url.searchParams))
@@ -434,7 +539,8 @@ export default {
        }
      }
      if(path==='/disconnect') {
-       store.clear('session');store.clear('login');store.clear('csrf')
+       await store.forget(true)
+       store.clear('login');store.clear('csrf')
        return redirect('/?auth=bye')
      }
      if(path==='/connect') {
@@ -444,23 +550,10 @@ export default {
      check(path==='/read' && request.headers.get('content-type')==='application/json','unsupported',400)
      const body=await request.json()
      check(['quote','accounts','portfolio'].includes(body?.action),'unsupported',400)
-     let token=await store.get('session')
-     check(token,'reauth',401)
-     if(token.expiry<Date.now()+60000) {
-       check(token.refresh,'reauth',401)
-       try {
-         token=await issue({grant_type:'refresh_token',refresh_token:token.refresh},token)
-         await store.set('session',token)
-       } catch(e) {
-         if(['network','rate','cookie'].includes(e.message)) throw e
-         store.clear('session')
-         throw new Problem('reauth',401)
-       }
-     }
-     try {return json(await dispatch(body,token,env,request.headers.get('oai-authenticated-user-id')))}
-     catch(e) { if(e.status===401) store.clear('session');throw e }
+     return json(await readWithGrant(body,store,env,request.headers.get('oai-authenticated-user-id')))
    } catch(e) {
      if(path==='/futu/return') return redirect('/?auth=oauth')
+     if((path==='/connect'||path==='/disconnect')&&e.message==='storage')return redirect('/?auth=storage')
      return e instanceof Problem?json({error:e.message},e.status):json({error:'format'},502)
    }
  }

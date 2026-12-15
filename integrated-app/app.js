@@ -25,8 +25,10 @@ const messages={
   mcpStart:'富途連線初始化失敗，請稍後重試。代碼 M01。',
   rpcReply:'未能核實富途伺服器回覆，請重試。代碼 M02。',
   stale:'Jarvis已更新，請再撳一次連接或中斷按鈕。',origin:'頁面驗證已過期，請重新開啟Jarvis。',
-  ok:'富途授權完成。你可以核對報價或讀取已授權賬戶。',bye:'本機已中斷連線。如要撤銷富途端授權，請到富途控制台處理。',
-  cancel:'今次未完成授權。',state:'驗證已過期或瀏覽器唔相符，請喺同一瀏覽器重新連接。',
+  ok:'富途授權完成。你可以核對報價或讀取已授權賬戶。',bye:'Jarvis 已中斷連線。如要撤銷富途端授權，請到富途控制台處理。',
+  storage:'暫時未能存取加密授權，請稍後重新檢查連線。',changed:'連線狀態已更新，請重新檢查連線。',
+  renew:'富途暫時未能確認授權。已保留連線，請稍後再試。',
+  cancel:'今次未完成授權。',state:'驗證已過期或瀏覽器唔相符。請喺 Safari 開啟私人 Jarvis，再喺同一瀏覽器完成授權。',
   scope:'富途回傳嘅權限超出選擇範圍。已拒絕使用，請只授權讀取。',
   oauth:'未能完成富途授權，請重新連接。',cookie:'登入資料過長，請減少授權賬戶數量後重試。',
   reauth:'富途登入已失效，請重新連接。',identity:'請用網站擁有人嘅 ChatGPT 賬戶登入。',config:'連線設定未完成。',
@@ -62,8 +64,10 @@ async function request(path,data){
   return obj
 }
 async function status(){
+ const retry=el('statusRetry')
+ retry.disabled=true
  try {
-   const {scope,preview,csrf:proof}=await request('/status')
+   const {scope,preview,csrf:proof,saved,renewable,until}=await request('/status')
    csrf=proof||''
    el('connectProof').value=el('disconnectProof').value=csrf
    quotes=scope.includes('quote:read');trade=scope.includes('trade:read')
@@ -74,13 +78,28 @@ async function status(){
    el('both').textContent=quotes?'加連持倉':'連接行情及持倉'
    el('prices').hidden=quotes
    el('heading').textContent='富途牛牛'
-   if(scope)el('intro').textContent='已授權'+[quotes?'行情':'',trade?'資產及持倉':''].filter(Boolean).join('、')+'。每次查詢由你啟動，無法下單、撤單或修改自選股。'
+   el('intro').textContent=scope?'已授權'+[quotes?'行情':'',trade?'資產及持倉':''].filter(Boolean).join('、')+'。每次查詢由你啟動，無法下單、撤單或修改自選股。':'經富途官方登入。只限查閱，無法下單、撤單或修改自選股。'
+   const info=el('connectionInfo')
+   info.hidden=!!preview
+   const limit=Number.isFinite(until)&&until>0?new Date(until).toLocaleString('zh-HK',{dateStyle:'short',timeStyle:'short'}):''
+   info.textContent=scope
+     ?(saved?'同一 Jarvis 帳戶重開會自動連接。':'此瀏覽器已記住連線。')+(renewable?'查詢時自動續期。':'')+(limit?'預計有效至 '+limit+'。':'')
+     :saved?'連接後會喺私人 Jarvis 加密保存授權。同一帳戶重開可繼續使用，直至授權到期或撤銷。':'連接後會喺此瀏覽器加密保存授權。'
+   retry.hidden=true
+   el('disconnect').querySelector('button').textContent=saved?'中斷所有裝置嘅連線':'中斷連線'
    el('disconnect').hidden=!scope
    el('accountActions').hidden=!trade
    el('accountHint').textContent=trade?'先讀取賬戶列表，再揀賬戶同結算貨幣。個別持倉按原幣顯示。':'授權後揀選賬戶，再查詢結算貨幣、持倉成本、市值及未實現盈虧。'
 
- } catch(e) {el('status').textContent='連線未確認';notice(e.message)}
+ } catch(e) {
+   el('status').textContent='連線未確認'
+   el('status').classList.remove('good')
+   el('connectionInfo').hidden=true
+   retry.hidden=false
+   notice(e.message)
+ } finally {retry.disabled=false}
 }
+el('statusRetry').onclick=async()=>{notice('');await status();reference(selected)}
 function renderMarket(){
  const day=market?.session
  el('session').textContent=market?.confirmed?'美東 '+day+' · 美元 · 非即時報價':'未能取得已確認收市資料'
@@ -166,7 +185,7 @@ async function read(body,root,render){
  buttons.forEach(n=>n.disabled=true)
  try{render(await request('/read',body))}
  catch(e){
-   if(e.message==='reauth'){location.replace('/?auth=reauth');return}
+   if(e.message==='reauth'||e.message==='changed'){location.replace('/?auth='+e.message);return}
    const message=body.action==='accounts'&&e.message==='permission'
     ?'富途未授予此賬戶嘅查閱權限。請核對富途授權頁嘅賬戶選擇。代碼 F04。'
     :body.action==='accounts'&&e.message==='broker'
@@ -388,8 +407,9 @@ el('health').onclick=async()=>{
  el('health').disabled=true
  el('healthResult').textContent='檢查富途授權服務同 MCP 端點…'
  try {
-   const {issuer,mcp,config}=await request('/health')
+   const {issuer,mcp,config,saved}=await request('/health')
    el('healthResult').textContent=issuer===200&&mcp===401&&config?'富途授權服務同 MCP 端點可以連線。呢項測試唔會讀取你嘅賬戶。':'未能確認連線。授權服務 '+issuer+' · MCP '+mcp+' · 設定'+(config?'正常':'待核實')
+   el('healthResult').textContent+=saved?' 加密儲存正常。':' 未能確認加密儲存。'
  }catch{el('healthResult').textContent='未能完成連線測試，請稍後再試。'}
  finally{el('health').disabled=false}
 }

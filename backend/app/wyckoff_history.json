@@ -1,6 +1,72 @@
 {
   "version": "wyckoff-1",
   "date": "2026-12-14",
+  "follow": {
+    "SC": {
+      "target": "AR",
+      "n": 9656,
+      "hit": 5553,
+      "days": 5.0,
+      "failed": 5152,
+      "still_held": 9
+    },
+    "AR": {
+      "target": "ST",
+      "n": 5880,
+      "hit": 2632,
+      "days": 3.0,
+      "failed": 1993,
+      "still_held": 31
+    },
+    "ST": {
+      "target": "SOS",
+      "n": 3022,
+      "hit": 245,
+      "days": 12.0,
+      "failed": 1480,
+      "still_held": 64
+    },
+    "SPRING": {
+      "target": "TEST",
+      "n": 239,
+      "hit": 110,
+      "days": 1.0,
+      "failed": 173,
+      "still_held": 12
+    },
+    "HL": {
+      "target": "SOS",
+      "n": 412,
+      "hit": 63,
+      "days": 9.0,
+      "failed": 187,
+      "still_held": 19
+    },
+    "TEST": {
+      "target": "SOS",
+      "n": 109,
+      "hit": 16,
+      "days": 7.5,
+      "failed": 69,
+      "still_held": 6
+    },
+    "SOS": {
+      "target": "MARKUP",
+      "n": 360,
+      "hit": 210,
+      "days": 5.0,
+      "failed": 179,
+      "still_held": 136
+    },
+    "LPS": {
+      "target": "MARKUP",
+      "n": 70,
+      "hit": 41,
+      "days": 3.0,
+      "failed": 43,
+      "still_held": 33
+    }
+  },
   "stocks": {
     "SC": {
       "n": 9656,

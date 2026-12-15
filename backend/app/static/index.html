@@ -442,8 +442,12 @@
     .lookup-shell{display:flex;flex-direction:column;max-height:min(77dvh,650px);padding:18px;gap:12px}
     #lookup-query{font-size:1rem;width:100%;border:1px solid #39637a;background:#061424;padding:11px 13px;border-radius:10px;min-height:48px}
     #lookup-options{overflow-y:auto;overscroll-behavior:contain}
-    #lookup-options button{display:grid;grid-template-columns:6rem 1fr;width:100%;text-align:left;gap:6px;min-height:50px;padding:11px 4px;border-bottom:1px solid #21394e}
-    #lookup-options span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#b7cbe0}
+    #lookup-options [data-match]{display:grid;grid-template-columns:6rem 1fr;width:100%;text-align:left;gap:6px;min-height:50px;padding:11px 4px;border-bottom:1px solid #21394e}
+    #lookup-options [data-match] span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#b7cbe0}
+    #lookup-options [data-lookup-back]{color:#73dfed;min-height:44px;font-size:.95rem;text-align:left}
+    #lookup-options [data-match] small{display:block;font-size:.875rem;color:#6adcca}
+    #lookup-options [data-match] b{overflow-wrap:anywhere}
+    #lookup-options .wy-wrap{padding:0 3px 6px 1px}
     .report-head{display:grid;gap:6px}
     .report-line{flex-wrap:wrap}
     #dd-select{display:flex;align-items:center;font-size:1.5rem;font-weight:720;gap:8px;min-height:44px}
@@ -685,7 +689,7 @@
 
   <dialog id="lookup" aria-labelledby="lookup-title">
     <div class="lookup-shell">
-      <div class="home-title"><h2 id="lookup-title">搜尋個股報告</h2><button type="button" id="lookup-close">取消</button></div>
+      <div class="home-title"><h2 id="lookup-title">搜尋個股</h2><button type="button" id="lookup-close">取消</button></div>
       <form id="lookup-form" role="search">
         <input id="lookup-query" type="search" placeholder="股票代號或公司名稱" aria-label="股票代號或公司名稱" spellcheck="false" maxlength="96" autocomplete="off" enterkeyhint="search">
       </form>
@@ -1375,14 +1379,20 @@
       }
       function matchReports(){
         const raw=lookupQuery.value.trim().toUpperCase().replace(/^US\./,'');
-        const all=Object.keys(STOCKS);
-        const matches=raw ? all.filter(t=>t.includes(raw)||String(STOCKS[t].row.name||'').toUpperCase().includes(raw)) : all;
+        const board=wyBoard(),extra=board?.extra||{};
+        const more=Object.keys(extra).filter(t=>!Object.hasOwn(STOCKS,t)&&!wyRead(t,false,board).error);
+        const all=Object.keys(STOCKS).concat(more);
+        const name=t=>Object.hasOwn(STOCKS,t)?STOCKS[t].row.name:extra[t]?.name;
+        const matches=raw?all.filter(t=>t.includes(raw)||String(name(t)||'').toUpperCase().includes(raw)):all;
         const weight=t=>raw?(t===raw?0:t.startsWith(raw)?1:t.includes(raw)?2:3):0;
         matches.sort((a,b)=>weight(a)-weight(b)||a.localeCompare(b));
-        document.getElementById('lookup-count').textContent=matches.length?
-          (raw?'符合條件':'可查閱')+' '+matches.length.toLocaleString()+' 份報告'+(matches.length>20?' · 顯示首 20 份':''):'今次快照未有呢間公司嘅報告，可試其他代號。';
+        const gap=raw&&Object.hasOwn(board?.missing||{},raw)?board.missing[raw]:null;
+        const none='今次快照未有呢間公司嘅報告，可試其他代號。';
+        document.getElementById('lookup-count').textContent=gap?
+          raw+' · '+(Object.hasOwn(wyIssues,gap)?wyIssues[gap]:wyIssues.DATA)+'，未能判斷吸籌階段。':
+          matches.length?(raw?'符合條件':'可查閱')+' '+matches.length.toLocaleString()+' 隻股票'+(matches.length>20?' · 顯示首 20 隻':''):none;
         lookupOptions.innerHTML=matches.slice(0,20).map(t=>
-          `<button type="button" data-match="${esc(t)}"><b>${esc(t)}</b><span>${esc(STOCKS[t].row.name||'')}</span></button>`).join('');
+          `<button type="button" data-match="${esc(t)}"><b>${esc(t)}</b><span>${esc(name(t)||t)}${!Object.hasOwn(STOCKS,t)?'<small>只提供吸籌分析</small>':''}</span></button>`).join('');
         lookupOptions.scrollTop=0;
       }
       function openLookup(e){
@@ -1401,13 +1411,29 @@
         e.preventDefault();if(lookupQuery.value.trim())lookupOptions.querySelector('[data-match]')?.click();
       };
       lookupOptions.onclick=e=>{
+        if(e.target.closest('[data-lookup-back]')){
+          matchReports();lookupOptions.querySelector('[data-match]')?.focus();return;
+        }
         const b=e.target.closest('[data-match]');
         if(!b)return;
-        closeLookup();openStockDossier(b.dataset.match);
+        const t=b.dataset.match;
+        if(!Object.hasOwn(STOCKS,t)){
+          const w=wyBoard(),x=wyRead(t,false,w);
+          if(!w||x.error||!Object.hasOwn(w.extra||{},t)){matchReports();return;}
+          document.getElementById('lookup-count').textContent=w.day+' 收市 · 只提供吸籌分析';
+          lookupOptions.innerHTML=`<section class="wy-wrap">
+            <button type="button" data-lookup-back>返回搜尋結果</button>
+            ${x.name?`<p class="wy-small">${esc(x.name)}</p>`:''}
+            ${wyStudyOnly(t,x)}</section>`;
+          lookupOptions.scrollTop=0;
+          lookupOptions.querySelector('[data-lookup-back]').focus({preventScroll:true});
+          return;
+        }
+        closeLookup();openStockDossier(t);
         document.getElementById('dd-back')?.focus({preventScroll:true});
       };
       lookup.onkeydown=e=>{
-        if(e.isComposing)return;
+        if(e.isComposing||lookupOptions.querySelector('[data-lookup-back]'))return;
         if(e.key==='ArrowDown'||e.key==='ArrowUp'){
           e.preventDefault();
           const target=e.target===lookupQuery?lookupOptions.firstElementChild:
@@ -1731,6 +1757,7 @@
             `<p class="wy-small">20 日高低 $${wyPrice(x.lo20)} – $${wyPrice(x.hi20)}</p>`}
           <p class="wy-explain">${wyNext(x)}</p>${wyInvalid(x)}
           ${wyShort(last?.[1])||wyShort(META.as_of_date)?`<p class="wy-invalid">${wyShort(last?.[1])?'最近訊號出現嗰日':'今輪'}提早收市。交易時間較短，單靠縮量唔足以確認沽壓減少。</p>`:''}
+          ${x.daily_reference===true?'<p class="wy-small">同日補充資料 · 已核對 126 日價量同今輪報價。只適用於本次收市。</p>':''}
           ${x.rechecked===true?'<p class="wy-small">已重新核對全段日線，收市價與原報告一致。</p>':''}
         </div>`;
       }
@@ -1767,10 +1794,14 @@
         }
         const key=wyLast(x)?.[0],stat=h.stocks?.[key];
         if(!stat||!Number.isInteger(stat.n)||stat.n<1)return '';
+        const f=h.follow?.[key];
+        const follow=f&&f.n===stat.n&&Object.hasOwn(wyNames,f.target)&&Number.isInteger(f.hit)&&f.hit>=0&&f.hit<=stat.n&&Number.isFinite(f.days)&&f.days>0&&f.days<=20;
         return `<details class="wy-more wy-history"><summary>過往「${wyNames[key]}」之後點走？</summary>
           <p>2012–2025 年歷史標普 500 成分股共出現 ${wyCount(stat.seen)} 次，當中 ${wyCount(stat.n)} 次有完整 20 日結果。由事件確認翌日開市起計，買賣各扣 0.1% 成本。</p>
           <div class="wy-line"><span>20 日後錄得正回報</span><b>${wyRate(stat.positive)}</b></div>
           <div class="wy-line"><span>20 日收市都守住原低位</span><b>${wyRate(stat.support)}</b></div>
+          ${follow?`<p>跟進同一個底，${key==='SPRING'?'10':'20'} 個交易日內有 ${wyCount(f.hit)} / ${wyCount(f.n)} 宗出現${wyNames[f.target]}（${wyRate(f.hit/f.n*100)}）。達標個案需時中位數為 ${f.days} 日。</p>`:''}
+          ${follow&&key==='SOS'&&Number.isInteger(f.failed)&&Number.isInteger(f.still_held)?`<p>20 日內有 ${wyCount(f.failed)} 宗失效，其中 ${wyCount(f.still_held)} 宗仍守住原低位。</p>`:''}
           <p>原低位指賣壓高峰低位。呢啲係歷史事件統計，唔代表 ${esc(t)} 今次獲利機會。</p></details>`;
       }
       function wyResearch(){
@@ -1891,6 +1922,7 @@
             <p>未見結構 ${Number(w.counts?.['-']||0).toLocaleString()} 隻 · 已失效 ${Number(w.counts?.X||0).toLocaleString()} 隻。只計今輪有連續 126 日有效量價資料嘅標的。</p>
             ${Object.entries(w.excluded||{}).map(([k,n])=>`<div class="wy-line"><span>${esc(wyIssues[k]||'資料待核')}</span><b>${Number(n).toLocaleString()}</b></div>`).join('')}
             ${Number.isInteger(w.rechecks?.restored)&&w.rechecks.restored>0?`<p>可判讀股票包括 ${wyCount(w.rechecks.restored)} 隻已重新核對完整日線嘅股票。</p>`:''}
+            ${Number.isInteger(w.daily_references)&&w.daily_references>0?`<p>包括 ${wyCount(w.daily_references)} 隻用同日補充資料核實嘅股票。可直接搜尋代號睇吸籌分析。</p>`:''}
             <p>逐隻核對今輪市場名單同研究報告。單有最新報價無法判斷吸籌。詳情見「掃描紀錄」。</p></details>
         </div>`;
       }
@@ -1903,7 +1935,7 @@
             <div class="wy-etfs" role="group" aria-label="市場代表 ETF">
               ${[['SPY','標普 500'],['QQQ','納指 100'],['IWM','羅素 2000']].map(([t,label])=>`<button type="button" data-wy-etf="${t}"><b>${t}</b><small>${label}</small><small>${wyPct(wyRead(t,true,w).ret20)}</small></button>`).join('')}
             </div><div id="wy-market-view"></div>${wyBreadth(w)}
-            <button id="wy-screen" type="button">查看個股吸籌階段　→</button>
+            <button id="wy-screen" type="button">查看個股吸籌階段</button>
           </div>`:'<p class="wy-note">今次未有可核實嘅收市分析，暫停顯示吸籌階段。</p>'}
         </details>`;
       }
@@ -1963,10 +1995,15 @@
           <p class="wy-small">先列轉強同測試階段，再按最近確認日排列。時間篩選按確認日計，唔代表買入次序。</p>
         </section>`;
       }
+      function wyStudyOnly(t,x){
+        const spy=wyRead('SPY',true);
+        return wyStory(x,t)+`<p class="wy-small">大市 SPY · ${esc(wyLabel(spy))}</p>`+
+          wyEvidence(x)+wyStats(x)+wyHistoryView(t,x,false)+wyMethod();
+      }
       function wyRows(){
         const w=wyBoard();
         if(!w)return [];
-        const extras=Object.entries(w.extra||{}).filter(([t])=>!Object.hasOwn(STOCKS,t)).map(([ticker,x])=>({ticker,mcap:x.mcap,name:'只有價量資料',partial:true}));
+        const extras=Object.entries(w.extra||{}).filter(([t])=>!Object.hasOwn(STOCKS,t)).map(([ticker,x])=>({ticker,mcap:x.mcap,name:x.name||'只有價量資料',partial:true}));
         const list=Object.values(STOCKS).map(s=>s.row).concat(extras).filter(matchesScan);
         let rows=[];
         for(const row of list){
@@ -1985,7 +2022,7 @@
           <span>$${wyPrice(x.close)}</span></span>
           <span class="wy-company">${esc(row.name)}</span>
           <span class="wy-rankstats"><span>${e?esc(e[1].slice(5))+(wyShort(e[1])?' 半日市':' 確認'):'未達條件'}</span><span>本輪量 ${x.rv.toFixed(2)} 倍</span><span>20 日 ${wyPct(x.ret20)}</span></span>`;
-        return row.partial?`<details class="wy-row"><summary>${inner}</summary>${wyStory(x,row.ticker)}${wyEvidence(x)}${wyStats(x)}</details>`:
+        return row.partial?`<details class="wy-row"><summary>${inner}</summary><div class="wy-wrap">${wyStudyOnly(row.ticker,x)}</div></details>`:
           `<button type="button" class="open-stock-btn wy-row" data-open-ticker="${esc(row.ticker)}">${inner}</button>`;
       }
 

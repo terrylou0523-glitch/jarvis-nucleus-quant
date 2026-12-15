@@ -230,6 +230,7 @@ def availability(t, stock, rec, rows, ingest, day):
 
 
 def snapshot(conn, scan, stocks, observed, *, repair_cache=None):
+    from app import wyckoff_reference
     from app.p10_tracking import calendar, dates_through
     from app.wyckoff_recheck import Recheck
 
@@ -264,6 +265,8 @@ def snapshot(conn, scan, stocks, observed, *, repair_cache=None):
         market[t] = detail
     by_name = histories(conn, days, ingest)
     repair = Recheck(repair_cache, days, audit, ingest)
+    dated = wyckoff_reference.read(days)
+    supplemented = 0
     counts = Counter()
     excluded = Counter()
     summaries = {}
@@ -281,6 +284,11 @@ def snapshot(conn, scan, stocks, observed, *, repair_cache=None):
             detail, chart = (
                 ({"error": error}, []) if error else analyse(rows, days, reference)
             )
+            if not stock and error == "NO_BARS":
+                previous = wyckoff_reference.match(dated, t, rec, day, reference)
+                if previous:
+                    detail = previous
+                    supplemented += 1
             # Only a malformed full window with an already verified current
             # quote can trigger a recheck. Never splice days into the old panel.
             if (
@@ -308,6 +316,7 @@ def snapshot(conn, scan, stocks, observed, *, repair_cache=None):
             if not stock:
                 extras[t] = dict(
                     detail,
+                    name=str((rec.get("listing") or {}).get("name") or "")[:140],
                     mcap=rec.get("market_cap")
                     if positive(rec.get("market_cap"))
                     else 0,
@@ -335,6 +344,7 @@ def snapshot(conn, scan, stocks, observed, *, repair_cache=None):
             if t not in stocks and t not in extras
         },
         reports=len(stocks),
+        daily_references=supplemented,
         rechecks=dict(repair.stats),
     )
     # Frozen outcomes belong to this rule version only. Never inject a

@@ -32,12 +32,28 @@ def aggregate(root):
             "support": pct(e["held"]),
         }
 
+    # Secondary descriptions follow the same anchored low, even if it is
+    # displaced by a newer candidate. Keep the initial event denominator.
+    follow = {}
+    for row in rows("transitions", source="main"):
+        if row["event"] == "SC" and row["target"] != "AR":
+            continue
+        follow[row["event"]] = {
+            "target": row["target"],
+            "n": int(row["complete"]),
+            "hit": int(row["reached"]),
+            "days": float(row["median_days"]),
+            "failed": int(row["lost"]) + int(row["false_break"]),
+            "still_held": int(row["failed_but_held"]),
+        }
+
     support = rows("support")[0]
     study = rows("primary", period="all", source="main", fee="10")[0]
     assert int(study["returns"]) == int(support["settled"])
     return {
         "version": "wyckoff-1",
         "date": "2026-12-14",
+        "follow": follow,
         "stocks": {
             e["event"]: base(e) for e in rows("events", source="main", horizon="20")
         },

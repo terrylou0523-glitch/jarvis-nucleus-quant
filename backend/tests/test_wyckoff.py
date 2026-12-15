@@ -520,3 +520,93 @@ def test_incremental_fetch_does_not_carry_a_contradictory_bar_into_next_day():
     ticker = SimpleNamespace(history=lambda **kw: calls.append(kw) or "new panel")
     assert price_history(ticker, prior, "2026-12-14") == ("new panel", False)
     assert calls == [{"period": "5y", "auto_adjust": False}]
+
+
+def test_dated_reference_never_survives_a_changed_listing_session_or_quote(
+    tmp_path, monkeypatch
+):
+    import gzip
+    import json
+
+    from app import wyckoff_reference as ref
+    from app.wyckoff_watch import analyse, attach
+
+    conn, scan, stocks, now, rows, days = watch_inputs()
+    day = days[-1]
+    audit = scan["full_market_audit"]
+    rec = audit["decisions"]["PARTIAL"]
+    rec.update(
+        in_directory=True,
+        listing={"name": "Partial Co."},
+        prev_close=105,
+        open=106,
+        low=105,
+    )
+    result, _ = analyse(rows, days)
+    entry = {
+        "identity": ref.identity("PARTIAL", rec),
+        "observation": result,
+        "return20": 2.5,
+    }
+    saved = {"PARTIAL": entry}
+    doc = {
+        "day": day,
+        "version": ref.VERSION,
+        "calendar": ref.digest(days),
+        "rows": saved,
+        "checksum": ref.digest(saved),
+    }
+    monkeypatch.setattr(ref, "ROOT", tmp_path)
+    path = tmp_path / "wyckoff-20261214.json.gz"
+    path.write_bytes(gzip.compress(json.dumps(doc).encode()))
+    assert ref.read(days) == saved
+    assert not ref.read([*days[:-1], "2026-12-15"])
+    assert not ref.read(["2000-01-01", *days[1:]])
+    assert ref.match(saved, "PARTIAL", rec, day, 2)["rel20"] == 0.5
+    for change in (
+        {"listing": {"name": "Different"}},
+        {"in_directory": False},
+        {"price": 108.99},
+        {"quote_time": rec["quote_time"] - 1200},
+        {"prev_close": 106},
+        {"currency": "CAD"},
+        {"open": 106.1},
+        {"low": 104},
+    ):
+        assert ref.match(saved, "PARTIAL", {**rec, **change}, day, 2) is None
+    assert ref.match(saved, "PARTIAL", rec, "2026-12-15", 2) is None
+    attach(conn, scan, stocks, now)
+    board = audit["wyckoff"]
+    assert board["daily_references"] == 1 and board["usable"] == 4
+    assert (
+        board["extra"]["PARTIAL"]["daily_reference"]
+        and board["extra"]["PARTIAL"]["name"] == "Partial Co."
+    )
+    assert board["extra"]["PARTIAL"]["phase"] == "D" and "PARTIAL" not in stocks
+    scan["ingestion"]["wyckoff_extra"]["PARTIAL"] = rows[:-1]
+    attach(conn, scan, stocks, now)
+    assert audit["wyckoff"]["missing"]["PARTIAL"] == "STALE"
+    scan["ingestion"]["wyckoff_extra"]["PARTIAL"] = rows
+    attach(conn, scan, stocks, now)
+    assert "daily_reference" not in audit["wyckoff"]["extra"]["PARTIAL"]
+    assert not audit["wyckoff"]["daily_references"]
+    doc["rows"]["PARTIAL"]["observation"]["phase"] = "A"
+    path.write_bytes(gzip.compress(json.dumps(doc).encode()))
+    assert not ref.read(days)
+    path.write_bytes(b"invalid")
+    assert not ref.read(days)
+    conn.close()
+
+
+def test_published_supplement_is_confined_to_the_original_observation():
+    from app.p10_tracking import dates_through
+    from app.wyckoff_reference import read
+
+    days = dates_through("2026-12-14")[-126:]
+    sample = read(days)
+    assert len(sample) == 281
+    assert all(x["observation"].get("phase") for x in sample.values())
+    assert all("bars" not in x["observation"] for x in sample.values())
+    assert all(len(x["identity"]) == 64 for x in sample.values())
+    assert sample["AMZN"]["observation"]["events"][-1][1] == "2026-11-06"
+    assert sample["MSFT"]["observation"]["phase"] == "-"

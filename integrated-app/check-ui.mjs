@@ -1112,6 +1112,7 @@ test('Wyckoff observes the market and non-shortlisted stocks, navigates and retu
   assert.equal(d.querySelectorAll('svg [data-wy-day]').length,4)
   const range=d.querySelector('#wy-stock input[type="range"]')
   assert.match(el('wy-stock').querySelector('.wy-history').textContent,/412 次有完整/)
+  assert.match(el('wy-stock').querySelector('.wy-history').textContent,/63 \/ 412 宗出現放量突破/)
   d.querySelectorAll('#wy-stock button.wy-event')[1].click()
   assert.equal(range.value,'63')
   range.value='61'
@@ -1179,4 +1180,36 @@ test('Wyckoff never draws a different published chart or conflicting final close
       assert.deepEqual(errors,[])
     }finally{w.close()}
   }
+})
+
+
+test('global search includes verified price-only names and explains exclusions without changing tabs',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  const audit=wyMock(w),board=audit.wyckoff
+  Object.assign(board.extra.UNRANK,{name:'Test & Co <img id="not-an-image">',daily_reference:true})
+  board.daily_references=1
+  el('nav-core').click()
+  const search=q=>{
+    const box=el('lookup-query')
+    box.value=q;box.dispatchEvent(new w.Event('input'))
+    return d.querySelector('#lookup-options [data-match="UNRANK"]')
+  }
+  el('open-lookup').click()
+  assert.match(search('us.unrank').textContent,/只提供吸籌分析/)
+  assert.equal(el('not-an-image'),null)
+  search('test & co').click()
+  assert.match(el('lookup-options').textContent,/UNRANK.*未見結構/)
+  assert.match(el('lookup-options').textContent,/同日補充資料/)
+  assert.equal(el('not-an-image'),null)
+  assert.equal(el('nav-core').getAttribute('aria-current'),'page')
+  d.querySelector('[data-lookup-back]').click()
+  assert.ok(search('UNRANK'))
+  search('ABSENT')
+  assert.match(el('lookup-count').textContent,/ABSENT.*日線有缺漏/)
+  audit.quote_recovery={day:board.day}
+  assert.equal(search('UNRANK'),null)
+  el('lookup-close').click()
+  assert.equal(calls.some(c=>c.path==='/charts'||c.path==='/api/mcp'),false)
+  assert.deepEqual(errors,[])
 })

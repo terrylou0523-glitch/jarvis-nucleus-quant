@@ -87,6 +87,19 @@ def test_live_reference_is_generated_from_the_published_tables():
     assert live["sos"]["ci_lo"] < 0 < live["sos"]["ci_hi"]
     assert sum(v["SOS"]["seen"] for v in live["market"].values()) == 3
     assert live["held"] > live["loss"] > 0
+    assert live["follow"]["SC"]["hit"] == 5553
+    sos = live["follow"]["SOS"]
+    assert sos["n"] == 360 and sos["hit"] == 210
+    assert sos["failed"] == 179 and sos["still_held"] == 136
+    for code, record in live["follow"].items():
+        row = next(
+            x for x in read("transitions")
+            if (x["source"], x["event"], x["target"])
+            == ("main", code, record["target"])
+        )
+        assert record["n"] == int(row["complete"])
+        assert record["hit"] == int(row["reached"])
+        assert record["failed"] == int(row["lost"]) + int(row["false_break"])
 
 
 def test_adjustment_takes_effect_before_ex_date_and_does_not_patch_a_gap():

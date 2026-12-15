@@ -8,6 +8,7 @@ from statistics import fmean
 
 import numpy as np
 import pytest
+
 from history import aggregate
 
 ROOT = Path(__file__).resolve().parent
@@ -112,6 +113,7 @@ def test_adjustment_takes_effect_before_ex_date_and_does_not_patch_a_gap():
 
 def test_membership_and_holding_window_use_different_dates():
     import pandas as pd
+
     from study import features, match, measure, paths
 
     data = np.full((90, 8, 5), 100.0)
@@ -141,3 +143,57 @@ def test_membership_and_holding_window_use_different_dates():
     assert measure(data, 50, 0, 20, ok, cut) == pytest.approx(0.125)
     assert np.isnan(measure(data, 50, 2, 20, ok, cut))
     assert np.isnan(measure(data, 70, 0, 20, ok, cut))
+
+
+def test_transitions_use_initial_eligible_event_and_keep_the_complete_denominator():
+    from transitions import TARGETS
+
+    initial = {
+        (row["source"], row["event"]): row
+        for row in read("events")
+        if row["horizon"] == "20"
+    }
+    initial.update({(row["symbol"], row["event"]): row for row in read("etfs")})
+    rows = read("transitions")
+    by_key = {(x["source"], x["event"], x["target"]): x for x in rows}
+    assert len(rows) == len(by_key) == 6 * sum(map(len, TARGETS.values()))
+    for k, x in by_key.items():
+        source, code, target = k
+        assert target in TARGETS[code]
+        n = int(x["complete"])
+        assert n + int(x["missing"]) == int(x["signals"])
+        assert n == sum(
+            int(x[t]) for t in ("active", "ended", "lost", "false_break", "unreadable")
+        )
+        assert int(x["unreadable"]) == 0
+        assert int(x["failed_after_target"]) <= int(x["reached"]) <= n
+        assert int(x["failed_but_held"]) <= min(int(x["held"]), int(x["false_break"]))
+        if x["median_days"]:
+            upper = (
+                {"SC": 12, "SPRING": 10}.get(code, 20)
+                if target in ("AR", "TEST")
+                else 20
+            )
+            assert 1 <= float(x["median_days"]) <= upper
+        if source == "bridge":
+            if code != "SOS":
+                continue
+            reference = read("bridge")[0]
+        else:
+            reference = initial[(source, code)]
+        assert int(reference.get("signals", reference.get("observations"))) == int(
+            x["signals"]
+        )
+        assert n == int(reference["returns"])
+        if n:
+            assert int(x["held"]) / n == pytest.approx(
+                float(reference["held"]), abs=1e-9
+            )
+    for source in {k[0] for k in by_key}:
+        series = [by_key[source, "SC", target] for target in TARGETS["SC"]]
+        assert len({x["complete"] for x in series}) == 1
+        hits = [int(x["reached"]) for x in series]
+        assert hits == sorted(hits, reverse=True)
+    main = by_key["main", "SOS", "MARKUP"]
+    assert int(main["lost"]) + int(main["false_break"]) == 179
+    assert int(main["failed_but_held"]) == 136

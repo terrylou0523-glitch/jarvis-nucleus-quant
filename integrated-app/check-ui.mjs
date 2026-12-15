@@ -771,3 +771,107 @@ test('a QR visitor opens the broker view directly and must choose what to author
  assert.equal(el('prices').hidden,false)
  assert.deepEqual(calls.map(x=>x.path),['/status','/snapshot'])
 })
+
+test('drawdown panel reads research only, rejects stale observations and does not trade', async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  const day=w.__META__.as_of_date,a=w.__META__.full_market_audit
+  const now={state:'seen',day,drawdown:.1067,bounce:.010736,age:15,low_day:'2026-11-20',
+     since:'2026-11-20',signal:'2026-12-03',anchor:'2026-11-20',jumped:false,above20:false,above10:false,phase:'open'}
+  const selected={...now,state:'new',jumped:true,above20:true,above10:true}
+  Object.assign(a,{session_confirmed:true,intraday:false,quote_recovery:null,quote_reference_session:day,
+   risk_watch:{version:'risk-v16',day,index:now,spy:{day,state:'missing'},usable:2,checked:4,
+   shadow:{sessions:10},new:['TST','<bad>'],stocks:{TST:selected,BBB:{...now,state:'broken',breached:'2026-12-09'}}}})
+  const select=(key,v)=>{el(key).value=v;el(key).dispatchEvent(new w.Event('change',{bubbles:true}))}
+  el('nav-scan').click()
+  const before=priorityCodes(d)
+  el('nav-auto').click()
+  const old=el('research-strategy').value
+  el('dd-lab').querySelector('summary').click()
+  assert.match(el('dd-signal').textContent,/曾經符合/)
+  assert.match(el('dd-signal').textContent,/10.67%/)
+  assert.match(el('dd-evidence').textContent,/50 \/ 89/)
+  assert.equal(d.querySelectorAll('[data-watch-stock]').length,1)
+  assert.ok(el('dd-find').hidden)
+  select('dd-market','spy')
+  assert.match(el('dd-signal').textContent,/暫停判斷/)
+  d.querySelector('[data-watch-stock]').click()
+  assert.equal(el('dd-code').value,'TST')
+  assert.equal(el('dd-find').hidden,false)
+  assert.match(el('dd-signal').textContent,/本次首次符合/)
+  el('dd-code').value='us.bbb'
+  el('dd-find').dispatchEvent(new w.Event('submit',{cancelable:true}))
+  assert.match(el('dd-signal').textContent,/已跌穿原低位/)
+  el('dd-code').value='<svg>'
+  el('dd-find').dispatchEvent(new w.Event('submit',{cancelable:true}))
+  assert.equal(el('dd-signal').querySelector('svg'),null)
+  select('dd-sample','member')
+  assert.match(el('dd-evidence').textContent,/1978 \/ 4191/)
+  select('dd-sample','additional')
+  assert.match(el('dd-evidence').textContent,/109 \/ 230/)
+  d.querySelector('[data-dd="risk"]').click()
+  assert.match(el('dd-result').textContent,/42.37%/)
+  assert.match(el('dd-result').textContent,/20.93%/)
+  assert.match(el('dd-scale').textContent,/50.00%/)
+  assert.equal(el('dd-period').options.length,11)
+  select('dd-period','1')
+  assert.match(el('dd-result').textContent,/18.96%/)
+  for(const code of ['C','V','S','L','T','D','X']){
+    select('dd-rule',code)
+    for(const fee of ['10','25','50','delay']){
+      select('dd-cost',fee)
+      assert.doesNotMatch(el('dd-result').textContent,/undefined|NaN|Infinity/)
+    }
+  }
+  assert.match(el('dd-result').textContent,/第二個交易日/)
+  assert.match(el('dd-result').textContent,/風控/)
+  assert.equal(el('research-strategy').value,old)
+  el('nav-scan').click()
+  assert.deepEqual(priorityCodes(d),before)
+  el('p10-risk').click()
+  assert.equal(el('dd-lab').open,true)
+  assert.ok(el('dd-result'))
+  a.risk_watch.day='1999-01-01'
+  el('nav-auto').click()
+  d.querySelector('[data-dd="watch"]').click()
+  assert.equal(el('dd-market'),null)
+  assert.match(el('dd-signal').textContent,/未有核實/)
+  assert.equal(calls.filter(c=>['/status','/read','/resume'].includes(c.path)).length,0)
+  assert.deepEqual(errors,[])
+})
+
+test('position size, 8% loss, staged sales and a further gap are local scenarios only',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  const put=(key,v)=>{el('dd-'+key).value=v;el('dd-'+key).dispatchEvent(new w.Event('input',{bubbles:true}))}
+  el('nav-my').click()
+  el('my-sub-holdings').click()
+  const old=w.localStorage.length
+  el('my-stops').click()
+  assert.equal(el('dd-lab').open,true)
+  const result=()=>el('dd-amount').textContent
+  assert.match(result(),/請核對/)
+  el('dd-example').click()
+  assert.match(result(),/觸發全退/)
+  assert.match(result(),/\$455.00/)
+  assert.match(result(),/模擬減持 100 股，餘 0 股/)
+  put('last','92.01')
+  assert.match(result(),/未觸發/)
+  put('last','92')
+  assert.match(result(),/觸發全退/)
+  put('stop-type','S')
+  put('last','96.8')
+  assert.match(result(),/模擬減持 50 股，餘 50 股/)
+  put('last','88')
+  assert.match(result(),/觸發全退/)
+  put('high','87')
+  assert.match(result(),/最高價/)
+  put('gap','130')
+  assert.match(result(),/0 至 100/)
+  el('dd-stop-form').reset()
+  await wait()
+  assert.match(result(),/請核對/)
+  assert.equal(w.localStorage.length,old)
+  assert.equal(calls.filter(c=>c.path==='/read').length,0)
+  assert.deepEqual(errors,[])
+})

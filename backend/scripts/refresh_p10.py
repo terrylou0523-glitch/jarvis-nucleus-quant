@@ -114,6 +114,8 @@ def refresh(root, cache):
         }
         write_cache(dest, entry)
         payload["meta"]["full_market_audit"]["p10"] = signal
+        if audit.get("risk_watch", {}).get("day") == day:
+            payload["meta"]["full_market_audit"]["risk_watch"] = audit["risk_watch"]
         lookup = read_lookup(stage, signal)
         if lookup:
             payload["meta"]["full_market_audit"]["p10_lookup"] = lookup

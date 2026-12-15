@@ -593,6 +593,8 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
         earlier,
         verified,
     )
+    from app.risk_watch import attach
+
     ratings = signal.pop("checks")
     ranked = signal.pop("ranked")
     checks = {t: [n, cik, ratings[t]] for n, (t, cik, _, _) in enumerate(top, 1)}
@@ -645,6 +647,8 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
             "issues": signal["issues"],
             **provenance,
         }
+        # A repeat scan may refresh the diagnostic only, never the frozen book.
+        attach(audit, root, days, signal, book, inputs, ratings)
         return frozen
     if "UNCLOSED" in signal["issues"] or "PREVIEW_ONLY" in signal["issues"]:
         signal.update(forward=display(book), event="PREVIEW_ONLY")
@@ -662,6 +666,7 @@ def publish(out, conn, scan, ciks, *, clock=None, cache=None):
     if event in ("FILL_MISSING", "MARK_MISSING", "RATE_MISSING", "ISSUER_CHANGED"):
         signal["ready"] = False
         signal["issues"].append(event)
+    attach(audit, root, days, signal, new, inputs, ratings)
     record = {
         "version": VERSION,
         "day": day,

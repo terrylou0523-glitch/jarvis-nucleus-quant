@@ -18,7 +18,7 @@ sys.path.insert(0, str(BACKEND_DIR))
 
 import yfinance as yf  # noqa: E402
 
-from datetime import date
+from datetime import UTC, date, datetime
 import statistics
 import hashlib
 import os
@@ -492,6 +492,8 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             import logging
             logging.warning("P10 observation unavailable (%s)", type(exc).__name__)
             audit["p10"] = dict(version="P10-20261214", day=as_of, ready=False, issues=["NOT_AVAILABLE"])
+        from app.risk_watch import market_fallback
+        market_fallback(audit, scan_res.get("ingestion") or {}, as_of, datetime.now(UTC))
         sys_ports, bt = publish_observations(out_dir,scan_res,stocks_payload,statements,marks,macro_overview)
         from app.market_ledger import publish_health
         publish_health(out_dir,scan_res,stocks_payload)

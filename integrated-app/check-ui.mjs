@@ -1042,14 +1042,14 @@ function wyMock(w){
   const apple=w.__STOCKS__.AAPL, c=apple.row.price
   Object.assign(apple.row,{quote_hold:false,quote_date:day})
   const s=c*.9, r=c*1.1
-  apple.wyckoff={...shape(c),phase:'C',age:29,s,r,unit:c*.02,rel20:1.23,
+  apple.wyckoff={...shape(c),phase:'C',rechecked:true,age:29,s,r,unit:c*.02,rel20:1.23,
     events:[['SC',days[60],s,1.8,1.4],['AR',days[63],r,1.18,.95,days[62]],
             ['ST',days[67],s*1.02,.8,.9],['HL',days[84],s*1.04,.92,.75]]}
   a.quote_recovery=false
   a.wyckoff={version:'wyckoff-1',day,ready:true,days,checked:4,usable:2,counts:{C:1,'-':1},
     excluded:{HOLD:1,GAP:1},market:{SPY:etf(95),QQQ:etf(89),IWM:{error:'SHORT'}},
     history:{...JSON.parse(readFileSync('../backend/app/wyckoff_history.json','utf8')),date:day},
-    missing:{ABSENT:'GAP'},extra:{UNRANK:{...shape(55),mcap:2e9}}}
+    shortDays:[days[84]],rechecks:{restored:1},missing:{ABSENT:'GAP'},extra:{UNRANK:{...shape(55),mcap:2e9}}}
   w.__META__.chart_version='locked-version'
   w.__mockCharts={version:'locked-version',charts:{AAPL:{wyBars:bars(c)}}}
   return a
@@ -1083,6 +1083,7 @@ test('Wyckoff observes the market and non-shortlisted stocks, navigates and retu
   assert.equal(d.querySelectorAll('.wy-row').length,2)
   assert.match(d.querySelector('details.wy-row').textContent,/UNRANK/)
   assert.match(el('wy-screening').textContent,/2 隻資料不足/)
+  assert.match(el('wy-screening').textContent,/1 隻已重新核對/)
   const search=el('scr-search')
   search.value='ABSENT'
   search.dispatchEvent(new w.Event('input'))
@@ -1102,7 +1103,10 @@ test('Wyckoff observes the market and non-shortlisted stocks, navigates and retu
   await wait()
   assert.equal(el('dd-sub-wy').getAttribute('aria-pressed'),'true')
   assert.ok(d.querySelector('#wy-stock svg'))
-  assert.match(el('wy-stock').textContent,/較高低位/)
+  assert.ok(el('wy-stock').querySelector('.wy-story').textContent.includes(days[84].slice(5)+' 確認較高低位'))
+  assert.match(el('wy-stock').textContent,/已重新核對全段日線/)
+  assert.match(el('wy-stock').textContent,/提早收市。交易時間較短/)
+  assert.match(el('wy-stock').querySelector('.wy-events').textContent,/半日市/)
   assert.match(el('wy-stock').textContent,/跑贏 SPY 1\.23/)
   assert.equal(d.querySelectorAll('.wy-event').length,4)
   assert.equal(d.querySelectorAll('svg [data-wy-day]').length,4)

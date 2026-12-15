@@ -494,10 +494,11 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             logging.warning("P10 observation unavailable (%s)", type(exc).__name__)
             audit["p10"] = dict(version="P10-20261214", day=as_of, ready=False, issues=["NOT_AVAILABLE"])
         # Independently label every exchange record and every current report.
-        # This never makes a new market request or changes an admission gate.
+        # Recheck only malformed cached OHLCV after the regular provider work.
         from app.wyckoff_watch import attach as attach_wyckoff
         with get_connection() as research_conn:
-            attach_wyckoff(research_conn, scan_res, stocks_payload)
+            attach_wyckoff(research_conn, scan_res, stocks_payload,
+                           repair_cache=os.environ.get("SCAN_INPUT_CACHE"))
         from app.risk_watch import market_fallback
         market_fallback(audit, scan_res.get("ingestion") or {}, as_of, datetime.now(UTC))
         sys_ports, bt = publish_observations(out_dir,scan_res,stocks_payload,statements,marks,macro_overview)

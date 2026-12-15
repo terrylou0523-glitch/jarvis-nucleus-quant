@@ -1,4 +1,4 @@
-"""Read-only Wyckoff report from the existing US scan. Never requests a quote."""
+"""Read-only Wyckoff report from the existing US scan. No account or order access."""
 
 from __future__ import annotations
 
@@ -229,8 +229,9 @@ def availability(t, stock, rec, rows, ingest, day):
     return None
 
 
-def snapshot(conn, scan, stocks, observed):
-    from app.p10_tracking import dates_through
+def snapshot(conn, scan, stocks, observed, *, repair_cache=None):
+    from app.p10_tracking import calendar, dates_through
+    from app.wyckoff_recheck import Recheck
 
     day = scan["as_of_date"]
     audit = scan["full_market_audit"]
@@ -262,6 +263,7 @@ def snapshot(conn, scan, stocks, observed):
             detail["bars"] = chart
         market[t] = detail
     by_name = histories(conn, days, ingest)
+    repair = Recheck(repair_cache, days, audit, ingest)
     counts = Counter()
     excluded = Counter()
     summaries = {}
@@ -279,6 +281,21 @@ def snapshot(conn, scan, stocks, observed):
             detail, chart = (
                 ({"error": error}, []) if error else analyse(rows, days, reference)
             )
+            # Only a malformed full window with an already verified current
+            # quote can trigger a recheck. Never splice days into the old panel.
+            if (
+                stock
+                and not error
+                and detail.get("error") == "INVALID"
+                and len(rows) == WINDOW
+            ):
+                fresh = repair.try_panel(t, rows)
+                if fresh and not availability(t, stock, rec, fresh, ingest, day):
+                    verified, replacement = analyse(fresh, days, reference)
+                    if not verified.get("error"):
+                        detail, chart = verified, replacement
+                        detail["rechecked"] = True
+                        repair.stats["restored"] += 1
         except (IndexError, TypeError, ValueError, ArithmeticError):
             detail, chart = {"error": "INVALID"}, []
         if detail.get("error"):
@@ -297,8 +314,11 @@ def snapshot(conn, scan, stocks, observed):
                 )
         if stock:
             summaries[t] = (detail, chart)
+    # Session length is context, never a retroactive rescaling of volume.
+    short = {str(d.date()) for d in calendar().early_closes}
     board.update(
         ready=True,
+        shortDays=[d for d in days[-CHART:] if d in short],
         days=days[-CHART:],
         market=market,
         counts=dict(counts),
@@ -315,6 +335,7 @@ def snapshot(conn, scan, stocks, observed):
             if t not in stocks and t not in extras
         },
         reports=len(stocks),
+        rechecks=dict(repair.stats),
     )
     # Frozen outcomes belong to this rule version only. Never inject a
     # retrospective outcome table into a point-in-time replay.
@@ -328,7 +349,7 @@ def snapshot(conn, scan, stocks, observed):
     return board, (summaries, labels)
 
 
-def attach(conn, scan, stocks, observed=None):
+def attach(conn, scan, stocks, observed=None, *, repair_cache=None):
     """No failed diagnostic may change ranks, portfolios or publication readiness."""
     audit = scan["full_market_audit"]
     records = audit.get("decisions") or {}
@@ -339,7 +360,9 @@ def attach(conn, scan, stocks, observed=None):
     for rec in records.values():
         rec.pop("wy_state", None)
     try:
-        board, result = snapshot(conn, scan, stocks, observed or datetime.now(UTC))
+        board, result = snapshot(
+            conn, scan, stocks, observed or datetime.now(UTC), repair_cache=repair_cache
+        )
         if board.get("ready"):
             summaries, labels = result
             for t, (detail, chart) in summaries.items():

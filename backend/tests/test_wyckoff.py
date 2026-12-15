@@ -232,6 +232,7 @@ def test_watch_checks_nonranked_symbols_and_publishes_one_chart_version(tmp_path
     attach(conn, scan, stocks, now)
     w = audit["wyckoff"]
     assert w["history"]["sos"]["paired"] == 344 and w["history"]["loss"] == 120
+    assert w["shortDays"] == ["2026-11-27"]
     assert w["ready"] and w["checked"] == 11 == w["roster"]
     assert w["usable"] == 3 and w["counts"] == {"D": 3}
     assert w["excluded"] == {
@@ -376,3 +377,146 @@ def test_market_adapter_uses_existing_yahoo_bars_and_never_a_proxy(monkeypatch):
         assert "_wyckoff_market" not in regime
     assert len(calls) == 1
     conn.close()
+
+
+def enable_recheck(scan):
+    service = {"enabled": True, "limited": 0, "used": 12, "cap": None}
+    ingest = scan["ingestion"]
+    ingest["service_report"] = {"services": {"Yahoo": service}}
+    ingest["cached_inputs"] = {t: "cached" for t in ingest["quote_dates"]}
+    ingest["sources"] = dict.fromkeys(ingest["quote_dates"], "yfinance")
+    return service
+
+
+def test_recheck_only_bad_cached_panels_and_reuse_without_changing_main_data(
+    tmp_path, monkeypatch
+):
+    from copy import deepcopy
+
+    from app import wyckoff_recheck
+    from app.wyckoff_watch import attach
+
+    conn, scan, stocks, now, rows, days = watch_inputs()
+    service = enable_recheck(scan)
+    audit = scan["full_market_audit"]
+    calls = []
+    original = deepcopy(stocks)
+
+    def download(t, window):
+        calls.append(t)
+        assert window == days
+        return rows
+
+    monkeypatch.setattr(wyckoff_recheck, "download", download)
+    attach(conn, scan, stocks, now, repair_cache=tmp_path)
+    assert calls == ["DDD"]
+    assert stocks["DDD"]["wyckoff"]["rechecked"] is True
+    assert stocks["DDD"]["wyckoff"]["phase"] == "D"
+    assert audit["wyckoff"]["rechecks"] == {"requests": 1, "restored": 1}
+    assert service["used"] == 13 and service["ok"] == 1
+    assert conn.execute(
+        "SELECT volume FROM daily_market_data WHERE ticker='DDD' AND trade_date=?",
+        (days[-1],),
+    ).fetchone() == (0,)
+    assert all(stocks[t]["row"] == original[t]["row"] for t in original)
+    service["limited"] = 1
+    attach(conn, scan, stocks, now, repair_cache=tmp_path)
+    assert calls == ["DDD"] and audit["wyckoff"]["rechecks"] == {
+        "cached": 1,
+        "restored": 1,
+    }
+    assert service["used"] == 13
+    assert stocks["BBB"]["wyckoff"]["error"] == "HOLD"
+    assert stocks["YYY"]["wyckoff"]["error"] == "ADJUSTMENT"
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "date",
+        "historical",
+        "close",
+        "range",
+        "limit",
+        "cap",
+        "uncached",
+        "interrupt",
+        "no_cache",
+        "no_budget",
+    ],
+)
+def test_recheck_refuses_conflicts_and_respects_existing_limits(
+    mode, tmp_path, monkeypatch
+):
+    from app import wyckoff_recheck
+    from app.wyckoff_watch import attach
+
+    conn, scan, stocks, now, rows, days = watch_inputs()
+    service = enable_recheck(scan)
+    calls = []
+    if mode == "date":
+        rows[77][0] = days[78]
+    if mode == "historical":
+        rows[78][4] *= 1.2
+    if mode == "close":
+        rows[-1][4] += 0.02
+    if mode == "range":
+        rows[78][1] = rows[78][2] + 5
+    if mode == "limit":
+        service["limited"] = 1
+    if mode == "cap":
+        service["cap"] = service["used"]
+    if mode == "no_budget":
+        monkeypatch.setattr(wyckoff_recheck, "MAX_PER_CLOSE", 0)
+    if mode == "uncached":
+        scan["ingestion"]["cached_inputs"].clear()
+    if mode == "interrupt":
+        conn.execute(
+            "UPDATE daily_market_data SET volume=0 WHERE ticker='ZZZ' AND trade_date=?",
+            (days[-1],),
+        )
+
+    def download(t, _days):
+        calls.append(t)
+        if mode == "interrupt":
+            raise RuntimeError("429")
+        return rows
+
+    monkeypatch.setattr(wyckoff_recheck, "download", download)
+    attach(
+        conn, scan, stocks, now, repair_cache=None if mode == "no_cache" else tmp_path
+    )
+    assert scan["full_market_audit"]["wyckoff"]["ready"]
+    assert stocks["DDD"]["wyckoff"] == {"error": "INVALID"}
+    assert stocks["AAA"]["wyckoff"]["phase"] == "D"
+    if mode in ("uncached", "limit", "cap", "no_cache", "no_budget"):
+        assert not calls
+    else:
+        assert calls == ["DDD"]
+    if mode == "interrupt":
+        assert service["limited"] == 1 and "wyBars" not in stocks["ZZZ"]
+    conn.close()
+
+
+def test_incremental_fetch_does_not_carry_a_contradictory_bar_into_next_day():
+    from types import SimpleNamespace
+
+    from app.providers.yfinance_provider import price_history
+
+    calls = []
+    good = {
+        "trade_date": "2026-12-11",
+        "open_price": 90,
+        "high_price": 101,
+        "low_price": 80,
+        "close_price": 100,
+        "adj_close": 99,
+        "volume": 75,
+    }
+    prior = SimpleNamespace(
+        daily_bars=[dict(good, high_price=95, trade_date="2026-12-10"), good]
+    )
+    ticker = SimpleNamespace(history=lambda **kw: calls.append(kw) or "new panel")
+    assert price_history(ticker, prior, "2026-12-14") == ("new panel", False)
+    assert calls == [{"period": "5y", "auto_adjust": False}]

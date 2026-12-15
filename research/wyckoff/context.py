@@ -6,6 +6,7 @@ Do not choose a regime, threshold or strategy from this comparison.
 from argparse import ArgumentParser
 from pathlib import Path
 
+import exchange_calendars as xc
 import numpy as np
 import pandas as pd
 from data import market
@@ -78,6 +79,18 @@ def run(src, etfs, out):
             )
     write(rows, out, "month_end")
     main = pd.read_csv(out / "main_sos.csv")
+    # Sensitivity to holiday sessions. Exclude the whole SC-to-SOS span
+    # if it touches an early close. Do not search for a different threshold.
+    venue = xc.get_calendar("XNYS", start="2011-01-01", end="2026-12-14")
+    short = set(venue.early_closes.strftime("%Y-%m-%d"))
+    affected = main.apply(
+        lambda e: any(e.start <= day <= e.date for day in short), axis=1
+    )
+    write(
+        [{"excluded": int(affected.sum()), **summary(main[~affected])}],
+        out,
+        "short_sessions",
+    )
     settled = main.dropna(subset=["raw20"])
     original = settled[settled.held == 1]
     write(

@@ -1717,15 +1717,21 @@
           ['收市量比',x.rv.toFixed(2)+' 倍'],['高低幅比',x.spread.toFixed(2)+' 倍'],['升日成交佔比',Number.isFinite(x.upVol)?x.upVol.toFixed(1)+'%':'—']];
         return `<dl class="wy-stats">${items.filter((a,i)=>i!==2||x.rel20!=null).map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
       }
+      function wyShort(day){
+        const dates=META.full_market_audit?.wyckoff?.shortDays;
+        return Array.isArray(dates)&&dates.includes(day);
+      }
       function wyStory(x,t){
         if(x.error)return `<p class="wy-note">${esc(wyLabel(x))}。未能判斷 ${esc(t)} 嘅吸籌階段。</p>`;
         const last=wyLast(x),active=x.phase!=='-'&&x.phase!=='X';
         return `<div class="wy-story" data-phase="${x.phase}">
           <div class="wy-line"><h3>${esc(t)} · ${esc(wyLabel(x))}</h3><strong>$${wyPrice(x.close)}</strong></div>
           ${active?`<div class="wy-rail" aria-label="目前階段 ${x.phase}">${[...('ABCDE')].map((k,i)=>`<span class="${x.phase===k?'on':''}"><b>${k}</b>${['止跌','築底','測試','轉強','延續'][i]}</span>`).join('')}</div>`:''}
-          ${last?`<p class="wy-small">${x.phase==='X'?'原有':'區間'}支持 $${wyPrice(x.s)} · 阻力 ${x.r?'$'+wyPrice(x.r):'待確認'} · ${x.age===0?'本輪開始':x.age+' 個交易日前開始'}</p>`:
+          ${last?`<p class="wy-small">${x.phase==='X'?'原有':'區間'}支持 $${wyPrice(x.s)} · 阻力 ${x.r?'$'+wyPrice(x.r):'待確認'}<br>${esc(last[1].slice(5))} 確認${wyNames[last[0]]} · ${x.age===0?'本輪開始':x.age+' 個交易日前開始'}</p>`:
             `<p class="wy-small">20 日高低 $${wyPrice(x.lo20)} – $${wyPrice(x.hi20)}</p>`}
           <p class="wy-explain">${wyNext(x)}</p>${wyInvalid(x)}
+          ${wyShort(last?.[1])||wyShort(META.as_of_date)?`<p class="wy-invalid">${wyShort(last?.[1])?'最近訊號出現嗰日':'今輪'}提早收市。交易時間較短，單靠縮量唔足以確認沽壓減少。</p>`:''}
+          ${x.rechecked===true?'<p class="wy-small">已重新核對全段日線，收市價與原報告一致。</p>':''}
         </div>`;
       }
       function wyEvidence(x){
@@ -1738,7 +1744,7 @@
         }
         return `<div class="wy-events"><h4>結構紀錄</h4>${x.events.map(([code,date,price,rv,spread,peak],i)=>
           `<div class="wy-event" data-date="${esc(date)}"><b>${i+1}</b><div><strong>${esc(date.slice(5))}　${wyNames[code]}${code.length<=3?' '+code:''}</strong>
-          <small>${peak?'反彈高位喺 '+esc(peak.slice(5))+' 出現，回落後確認':'量 '+rv.toFixed(2)+' 倍 · 幅 '+spread.toFixed(2)+' 倍'}</small></div><span>$${wyPrice(price)}</span></div>`
+          <small>${wyShort(date)?'半日市 · ':''}${peak?'反彈高位喺 '+esc(peak.slice(5))+' 出現，回落後確認':'量 '+rv.toFixed(2)+' 倍 · 幅 '+spread.toFixed(2)+' 倍'}</small></div><span>$${wyPrice(price)}</span></div>`
         ).join('')}</div>`;
       }
       function wyHistory(){
@@ -1780,7 +1786,7 @@
       function wyMethod(){
         return `<details class="wy-more"><summary>判讀方法與歷史驗證</summary>
             <p>按 126 個交易日嘅開高低收同成交量，研究跌後吸籌。收市先確認。支持取賣壓高峰低位，阻力取自動反彈高位。跌穿再收復（Spring）同較高低位測試都可以出現，亦可以直接放量突破。</p>
-            <p>量比同高低幅比以之前 20 日中位數作基準。升日成交佔比只計近 20 日有升跌嘅日子。方向按收市、20 日及 50 日均線排序。比較 SPY 用 20 日含息回報差。</p>
+            <p>量比同高低幅比以之前 20 日中位數作基準，提早收市日冇按時數放大成交量。升日成交佔比只計近 20 日有升跌嘅日子。方向按收市、20 日及 50 日均線排序。比較 SPY 用 20 日含息回報差。</p>
             ${wyResearch()}
             <p>形態只供研究，唔代表機構買入或確認最低位，唔會改變牛熊策略或自動排名。</p>
             <a href="https://github.com/terrylou0523-glitch/jarvis-nucleus-quant/blob/main/research/wyckoff/README.md" target="_blank" rel="noopener noreferrer">查閱研究、規則同限制 ↗</a></details>`;
@@ -1837,7 +1843,7 @@
         const days=wyBoard().days;
         slider.oninput=()=>{
           const i=+slider.value,[o,h,l,c,v]=bars[i];
-          const text=days[i]+'　收 $'+wyPrice(c)+'　量 '+v.toFixed(2)+' 倍';
+          const text=days[i]+(wyShort(days[i])?' 半日市':'')+'　收 $'+wyPrice(c)+'　量 '+v.toFixed(2)+' 倍';
           slider.setAttribute('aria-valuetext',text);
           root.querySelector('[data-cursor]').setAttribute('d',`M${5+299*i/89},30V217`);
           root.querySelector('.wy-quotes').innerHTML=`<b>${esc(text)}</b><span>開 ${wyPrice(o)}　高 ${wyPrice(h)}　低 ${wyPrice(l)}</span>`;
@@ -1884,6 +1890,7 @@
           <details class="wy-more"><summary>核對 ${w.checked.toLocaleString()} 隻 · ${more.toLocaleString()} 隻資料不足</summary>
             <p>未見結構 ${Number(w.counts?.['-']||0).toLocaleString()} 隻 · 已失效 ${Number(w.counts?.X||0).toLocaleString()} 隻。只計今輪有連續 126 日有效量價資料嘅標的。</p>
             ${Object.entries(w.excluded||{}).map(([k,n])=>`<div class="wy-line"><span>${esc(wyIssues[k]||'資料待核')}</span><b>${Number(n).toLocaleString()}</b></div>`).join('')}
+            ${Number.isInteger(w.rechecks?.restored)&&w.rechecks.restored>0?`<p>可判讀股票包括 ${wyCount(w.rechecks.restored)} 隻已重新核對完整日線嘅股票。</p>`:''}
             <p>逐隻核對今輪市場名單同研究報告。單有最新報價無法判斷吸籌。詳情見「掃描紀錄」。</p></details>
         </div>`;
       }
@@ -1977,7 +1984,7 @@
         const inner=`<span class="wy-line"><strong>${esc(row.ticker)}</strong><b data-phase="${x.phase}">${esc(wyLabel(x))}</b>
           <span>$${wyPrice(x.close)}</span></span>
           <span class="wy-company">${esc(row.name)}</span>
-          <span class="wy-rankstats"><span>${e?esc(e[1].slice(5))+' 確認':'未達條件'}</span><span>量 ${x.rv.toFixed(2)} 倍</span><span>20 日 ${wyPct(x.ret20)}</span></span>`;
+          <span class="wy-rankstats"><span>${e?esc(e[1].slice(5))+(wyShort(e[1])?' 半日市':' 確認'):'未達條件'}</span><span>本輪量 ${x.rv.toFixed(2)} 倍</span><span>20 日 ${wyPct(x.ret20)}</span></span>`;
         return row.partial?`<details class="wy-row"><summary>${inner}</summary>${wyStory(x,row.ticker)}${wyEvidence(x)}${wyStats(x)}</details>`:
           `<button type="button" class="open-stock-btn wy-row" data-open-ticker="${esc(row.ticker)}">${inner}</button>`;
       }

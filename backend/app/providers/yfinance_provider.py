@@ -66,10 +66,29 @@ def _benchmark_returns(session_date):
         return pd.Series(dtype=float)
 
 
+def _reusable_prices(old):
+    # The overlapping last row is replaced by the provider. If an earlier
+    # cached candle is inconsistent, use the normal full history request
+    # instead of repeatedly carrying a bad prefix through incremental scans.
+    for candle in old[-126:-1]:
+        try:
+            op, hi, lo, close, adjusted = (
+                float(candle[k]) for k in
+                ("open_price", "high_price", "low_price", "close_price", "adj_close")
+            )
+        except (TypeError, KeyError, ValueError):
+            return False
+        if not all(math.isfinite(x) and x > 0 for x in (op, hi, lo, close, adjusted)):
+            return False
+        if not lo <= min(op, close) <= max(op, close) <= hi:
+            return False
+    return True
+
+
 def price_history(yf_t, previous, session):
     # An overlap tests both split-adjusted close and total-return adjustments.
     # Corporate actions, gaps and revisions invalidate the cached prefix.
-    if previous and session and len(previous.daily_bars)>1:
+    if previous and session and len(previous.daily_bars)>1 and _reusable_prices(previous.daily_bars):
         old=previous.daily_bars
         end=old[-1]["trade_date"]
         recent=yf_t.history(start=end,auto_adjust=False)

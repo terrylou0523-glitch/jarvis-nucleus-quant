@@ -674,3 +674,41 @@ test('P10 explanations, every ranked page and ticker lookup stay on the frozen c
   assert.deepEqual(errors,[])
  }finally{w.close()}
 })
+
+test('only an installed full-width portrait view with a duplicated top inset needs the height correction',async(t)=>{
+ const {w,d,el}=await simulate()
+ t.after(()=>w.close())
+ const shell=el('jarvis-shell'), main=el('jarvis-scroll')
+ const height=()=>shell.style.getPropertyValue('--home-height')
+ const refit=(event='resize')=>w.dispatchEvent(new w.Event(event))
+ Object.defineProperties(w.screen,{width:{value:393},height:{value:852}})
+ shell.style.setProperty('--safe-top','59px')
+ w.innerWidth=393
+ w.innerHeight=793
+ main.scrollTop=123
+ refit()
+ assert.equal(height(),'') // Safari browser chrome may use any amount of space
+ w.navigator.standalone=true
+ refit('pageshow')
+ assert.equal(height(),'852px')
+ w.innerWidth=360
+ refit()
+ assert.equal(height(),'') // windowed or split view
+ w.innerWidth=393
+ w.innerHeight=510
+ refit()
+ assert.equal(height(),'') // keyboard
+ w.innerHeight=793
+ w.visualViewport={scale:2,height:396.5}
+ refit()
+ assert.equal(height(),'') // zoom
+ w.visualViewport={scale:1,height:793}
+ Object.defineProperty(d,"hidden",{value:false})
+ d.dispatchEvent(new w.Event('visibilitychange'))
+ assert.equal(height(),'852px')
+ w.innerHeight=852
+ w.visualViewport.height=852
+ refit()
+ assert.equal(height(),'')
+ assert.equal(main.scrollTop,123)
+})

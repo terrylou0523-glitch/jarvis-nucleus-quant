@@ -1,0 +1,9 @@
+symbol,kind,start,end,sessions,timezone,omitted,sha256,url
+EWT,etf_adjusted,2000-06-23,2026-12-11,6657,America/New_York,1,3598f2ccb4f92439fda67308e3397a9e915cb150e0ee16916f6647968d092864,https://query1.finance.yahoo.com/v8/finance/chart/EWT?period1=0&period2=1797292800&interval=1d
+EWY,etf_adjusted,2000-05-12,2026-12-11,6686,America/New_York,1,e71c82b7d39be5b08d7d56ff48583d1e176553d3500d5b02d7669cc7aedc6eba,https://query1.finance.yahoo.com/v8/finance/chart/EWY?period1=0&period2=1797292800&interval=1d
+INDA,etf_adjusted,2012-02-03,2026-12-11,3736,America/New_York,1,98ab24eeea8772f59c0e30258d0ebb7bf4f38eb46283dd8827c5b12ca34749dc,https://query1.finance.yahoo.com/v8/finance/chart/INDA?period1=0&period2=1797292800&interval=1d
+EWI,etf_adjusted,1996-03-18,2026-12-11,7735,America/New_York,1,01e0115ff590adc91eff0177c77b40779757628ad1d4dfd7a3466c0f3a713b74,https://query1.finance.yahoo.com/v8/finance/chart/EWI?period1=0&period2=1797292800&interval=1d
+EWQ,etf_adjusted,1996-03-18,2026-12-11,7735,America/New_York,1,0ade654b202fa4449b52f5a52be7690d119f5df89740ea9e3dc376380f0eba0f,https://query1.finance.yahoo.com/v8/finance/chart/EWQ?period1=0&period2=1797292800&interval=1d
+EWN,etf_adjusted,1996-03-18,2026-12-11,7735,America/New_York,1,4f25947825301845cf72976696091a4b27a9ab9c52e309c686d7cff802aa6125,https://query1.finance.yahoo.com/v8/finance/chart/EWN?period1=0&period2=1797292800&interval=1d
+EWS,etf_adjusted,1996-03-18,2026-12-11,7735,America/New_York,1,aa728c61d5fbd01b8dd067ae77c4983ba6f3c12093648eff08519a7f8c2a55ac,https://query1.finance.yahoo.com/v8/finance/chart/EWS?period1=0&period2=1797292800&interval=1d
+EWZ,etf_adjusted,2000-07-14,2026-12-11,6643,America/New_York,1,e96fff2cff081c72ef7547efa67b4187709b358e50f9020adb25250424666b80,https://query1.finance.yahoo.com/v8/finance/chart/EWZ?period1=0&period2=1797292800&interval=1d

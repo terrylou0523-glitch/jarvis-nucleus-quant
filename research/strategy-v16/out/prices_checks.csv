@@ -1,0 +1,4 @@
+ticker,type,reference,start,end,paired,only_first,only_reference,over_1bp,max_abs_error,max_day
+GSPC,close,SP500,2016-12-12,2026-12-11,2514,0,0,2,0.0011893436495267196,2021-08-11
+IXIC,close,NASDAQCOM,1971-02-05,2026-12-11,14081,0,0,816,0.04905659097795456,1984-12-10
+SPY,day_return,v15 (same provider),2010-01-05,2026-12-11,4261,0,0,0,1.2408520958517855e-06,2010-06-09

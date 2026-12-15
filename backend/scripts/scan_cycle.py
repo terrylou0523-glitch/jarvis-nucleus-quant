@@ -18,11 +18,13 @@ from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
-from app.scan_clock import plan  # noqa: E402
+from app.scan_clock import plan
 
 RECEIPT = "scan-status.json"
 CATALOG = "chart-revisions"
 CHARTS = "jarvis-charts.json.gz"
+SCAN_NAME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}Z\.json\.gz")
+RECENT_DOWNLOADS = 12
 MODEL_KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "XAI_API_KEY", "GEMINI_API_KEY")
 
 
@@ -65,6 +67,63 @@ def check_schedule(prior_file, trigger):
 def read_gz(path):
     with gzip.open(path, "rb") as f:
         return json.load(f)
+
+
+def linked_scans(audit):
+    """Only existing public scan filenames may become Pages include rules."""
+    recovery = audit.get("quote_recovery")
+    links = (
+        audit.get("archive_url"),
+        audit.get("observation_archive"),
+        recovery.get("archive") if isinstance(recovery, dict) else None,
+    )
+    names = set()
+    for path in links:
+        if not path:
+            continue
+        if not isinstance(path, str) or not path.startswith("history/scans/"):
+            raise ValueError("Invalid scan download path")
+        name = path.removeprefix("history/scans/")
+        if not SCAN_NAME.fullmatch(name):
+            raise ValueError("Invalid scan download name")
+        names.add(name)
+    return sorted(names)
+
+
+def site_downloads(candidate, previous, audit, prior):
+    """Limit the Pages artifact only. All scans remain in Git for full replay."""
+    folder = candidate / "history/scans"
+    scans = sorted(
+        p.name for p in folder.glob("*.json.gz") if SCAN_NAME.fullmatch(p.name)
+    )
+    # A CDN can serve a previous page while the new downloads are already live.
+    # A paper observation and a recovered quote can reference much older scans.
+    older = prior.get("downloads", [])
+    old_main = previous / "jarvis-main.json.gz"
+    if not older and old_main.is_file():
+        older = [linked_scans(read_gz(old_main)["meta"]["full_market_audit"])]
+    downloads = [linked_scans(audit), *older[:2]]
+    available = set(scans)
+    keep = set(scans[-RECENT_DOWNLOADS:])
+    for batch in downloads:
+        if not isinstance(batch, list) or len(batch) > 3:
+            raise ValueError("Invalid scan download list")
+        for name in batch:
+            if not isinstance(name, str) or name not in available:
+                raise ValueError("Missing linked scan download")
+            keep.add(name)
+
+    # Jekyll 3.10 matches include by basename and exclude by source-relative
+    # path. Use literal, validated names only. No Liquid templates or theme.
+    config = {
+        "theme": None,
+        "exclude": ["history/scans/????-??-??T??????Z.json.gz"],
+        "include": sorted(keep),
+    }
+    (candidate / "_config.yml").write_text(json.dumps(config, indent=2) + "\n")
+    (candidate / ".nojekyll").unlink(missing_ok=True)
+    report(f"Pages includes {len(keep)} scan downloads. Git retains all {len(scans)}.")
+    return downloads
 
 
 def seal_release(candidate, previous):
@@ -135,7 +194,8 @@ def seal_release(candidate, previous):
         if source.is_file() and read_gz(source).get("version") == version:
             shutil.copyfile(source, archive / f"{version}.json.gz")
             versions.append(version)
-    result = {"format": 1, "scan": scan, "revisions": versions}
+    downloads = site_downloads(candidate, previous, audit, prior)
+    result = {"format": 1, "scan": scan, "revisions": versions, "downloads": downloads}
     (candidate / RECEIPT).write_text(
         json.dumps(result, separators=(",", ":"), allow_nan=False)
     )
@@ -159,7 +219,7 @@ TEMPORARY = re.compile(
     r"timed? out|temporarily unavailable|temporary failure|connection reset|"
     r"incomplete market pagination|screener pagination stalled|no dated quotes|"
     r"no verified equity closes|no eligible stocks to publish)",
-    re.I,
+    re.IGNORECASE,
 )
 
 
@@ -248,7 +308,9 @@ def build(previous, out, trigger, work, runner=subprocess.run, delay=time.sleep)
 
 
 def command(*args):
-    result = subprocess.run(args, capture_output=True, text=True, timeout=150)
+    result = subprocess.run(
+        args, capture_output=True, text=True, timeout=150, check=False
+    )
     if result.returncode:
         # Do not log authenticated URLs or request headers.
         raise RuntimeError(f"{args[0]} command failed (exit {result.returncode})")
@@ -271,7 +333,10 @@ def publish(previous, out, call=command, delay=time.sleep):
     # Use the original authenticated checkout. No second clone, orphan branch
     # or force push. Keep any unrelated files at the root of the Pages branch.
     for path in previous.iterdir():
-        if path.name not in (".git", CATALOG) and not (out / path.name).exists():
+        if (
+            path.name not in (".git", ".nojekyll", CATALOG)
+            and not (out / path.name).exists()
+        ):
             if path.is_dir():
                 shutil.copytree(path, out / path.name)
             else:
@@ -286,6 +351,18 @@ def publish(previous, out, call=command, delay=time.sleep):
         str(out.resolve()),
     )
     call(*stage, "add", "-A", "--", ".")
+    if call(
+        *stage,
+        "diff",
+        "--cached",
+        "--name-only",
+        "--no-renames",
+        "--diff-filter=DMT",
+        "HEAD",
+        "--",
+        "history/scans",
+    ):
+        raise ValueError("Refusing to remove or replace an archived market scan")
     call(
         *stage,
         "-c",

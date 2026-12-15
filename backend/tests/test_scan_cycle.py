@@ -173,6 +173,50 @@ def test_catalog_bootstrap_from_pre_upgrade_then_roll_over_without_unbounded_gro
         p = current
 
 
+def test_site_keeps_recent_and_linked_files_without_truncating_the_research_archive(
+    tmp_path,
+):
+    old, candidate = tmp_path / "old", tmp_path / "next"
+    bundle(old)
+    bundle(candidate)
+    (candidate / ".nojekyll").touch()
+    scans = candidate / "history/scans"
+    scans.mkdir()
+    names = [f"2026-12-14T10{i:04d}Z.json.gz" for i in range(28)]
+    for n in names:
+        (scans / n).write_bytes(n.encode())
+    audit = {
+        "archive_url": "history/scans/" + names[-1],
+        "observation_archive": "history/scans/" + names[0],
+        "quote_recovery": {"archive": "history/scans/" + names[1]},
+    }
+    prior = {"downloads": [[names[2]], [names[3]], [names[4]]]}
+    links = cycle.site_downloads(candidate, old, audit, prior)
+    config = json.loads((candidate / "_config.yml").read_text())
+    assert links == [[names[0], names[1], names[-1]], [names[2]], [names[3]]]
+    assert config["include"] == names[:4] + names[-12:]
+    assert config["exclude"] == ["history/scans/????-??-??T??????Z.json.gz"]
+    assert not (candidate / ".nojekyll").exists()
+    assert {p.name: p.read_bytes() for p in scans.iterdir()} == {
+        n: n.encode() for n in names
+    }
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "history/scans/2026-12-11T211943Z.json.gz",
+        "history/scans/../../.git/config",
+        "history/scans/*.json.gz",
+        "https://example.org/archive",
+    ],
+)
+def test_never_publish_a_missing_download_or_untrusted_jekyll_rule(tmp_path, path):
+    with pytest.raises(ValueError, match="download"):
+        cycle.site_downloads(tmp_path, tmp_path, {"archive_url": path}, {})
+    assert not (tmp_path / "_config.yml").exists()
+
+
 @pytest.mark.parametrize("problem", ["partial", "mixed", "late"])
 def test_broken_release_does_not_get_a_receipt(tmp_path, problem):
     old, new = tmp_path / "old", tmp_path / "new"
@@ -217,25 +261,27 @@ def test_retry_uses_fresh_db_clean_history_and_no_extra_ai_quota(tmp_path, monke
     assert not (previous / "history" / "fake-trade").exists()
 
 
-def test_bad_code_is_not_retried_and_failed_network_is_bounded(tmp_path):
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [("HTTP 503\nValueError: invalid NaN", 1), ("HTTP Error 429", 2)],
+)
+def test_bad_code_is_not_retried_and_failed_network_is_bounded(
+    tmp_path, reason, expected
+):
     previous = tmp_path / "previous"
     (previous / "history").mkdir(parents=True)
-    for reason, expected in (
-        ("HTTP 503\nValueError: invalid NaN", 1),
-        ("HTTP Error 429", 2),
-    ):
-        attempts = []
+    attempts = []
 
-        def runner(*args, **kwargs):
-            attempts.append(True)
-            return SimpleNamespace(returncode=1, stdout=reason)
+    def runner(*args, **kwargs):
+        attempts.append(True)
+        return SimpleNamespace(returncode=1, stdout=reason)
 
-        with pytest.raises(RuntimeError):
-            cycle.build(
-                previous, tmp_path / "out", "push", tmp_path, runner, lambda _: None
-            )
-        assert len(attempts) == expected
-        assert not (tmp_path / "out").exists()
+    with pytest.raises(RuntimeError):
+        cycle.build(
+            previous, tmp_path / "out", "push", tmp_path, runner, lambda _: None
+        )
+    assert len(attempts) == expected
+    assert not (tmp_path / "out").exists()
 
 
 def git(*args):
@@ -250,6 +296,7 @@ def test_transport_retries_same_commit_on_local_bare_remote_and_never_forces(tmp
     git("clone", origin, prev)
     bundle(prev, "OLD")
     (prev / "CNAME").write_text("preserve")
+    (prev / ".nojekyll").touch()
     git("-C", prev, "add", ".")
     git(
         "-C",
@@ -282,7 +329,39 @@ def test_transport_retries_same_commit_on_local_bare_remote_and_never_forces(tmp
     assert attempts == [head, head] and delays == [15, 45]
     assert git("-C", origin, "rev-parse", "HEAD^") == original
     assert git("-C", origin, "show", "HEAD:CNAME") == "preserve"
+    assert ".nojekyll" not in git("-C", origin, "ls-tree", "--name-only", "HEAD")
+    assert json.loads(git("-C", origin, "show", "HEAD:_config.yml"))["theme"] is None
     assert json.loads(git("-C", origin, "show", "HEAD:scan-status.json"))["format"] == 1
+
+
+@pytest.mark.parametrize("overwrite", [False, True])
+def test_release_cannot_drop_or_overwrite_an_existing_scan(tmp_path, overwrite):
+    prev, out = tmp_path / "previous", tmp_path / "next"
+    git("init", "--initial-branch=gh-pages", prev)
+    bundle(prev, "OLD")
+    path = "history/scans/2026-12-11T211943Z.json.gz"
+    (prev / path).parent.mkdir()
+    (prev / path).write_bytes(b"original")
+    git("-C", prev, "add", ".")
+    git(
+        "-C",
+        prev,
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-m",
+        "prior",
+    )
+    bundle(out)
+    if overwrite:
+        (out / path).parent.mkdir()
+        (out / path).write_bytes(b"replacement")
+    cycle.seal_release(out, prev)
+    with pytest.raises(ValueError, match="archived market scan"):
+        cycle.publish(prev, out)
+    assert git("-C", prev, "show", "HEAD:" + path) == "original"
 
 
 def test_no_replacement_if_remote_moved(tmp_path):

@@ -612,3 +612,47 @@ test('health checks the private storage binding without using customer keys or c
  assert.deepEqual(keys,['health/connection-store'])
  assert.deepEqual(health,{issuer:200,mcp:401,config:true,saved:true})
 })
+
+test('mobile approval once followed by new WebView on each launch for two weeks',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()})
+ const rows=storeFor(t)
+ const form=await mobilePost(await mobileContext())
+ const state=new URL(form.headers.get('location')).searchParams.get('state')
+ let logins=0,renewals=0
+ globalThis.fetch=async (url,opt)=>{
+  assert.equal(opt.body.get('grant_type'),'authorization_code')
+  logins++
+  return Response.json(token)
+ }
+ const r=await run('/futu/return?state='+state+'&code=mock',null,cookie(form,'login'))
+ assert.equal(r.headers.get('location'),'/?auth=ok')
+ const calls=mcp(),send=globalThis.fetch
+ globalThis.fetch=async(url,opt)=>{
+   if(!url.endsWith('/token'))return send(url,opt)
+   assert.equal(opt.body.get('grant_type'),'refresh_token')
+   assert.equal(opt.body.get('refresh_token'),token.refresh_token)
+   renewals++
+   return Response.json({...token,refresh_token:undefined})
+ }
+ for(let n=0;n<42;n++){
+   const old=calls.length
+   const worker=(await import('./dist/preview/index.js?_isolated='+n)).default
+   const headers={'oai-authenticated-user-id':'owner'}
+   const status=await worker.fetch(new Request(origin+'/status',{headers}),env)
+   const s=await status.json()
+   assert.equal(s.scope,'quote:read trade:read')
+   assert.equal(calls.length,old)
+   Object.assign(headers,{Cookie:cookie(status,'csrf'),'Content-Type':'application/json','X-Jarvis-CSRF':s.csrf,Origin:'null','Sec-Fetch-Site':'same-origin'})
+   const read=body=>worker.fetch(new Request(origin+'/read',{method:'POST',headers,body:JSON.stringify(body)}),env)
+   const a=await (await read({action:'accounts'})).json()
+   const p=await (await read({action:'portfolio',key:a.accounts[0].key,currency:'USD'})).json()
+   assert.equal(p.positions[0].code,'US.AAPL')
+   assert.equal(p.funds.total_assets,501)
+   assert.equal(rows.size,1)
+   t.mock.timers.tick(8*60*60*1000)
+ }
+ assert.equal((await statusOf()).scope,'')
+ assert.equal((await run('/read',{action:'accounts'})).status,401)
+ assert.equal(logins,1)
+ assert.equal(renewals,41)
+})

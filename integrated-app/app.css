@@ -56,3 +56,10 @@
 #broker-panel .pairMode img{display:block;margin:14px auto;max-width:100%;height:auto;border-radius:8px;image-rendering:pixelated}
 #broker-panel .pairMode .line{justify-content:center}
 #broker-panel #statusRetry{margin-top:10px}
+
+#broker-panel{--cyan:#54dfef;--sub:#afc3d9;--line:#273d53}
+#broker-panel #both{background:var(--cyan)}
+#broker-panel #accounts{width:100%}
+#broker-panel #disconnect{padding-top:12px;border-top:1px solid var(--line)}
+#broker-panel #disconnect button{color:#ffabb5;background:#301e2d;border-color:#63404d}
+#broker-panel #connect button{min-height:46px}

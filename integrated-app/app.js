@@ -146,6 +146,7 @@ async function checkConnection(){
    el('disconnect').querySelector('button').textContent=saved?'中斷所有裝置嘅連線':'中斷連線'
    el('disconnect').hidden=!scope
    el('accountActions').hidden=!trade
+   el('assets').hidden=!trade
    el('accountHint').textContent=trade?'先讀取賬戶列表，再揀賬戶同結算貨幣。個別持倉按原幣顯示。':'授權後揀選賬戶，再查詢結算貨幣、持倉成本、市值及未實現盈虧。'
    if(changed)reference(selected)
  } catch(e) {

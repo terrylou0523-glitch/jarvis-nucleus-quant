@@ -61,7 +61,7 @@ async function simulate(route='',scope='quote:read trade:read',offline=false,mul
  const append=d.body.append.bind(d.body)
  d.body.append=child=>{append(child);if(child.src===origin+'/main.js'){try{w.eval(main);child.onload()}catch(e){console.error(e.stack);throw e}}}
  w.eval(await (await real('/boot.js')).text())
- if(earlyScan)el('nav-scan').click()
+ if(earlyScan)el(typeof earlyScan==='string'?earlyScan:'nav-scan').click()
  await wait()
  assert.deepEqual(errors,[])
  return {dom,w,d,el,calls,errors}
@@ -873,5 +873,156 @@ test('position size, 8% loss, staged sales and a further gap are local scenarios
   assert.match(result(),/請核對/)
   assert.equal(w.localStorage.length,old)
   assert.equal(calls.filter(c=>c.path==='/read').length,0)
+  assert.deepEqual(errors,[])
+})
+test('new scan filters and pages use whole universe and preserve state',async()=>{
+ const {w,d,el,calls,errors}=await simulate()
+ try{
+  el('nav-scan').click()
+  const ta=d.querySelector('.priority-pick')
+  if(ta)assert.equal(ta.compareDocumentPosition(el('p10-track'))&4,4)
+  const stocks=w.__STOCKS__, sample=Object.values(stocks)[0]
+  for(const code of Object.keys(stocks))delete stocks[code]
+  const codes=Array.from({length:47},(_,i)=>'TST'+String(i+1).padStart(2,'0'))
+  codes.forEach((ticker,i)=>{
+   stocks[ticker]={...sample,row:{...sample.row,ticker,name:'Test '+ticker,mcap:i%2?3e10:2e8,
+    sector:i%2?'Tech':'Retail',gate:'PASS',quad:'PRIME_RESONANCE',total_score:99-i,
+    vcp_p:true,st2:true,vcp_s:99-i,res_score:99-i}}
+  })
+  w.__META__.presets.COMPOSITE_ALPHA=codes
+  w.__META__.presets.MAGIC_FORMULA=codes.slice().reverse()
+  for(const mode of ['resonance','mm','value']) {
+   el('eng-'+mode).click()
+   assert.equal(el('scan-page').options.length,3)
+   assert.equal(d.querySelectorAll('#scan-list .open-stock-btn').length,20)
+   assert.equal(el('scan-prev').disabled,true)
+   el('scan-next').click()
+   assert.equal(el('scan-page').value,"2")
+   const ticker=d.querySelector('#scan-list .open-stock-btn').dataset.openTicker
+   d.querySelector('#scan-list .open-stock-btn').click()
+   assert.equal(el('dd-select').value,ticker)
+   assert.equal(ticker,'TST21')
+   el('dd-back').click()
+   assert.equal(el('scan-page').value,"2")
+   assert.equal(d.querySelector('#scan-list .open-stock-btn').dataset.openTicker,ticker)
+   const end=String(el('scan-page').options.length)
+   el('scan-page').value=end
+   el('scan-page').dispatchEvent(new w.Event('change'))
+   assert.equal(el('scan-next').disabled,true)
+   assert.equal(d.querySelectorAll('#scan-list .open-stock-btn').length,7)
+   const target='TST47'
+   el('scan-prev').click()
+   assert.equal(el('scan-page').value, String(Number(end)-1))
+   const q=el('scr-search')
+   q.focus();q.value=target;q.dispatchEvent(new w.Event('input'))
+   assert.equal(q,d.activeElement)
+   assert.ok(d.querySelector('[data-open-ticker="'+target+'"]'))
+   el('clear-priority').click()
+   assert.equal(el('scan-page').value,"1")
+   assert.equal(el('eng-'+mode).getAttribute('aria-pressed'),'true')
+   el('btn-toggle-filters').click()
+   el('scr-mcap').value="10000000000"
+   el('scr-mcap').dispatchEvent(new w.Event('change'))
+   assert.ok(Array.from(d.querySelectorAll('#scan-list .open-stock-btn')).every(b=>stocks[b.dataset.openTicker].row.mcap>=1e10))
+   el('clear-priority').click()
+   el('btn-toggle-filters').click()
+   assert.equal(el('scan-filters').hidden,true)
+  }
+  const preset=el('scr-preset')
+  assert.equal(preset.options.length,6)
+  el('scan-next').click()
+  preset.value='MAGIC_FORMULA'
+  preset.dispatchEvent(new w.Event('change'))
+  assert.equal(el('scan-page').value,'1')
+  assert.equal(d.querySelector('#scan-list .open-stock-btn').dataset.openTicker,'TST47')
+  el('nav-scan').click()
+  assert.equal(el('eng-priority').getAttribute('aria-pressed'),'true')
+  assert.equal(el('scr-search').value,'')
+  assert.deepEqual(errors,[])
+  assert.ok(!calls.some(c=>c.path==='/read'))
+ }finally{w.close()}
+})
+
+test('overview and scan agree, report lookup is independent of the shortlist and restores context',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  mockClose(w,'BEAR')
+  el('nav-core').click()
+  const current=()=>Array.from(d.querySelectorAll('.dock-btn[aria-current="page"]'),n=>n.id)
+  assert.deepEqual(current(),['nav-core'])
+  assert.equal(el('orbit').open,false)
+  const picks=Array.from(d.querySelectorAll('[data-home-ticker]'),n=>n.dataset.homeTicker)
+  assert.equal(picks.length,3)
+  el('all-picks').click()
+  assert.deepEqual(picks,priorityCodes(d).slice(0,3))
+  const stage=el('jarvis-scroll')
+  stage.scrollTop=172
+  el('open-lookup').click()
+  const search=value=>{
+    el('lookup-query').value=value
+    el('lookup-query').dispatchEvent(new w.Event('input'))
+    return d.querySelector('#lookup-options [data-match]')
+  }
+  assert.equal(search('<img src=x>'),null)
+  assert.equal(search('us.aapl').dataset.match,'AAPL')
+  search('aapl').click()
+  assert.deepEqual(current(),['nav-stock'])
+  assert.equal(el('dd-select').value,'AAPL')
+  assert.equal(el('dd-back').textContent,'返回選股')
+  assert.equal(calls.some(c=>c.path==='/charts'),false)
+  el('dd-back').click()
+  assert.equal(stage.scrollTop,172)
+  assert.deepEqual(current(),['nav-scan'])
+  assert.deepEqual(picks,priorityCodes(d).slice(0,3))
+  assert.deepEqual(errors,[])
+})
+
+test('macro fallback prices and obsolete exposure instructions never appear as confirmed data',async t=>{
+  const {w,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  const macro=w.__META__.macro_overview={
+    indices:[{symbol:'SPY',price:1234.56}],global_macro:[{symbol:'^TNX',price:9.37}],
+    baseline_indices:true,baseline_macro:true,macro_tailwind_score:87,macro_action:'SHIELD 20%'
+  }
+  for(const src of ['PARTIAL_BASELINE','OFFLINE_BASELINE']){
+    macro.source=src
+    el('nav-core').click()
+    assert.equal(el('jarvis-scroll').querySelector('.home-indices'),null)
+    el('core-sub-macro').click()
+    assert.doesNotMatch(el('jarvis-scroll').textContent,/1234\.56|9\.37|SHIELD 20%/)
+    assert.match(el('jarvis-scroll').textContent,/暫停評分/)
+    macro.baseline_indices=macro.baseline_macro=false
+  }
+  macro.source='YAHOO_FINANCE_AND_CNBC_LIVE'
+  el('nav-core').click()
+  assert.match(el('jarvis-scroll').querySelector('.home-indices').textContent,/1234\.56/)
+  el('core-sub-macro').click()
+  assert.doesNotMatch(el('jarvis-scroll').textContent,/SHIELD 20%/)
+  assert.equal(calls.some(c=>c.path==='/read'),false)
+  assert.deepEqual(errors,[])
+})
+
+test('strategy is selectable while loading, and shortcuts and local trials do not query accounts',async t=>{
+  const {w,d,el,calls,errors}=await simulate('',undefined,false,false,'nav-auto')
+  t.after(()=>w.close())
+  assert.equal(el('nav-auto').getAttribute('aria-current'),'page')
+  d.querySelector('[data-asub="lab"]').click()
+  assert.equal(el('research-strategy').options.length,Object.keys(initial.meta.system_portfolios).length)
+  assert.equal(d.querySelector('.sys-strat-btn'),null)
+  mockClose(w,'BEAR')
+  for(const key of ['watch','risk','stops']){
+    el('nav-core').click()
+    d.querySelector('[data-tool="'+key+'"]').click()
+    assert.ok(el('dd-lab').open)
+  }
+  el('nav-my').click()
+  await wait()
+  assert.ok(el('disconnect').closest('details'))
+  el('my-sub-holdings').click()
+  assert.equal(el('my-tools').open,false)
+  el('my-sub-shield').click()
+  d.querySelector('[data-regime="BULL_CONFIRMED"]').click()
+  assert.equal(el('hdr-regime-pill').textContent,'熊市防守')
+  assert.equal(calls.some(c=>c.path==='/read'),false)
   assert.deepEqual(errors,[])
 })

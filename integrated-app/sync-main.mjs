@@ -17,8 +17,6 @@ const layout=html
  .replace('</head>','<link rel="stylesheet" href="/app.css"></head>')
  .replace(/<details class="text-xs">\s*<summary[^>]*>[^<]*Gemini Proxy[^<]*<\/summary>[\s\S]*?<\/details>/,'<p class="text-xs text-[#84a9c9]">截圖辨識會將你選擇嘅圖片傳到 Google Gemini。富途連線毋須上載圖片。</p>')
  .replace('<main id="jarvis-scroll" class="space-y-3"></main>', '<main id="jarvis-scroll" class="space-y-3"><div class="hud-card p-4 text-sm" role="status" id="loading">正在載入 Jarvis 市場數據…</div></main>')
- .replace('id="hdr-sub">105 美股 · 全美 7,350','id="hdr-sub">載入中')
- .replace('id="island-regime" class="text-[#00e5ff]">LIVE','id="island-regime" class="text-[#00e5ff]">JARVIS')
 if(layout.includes('gstatic')||layout.includes('id="futu-api-base"'))throw Error('Remove third-party executable content')
 save('layout.html',layout)
 for(const name of ['funds','providers']) {

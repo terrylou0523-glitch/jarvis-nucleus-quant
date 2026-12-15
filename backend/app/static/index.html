@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>J.A.R.V.I.S. NUCLEUS OS v3 | 全美 7,350 實掃 × 全球宏觀 × 雙引擎量化</title>
+  <title>J.A.R.V.I.S. · 美股研究與持倉</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     * { box-sizing: border-box; }
@@ -49,42 +49,6 @@
       flex-direction: column;
       position: relative;
       margin: 0 auto;
-    }
-
-    .desktop-only-flex {
-      display: none;
-    }
-
-    @media (min-width: 640px) and (hover: hover) and (pointer: fine) {
-      .desktop-only-flex {
-        display: flex;
-      }
-      #jarvis-shell.pro-mode {
-        padding: 14px 12px;
-        align-items: center;
-        justify-content: center;
-      }
-      #jarvis-shell.pro-mode #jarvis-device {
-        flex: 0 1 auto;
-        width: 402px;
-        height: 874px;
-        min-height: 0;
-        max-height: calc(100dvh - 60px);
-        border-radius: 44px;
-        border: 3px solid rgba(148, 179, 206, 0.36);
-        box-shadow:
-          0 0 0 1px rgba(0, 229, 255, 0.25),
-          0 28px 80px rgba(0, 0, 0, 0.85),
-          0 0 42px rgba(0, 229, 255, 0.12);
-        overflow: hidden;
-      }
-      #jarvis-shell.wide-mode #jarvis-device {
-        max-width: 1120px;
-        height: 100%;
-        min-height: 0;
-      }
-      #jarvis-shell.pro-mode .jarvis-header { padding-top: 8px; }
-      #jarvis-shell.pro-mode .jarvis-dock { padding-bottom: 8px; }
     }
 
     #jarvis-scroll {
@@ -383,6 +347,193 @@
     .study-review td,.study-review th{padding:5px 1px;border-bottom:1px solid #15344a}
     @media(min-width:690px){.study-review .study-selectors{grid-template-columns:1fr 1.12fr}}
     @media(max-width:370px){.study-review{padding:10px}.study-review .study-metrics>div+div{padding-left:5px}.study-review .study-sub{font-size:.76rem}.study-review button{padding:3px 8px}}
+
+    /* Shared app shell, navigation and task views */
+    :root{color-scheme:dark;--page:#07101d;--surface:#0e1b2c;--line:#213349;--ink:#f0f6fd;--quiet:#a5b9d0;--accent:#54dfef;--gain:#43dfad;--loss:#ff8092}
+    #jarvis-shell,#jarvis-device{background:var(--page)}
+    #jarvis-device{max-width:1080px;color:var(--ink);font-variant-numeric:tabular-nums}
+    #jarvis-device :focus-visible,#lookup :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    #jarvis-device button,#lookup button,summary{cursor:pointer;touch-action:manipulation}
+    #jarvis-device button:disabled{cursor:default}
+    #jarvis-device button:active,#lookup button:active{opacity:.75}
+    #jarvis-device :where(p,td,button,.hud-card){overflow-wrap:anywhere}
+    .jarvis-header{display:flex;align-items:center;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--line);background:#091423}
+    .jarvis-header img{border-radius:10px}
+    .brand{flex:1;min-width:0;line-height:1.35}
+    .brand strong{font-size:1rem;letter-spacing:.09em}
+    #hdr-sub{font-size:.8125rem;color:var(--quiet);white-space:nowrap}
+    #hdr-regime-pill,#hdr-heat-pill{font-size:.875rem;border:0;line-height:1.5;padding:4px 9px;border-radius:7px}
+    #hdr-regime-pill.badge-gold{color:#ffd18a;background:#392e23}
+    #open-lookup{display:grid;place-items:center;min-width:44px;height:44px;margin:0 -6px 0 -4px;color:var(--ink);border-radius:50%}
+    #jarvis-device .jarvis-dock{border:0;border-top:1px solid var(--line);background:#091423;padding-top:6px}
+    .jarvis-dock .dock-btn{font-size:.8125rem;gap:3px;line-height:1.35;min-height:51px;color:#9bb1c9;background:none;border:none;border-radius:11px}
+    .jarvis-dock .dock-btn svg{width:21px;height:21px;margin:0;stroke-linecap:round;stroke-linejoin:round}
+    .jarvis-dock .dock-btn[aria-current]{color:var(--accent);background:#0f2b3c}
+    #jarvis-scroll{padding-top:10px;padding-bottom:28px;scroll-padding:12px;overflow-anchor:none}
+    #jarvis-scroll .font-mono{font-family:inherit;letter-spacing:normal}
+    #jarvis-scroll .text-xs{font-size:.875rem;line-height:1.55}
+    #jarvis-scroll h3.text-xs{font-size:1rem}
+    #jarvis-scroll p.text-xs,#jarvis-scroll .leading-relaxed{line-height:1.68}
+    #jarvis-scroll .hud-card,#jarvis-scroll .hud-card-gold,#jarvis-scroll .fold{background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:none;min-width:0}
+    #jarvis-scroll .hud-sub{background:#0a1625;box-shadow:none;border-color:var(--line)}
+    #jarvis-scroll .seg-bar.flow-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:transparent;padding:0;border:0;border-radius:0;border-bottom:1px solid var(--line);margin-bottom:14px}
+    #jarvis-scroll .flow-tabs.priority-toolbar{grid-template-columns:1.32fr repeat(3,minmax(0,1fr))}
+    #jarvis-scroll .flow-tabs button{border:0;border-radius:0;position:relative;background:none;font-size:.9375rem;font-weight:500;letter-spacing:.01em;min-height:45px;padding:6px 0 11px;color:#a5b8ce;line-height:1.4}
+    #jarvis-scroll .flow-tabs button[aria-pressed=true]{color:var(--accent);font-weight:700}
+    #jarvis-scroll .flow-tabs button[aria-pressed=true]::after{content:"";height:3px;width:52px;background:var(--accent);position:absolute;bottom:-1px;left:50%;transform:translateX(-50%);border-radius:3px}
+    .daily-grid,.daily-column{display:grid;align-items:start;gap:12px;min-width:0}
+    .home-card,.report-head{padding:15px 16px}
+    #jarvis-scroll .market-brief{background:linear-gradient(120deg,#112b43,#0e1d31 65%);border-color:#25405a}
+    .home-title,.report-line,.breadth-key,.brief-alert{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .home-title h2,.home-card h2{font-size:1.0625rem;font-weight:700;color:var(--ink);line-height:1.45}
+    .home-title>span,.quiet,.home-name small{font-size:.875rem;color:var(--quiet)}
+    .home-title button,#dd-back,#dd-futu{font-size:.9375rem;color:var(--accent);font-weight:550;min-height:44px;margin:-9px 0}
+    .home-card .quiet{margin:6px 0 4px}
+    .home-indices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:18px 0 16px}
+    .home-indices div{display:grid;gap:3px;line-height:1.3;min-width:0}
+    .home-indices div+div{padding-left:15%;border-left:1px solid #2b4055}
+    .home-indices span{color:#bbccdd;font-weight:550;font-size:.9375rem}
+    .home-indices b{font-size:clamp(1.125rem,5.9vw,1.55rem);letter-spacing:-.025em;line-height:1.3}
+    .home-card .gain{color:var(--gain)}.home-card .loss{color:var(--loss)}
+    .breadth-scale{display:flex;height:7px;overflow:hidden;border-radius:5px;background:linear-gradient(to right,var(--gain) var(--up),var(--loss) var(--up))}
+    .breadth-key{font-size:.875rem;color:#bdd0e0;margin:7px 0 11px}
+    .breadth-key b{font-weight:600;margin-left:2px}
+    .market-explain{padding-top:4px;border-top:1px solid #263b51;font-size:.875rem;color:#c0d3e3;margin-bottom:-5px}
+    .market-explain p{padding:4px 0;line-height:1.6}
+    .market-explain summary span{color:var(--quiet);margin-left:auto;font-size:.8125rem}
+    .home-pick{display:grid;width:100%;align-items:center;grid-template-columns:20px minmax(0,1fr) auto minmax(76px,auto);gap:9px;text-align:left;font-size:1rem;line-height:1.4;padding:12px 0}
+    .home-pick+.home-pick,.sector-row+.sector-row{border-top:1px solid var(--line)}
+    .home-pick:last-child{padding-bottom:1px}
+    .home-pick>b{text-align:right}
+    .home-pick .rank-num{font-size:.875rem;color:var(--quiet)}
+    .home-name{overflow:hidden}.home-name b{font-size:1.0625rem}
+    .home-name small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:1px}
+    .home-pick [class^=level]{font-size:.8125rem;background:#1a2c41;color:#bfcee0;border-radius:6px;padding:3px 7px}
+    .home-pick .level-0[class]{color:#6debc2;background:#123832}
+    .home-pick .level-1[class]{color:#6ae3f2;background:#103545}
+    .tool-grid{display:grid;grid-template-columns:repeat(3,1fr);align-items:center;margin:12px -6px 0}
+    .tool-grid button{display:grid;justify-items:center;gap:7px;font-size:.9375rem;font-weight:550;padding:4px 0}
+    .tool-grid button+button{border-left:1px solid #25364a}
+    .tool-grid svg{color:var(--accent)}
+    .brief-alert{color:#ffd09e;background:#38291c;border:1px solid #513c25;border-radius:12px;font-size:.875rem;padding:13px;width:100%}
+    .caution-line{font-size:.875rem;color:#ffc576;margin-top:8px}
+    .sector-interval{display:flex;gap:4px}
+    .sector-interval button{padding:0 10px;color:var(--quiet);font-size:.875rem;min-height:40px;margin:-6px 0;border-radius:8px}
+    .sector-interval button[aria-pressed=true]{color:var(--accent);background:#123548}
+    #sector-bars{margin-top:14px}
+    .sector-row{display:grid;grid-template-columns:5.2em 1fr 4.6em;align-items:center;gap:9px;padding:9px 0;line-height:1.32;font-size:.9375rem}
+    .sector-row b{text-align:right;font-weight:580}
+    .sector-track{position:relative;height:10px}
+    .sector-track::after{content:"";position:absolute;left:50%;top:-6px;bottom:-6px;width:1px;background:#4b5f76}
+    .sector-track i{position:absolute;inset:0 auto 0 50%;border-radius:0 3px 3px 0;background:var(--gain)}
+    .sector-track i.negative{left:auto;right:50%;border-radius:3px 0 0 3px;background:var(--loss)}
+    .fold{padding:0 15px}
+    .fold>summary,.market-explain>summary,.compact-rule>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:46px;font-weight:600}
+    .fold>summary{min-height:54px;font-size:1rem}
+    .fold>summary::-webkit-details-marker,.market-explain>summary::-webkit-details-marker,.compact-rule>summary::-webkit-details-marker{display:none}
+    :is(.fold,.market-explain,.compact-rule)>summary:after{content:"";width:8px;height:8px;border:solid #9cb4ca;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);margin:0 3px 4px 6px;flex:none}
+    :is(.fold,.market-explain,.compact-rule)[open]>summary:after{transform:rotate(225deg);margin-bottom:-3px}
+    .fold[open]{padding-bottom:14px}
+    #jarvis-scroll .fold>section.hud-card,#jarvis-scroll .fold>div>section.hud-card{border:0;border-radius:0;background:none;padding:6px 0}
+    .compact-rule{color:#a8c5de;font-size:.875rem;margin-bottom:-5px}
+    .compact-rule p,.compact-rule details{margin-bottom:8px}
+    #lookup{width:min(520px,calc(100vw - 24px));margin:0 auto;top:max(12px,calc(env(safe-area-inset-top,0px) + 10px));bottom:auto;border:1px solid #2c4b62;background:var(--surface);border-radius:17px;padding:0;overflow:hidden;color:var(--ink);box-shadow:0 18px 56px #0007}
+    #lookup::backdrop{background:#000915c9;backdrop-filter:blur(5px)}
+    .lookup-shell{display:flex;flex-direction:column;max-height:min(77dvh,650px);padding:18px;gap:12px}
+    #lookup-query{font-size:1rem;width:100%;border:1px solid #39637a;background:#061424;padding:11px 13px;border-radius:10px;min-height:48px}
+    #lookup-options{overflow-y:auto;overscroll-behavior:contain}
+    #lookup-options button{display:grid;grid-template-columns:6rem 1fr;width:100%;text-align:left;gap:6px;min-height:50px;padding:11px 4px;border-bottom:1px solid #21394e}
+    #lookup-options span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#b7cbe0}
+    .report-head{display:grid;gap:6px}
+    .report-line{flex-wrap:wrap}
+    #dd-select{display:flex;align-items:center;font-size:1.5rem;font-weight:720;gap:8px;min-height:44px}
+    #dd-select svg{width:17px;color:var(--quiet)}
+    .report-line>strong{font-weight:650;font-size:1.4rem}
+    .report-line.company{color:#c2d2e6}
+    .report-line.company>span:first-child{flex:1;min-width:120px}
+    #my-pos-modal form,#custom-modal form,#futu-import-modal>div{max-height:calc(100dvh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px) - 24px);overflow:auto;overscroll-behavior:contain}
+    #jarvis-scroll select:not(#account,#currency),form select{appearance:none;padding-right:32px;background-size:16px 16px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' width='16' height='16'%3E%3Cpath d='m3 6 5 5 5-5' fill='none' stroke='%23a5c1db' stroke-width='1.7'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;max-width:100%;min-width:0}
+    #jarvis-scroll #broker-panel select{background-image:none}
+    #jarvis-scroll :is(input[type=search],input[type=number],input[type=text],select,textarea){font-size:1rem}
+    @media (hover:hover) {
+      .home-pick:hover,.tool-grid button:hover,#lookup-options button:hover,#open-lookup:hover,.fold>summary:hover,.flow-tabs button:hover{color:var(--accent)!important}
+    }
+    @media(max-width:375px){
+      .jarvis-header{gap:6px}
+      .jarvis-header img{width:29px;height:29px}
+      .home-card,.report-head{padding:13px}
+      .home-indices div+div{padding-left:9%}
+      .home-pick{gap:6px;grid-template-columns:14px minmax(0,1fr) auto minmax(63px,auto);font-size:.9375rem}
+      .home-pick [class^=level]{padding:3px 5px}
+      #jarvis-scroll .flow-tabs button,.tool-grid button{font-size:.875rem}
+      #jarvis-scroll .flow-tabs .my-sub-btn{font-size:.8125rem}
+      #hdr-heat-pill:not([hidden])~#open-lookup{margin-left:-8px}
+      #hdr-heat-pill,#hdr-regime-pill{font-size:.8125rem;padding:4px}
+      .jarvis-header:has(#hdr-heat-pill:not([hidden])) img{display:none}
+      .market-explain summary span{display:none}
+      #jarvis-scroll .grid-cols-4:has(.hud-sub){grid-template-columns:repeat(2,minmax(0,1fr))}
+      #jarvis-scroll .grid-cols-5:has(.hud-sub){grid-template-columns:repeat(3,minmax(0,1fr))}
+    }
+    @media(min-width:800px){
+      #jarvis-device{border-inline:1px solid #192839}
+      .jarvis-header{padding:16px 28px;gap:13px}
+      #jarvis-scroll{padding:14px 26px 40px;scrollbar-gutter:stable}
+      #jarvis-scroll .flow-tabs{max-width:100%}
+      #jarvis-scroll[data-screen=stock]>*:not(.flow-tabs),#jarvis-scroll[data-screen=my]>*:not(.flow-tabs),#jarvis-scroll[data-screen=auto]>*:not(.flow-tabs){max-width:820px;margin-left:auto;margin-right:auto}
+      .daily-grid{grid-template-columns:1.15fr 1fr;gap:18px}
+      .daily-column{gap:18px}
+      .home-card{padding:21px 24px}
+      .home-card h2{font-size:1.125rem}
+      .home-indices{padding:24px 0 20px}
+      .sector-row{padding-block:10px}
+      .home-pick{padding-block:15px}
+      .jarvis-dock .dock-btn{flex-direction:row;font-size:1rem;gap:9px}
+      .jarvis-dock .dock-btn svg{width:22px;height:22px}
+    }
+
+    #jarvis-scroll select#research-strategy{background-color:#0b2238}
+    .audit-figures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .audit-figures div{border-radius:10px;background:#091624;padding:10px 12px}
+    .audit-figures dt{font-size:.875rem;color:var(--quiet)}
+    .audit-figures dd{font-weight:650;margin-top:3px;font-size:1.18rem}
+    #jarvis-scroll #scan-list .flex-wrap>span{white-space:normal}
+    #jarvis-scroll #scan-list .flex-wrap{min-width:0}
+    #jarvis-scroll #scan-list .min-w-0>div.flex{max-width:100%}
+    #jarvis-scroll #scan-list .min-w-0>div.flex>*{max-width:100%;overflow-wrap:anywhere}
+    #jarvis-scroll #scan-list button>div:last-child{gap:8px;flex-wrap:wrap}
+    #jarvis-scroll .home-pick{grid-template-columns:18px minmax(0,1fr) auto 5.1em}
+    #jarvis-scroll .home-card .home-pick b:last-child{font-size:.95rem}
+    #jarvis-scroll .home-pick .home-name small{font-size:.8125rem}
+    #jarvis-scroll .fold .text-xs.leading-relaxed,#jarvis-scroll[data-screen=stock] p{font-size:1rem}
+    #jarvis-scroll[data-screen=stock] .report-head .quiet{font-size:.875rem}
+    #jarvis-scroll[data-screen=stock] h3{flex-shrink:0}
+    #jarvis-scroll[data-screen=stock] h3+span{overflow-wrap:anywhere;text-align:right}
+    #jarvis-scroll .compact-rule>summary{font-size:.9375rem;color:#bad0e2}
+    #jarvis-scroll #my-stops{margin-top:12px}
+    #jarvis-scroll summary{cursor:pointer}
+    #jarvis-scroll .study-review select{background-size:16px 16px}
+    .home-pick span,.home-name small,.report-head span{min-width:0}
+    @media(min-width:660px){.audit-figures{grid-template-columns:repeat(4,minmax(0,1fr))}}
+    @media(max-width:799px){
+      .home-indices{padding:12px 0}
+      .home-card{padding:13px 15px}
+      .home-card .quiet{margin:3px 0}
+      .home-pick{padding:9px 0}
+      .market-explain{padding-top:0}
+      .tool-grid{margin-top:8px}
+      .daily-column,.daily-grid{gap:10px}
+      #jarvis-scroll .seg-bar.flow-tabs{margin-bottom:12px}
+      .breadth-key{margin:6px 0 9px}
+    }
+    @media(max-width:380px){
+      #jarvis-scroll .home-pick{grid-template-columns:12px minmax(0,1fr) auto 4.95em}
+      #jarvis-scroll .fold .grid-cols-2:has(.hud-sub){grid-template-columns:minmax(0,1fr)}
+      #jarvis-scroll .fold .grid-cols-2>.col-span-2{grid-column:auto}
+      .jarvis-header:has(#hdr-heat-pill:not([hidden])) #hdr-regime-pill{display:none}
+      #jarvis-scroll #scan-list .min-w-0>div.flex{gap:5px}
+      #jarvis-scroll .report-head{padding:12px}
+      #jarvis-scroll #study-review .study-selectors{min-width:0}
+    }
   </style>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -394,39 +545,16 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=4" />
 </head>
 <body>
-  <div id="jarvis-shell" class="pro-mode">
-    <div class="desktop-only-flex items-center justify-between w-full max-w-[402px] mb-2 text-xs font-mono text-[#84a9c9]">
-      <span>J.A.R.V.I.S. // iPHONE 16 PRO (402×874)</span>
-      <button id="btn-frame-toggle" type="button" class="px-2.5 py-1 rounded-full border border-[#00e5ff]/40 bg-[#071426] text-[#00e5ff] font-semibold">
-        402×874 PRO ⇄ WIDE
-      </button>
-    </div>
-
+  <div id="jarvis-shell">
     <div id="jarvis-device">
-      <!-- Minimal, Clean Top Bar (Zero Truncation) -->
-      <header class="jarvis-header shrink-0 pb-2 border-b border-[#00e5ff]/20 bg-[#030914]/95">
-        <div class="desktop-only-flex justify-center mb-1.5">
-          <div class="px-4 py-0.5 rounded-full bg-black border border-[#00e5ff]/25 flex items-center gap-2 text-xs font-mono">
-            <span class="w-2 h-2 rounded-full bg-[#ffb020]"></span>
-            <span class="text-[#e6f4ff] tracking-wider">J.A.R.V.I.S.</span>
-            <span id="island-regime" class="text-[#00e5ff]">LIVE</span>
-          </div>
-        </div>
-
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <img src="./icon.svg?v=4" alt="J.A.R.V.I.S." class="w-8 h-8 rounded-xl border border-[#00e5ff]/55 object-cover shrink-0 shadow-[0_0_10px_rgba(0,229,255,0.25)]" />
-            <div>
-              <div class="text-sm font-bold tracking-wider text-[#e6f4ff] leading-tight">J.A.R.V.I.S.</div>
-              <div class="text-xs font-mono text-[#84a9c9] leading-tight" id="hdr-sub">105 美股 · 全美 7,350</div>
-            </div>
-          </div>
-
-          <div class="flex items-center gap-1.5 shrink-0 text-xs font-mono tabular-nums">
-            <span id="hdr-regime-pill" class="px-2 py-1 rounded-lg font-semibold">市況</span>
-            <span id="hdr-heat-pill" class="px-2 py-1 rounded-lg badge-cyan font-semibold">熱度</span>
-          </div>
-        </div>
+      <header class="jarvis-header">
+        <img src="./icon.svg?v=4" width="36" height="36" alt="">
+        <div class="brand"><strong>J.A.R.V.I.S.</strong><div id="hdr-sub">載入中</div></div>
+        <span id="hdr-regime-pill">市況</span>
+        <span id="hdr-heat-pill" hidden></span>
+        <button id="open-lookup" type="button" aria-label="搜尋個股" aria-haspopup="dialog" disabled>
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M15.3 15.3L21 21"/></svg>
+        </button>
       </header>
 
       <!-- Main Scrollable Viewport -->
@@ -435,29 +563,39 @@
       <!-- Clean 5-Tab iPhone 16 Pro Bottom Thumb Dock -->
       <nav class="jarvis-dock shrink-0 grid grid-cols-5 gap-1 pt-1.5 border-t border-[#00e5ff]/25 bg-[#030812]/95" aria-label="主導覽">
         <button id="nav-core" type="button" data-tab="core" class="dock-btn flex flex-col items-center justify-center py-1 rounded-lg text-xs transition-colors">
-          <svg class="w-4 h-4 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
-          <span>核心</span>
+          <svg class="w-4 h-4 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z"/></svg>
+          <span>首頁</span>
         </button>
         <button id="nav-scan" type="button" data-tab="scan" class="dock-btn flex flex-col items-center justify-center py-1 rounded-lg text-xs transition-colors">
           <svg class="w-4 h-4 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18M6 12h12M10 18h4"/></svg>
           <span>選股</span>
         </button>
         <button id="nav-stock" type="button" data-tab="stock" class="dock-btn flex flex-col items-center justify-center py-1 rounded-lg text-xs transition-colors">
-          <svg class="w-4 h-4 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+          <svg class="w-4 h-4 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 20h18 M6 6v10 M12 3v11 M18 8v9 M5 9h2v4H5z M11 5h2v5h-2z M17 11h2v3h-2z"/></svg>
           <span>個股</span>
         </button>
         <button id="nav-my" type="button" data-tab="my" class="dock-btn relative flex flex-col items-center justify-center py-1 rounded-lg text-xs transition-colors">
-          <svg class="w-4 h-4 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 3v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-3z"/></svg>
+          <svg class="w-4 h-4 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18v14H3z M8 6V3h8v3 M3 11h18 M10 11v2h4v-2"/></svg>
           <span>我的倉</span>
           <span id="hdr-alert-count" class="absolute -top-0.5 right-1 px-1.5 rounded-full text-xs font-mono font-bold bg-[#ff3b5c] text-white">0</span>
         </button>
         <button id="nav-auto" type="button" data-tab="auto" class="dock-btn flex flex-col items-center justify-center py-1 rounded-lg text-xs transition-colors">
           <svg class="w-4 h-4 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 17l5-5 4 3 7-8"/><path d="M16 7h3v3"/></svg>
-          <span>系統倉</span>
+          <span>策略</span>
         </button>
       </nav>
     </div>
   </div>
+
+  <dialog id="lookup" aria-labelledby="lookup-title">
+    <div class="lookup-shell">
+      <div class="home-title"><h2 id="lookup-title">搜尋個股報告</h2><button type="button" id="lookup-close">取消</button></div>
+      <form id="lookup-form" role="search">
+        <input id="lookup-query" type="search" placeholder="股票代號或公司名稱" aria-label="股票代號或公司名稱" spellcheck="false" maxlength="96" autocomplete="off" enterkeyhint="search">
+      </form>
+      <div class="quiet" role="status" id="lookup-count"></div><div id="lookup-options"></div>
+    </div>
+  </dialog>
 
   <!-- Modal 1: Add / Edit Personal Holding -->
   <div id="my-pos-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3">
@@ -469,7 +607,7 @@
       <input type="hidden" id="mp-edit-id" value="" />
       <div class="grid grid-cols-2 gap-2.5 text-xs">
         <label class="col-span-2 space-y-1">
-          <span class="text-[#84a9c9]">美股代號（全美實掃 7,350 隻 · 105 檔深度池或自填）</span>
+          <span class="text-[#84a9c9]">美股代號（亦可自行輸入）</span>
           <input id="mp-ticker" list="ticker-datalist" class="w-full px-2.5 py-2 rounded-lg font-mono uppercase" placeholder="例如 AAPL, KLAC, LPG, CROX" required />
           <datalist id="ticker-datalist"></datalist>
         </label>
@@ -504,7 +642,7 @@
   <div id="futu-import-modal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3">
     <div class="hud-card max-w-sm w-full p-4 space-y-3 max-h-[88vh] overflow-y-auto">
       <div class="flex items-center justify-between border-b border-[#00e5ff]/25 pb-2">
-        <h2 class="text-sm font-bold text-[#ffb020]">📸 富途牛牛持倉截圖 AI 匯入</h2>
+        <h2 class="text-sm font-bold text-[#ffb020]">富途牛牛持倉截圖 AI 匯入</h2>
         <button type="button" id="btn-close-futu" class="text-xs px-2.5 py-1 rounded border border-[#00e5ff]/35 text-[#84a9c9]">關閉</button>
       </div>
       <div class="text-xs text-[#84a9c9] leading-relaxed">喺富途牛牛「持倉」頁截圖（可揀多張，亦支援「暫無持倉」空倉截圖），Gemini AI 會自動讀出代號、股數同成本價；你核對確認後先會寫入「我的倉」。</div>
@@ -528,13 +666,13 @@
         </select>
       </label>
       <details class="text-xs">
-        <summary class="cursor-pointer text-[#84a9c9]">⚙️ 進階設定（香港免 VPN 自訂 Gemini Proxy）</summary>
+        <summary class="cursor-pointer text-[#84a9c9]">進階設定（香港免 VPN 自訂 Gemini Proxy）</summary>
         <div class="pt-1.5 space-y-1">
           <input id="futu-api-base" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" class="w-full px-2.5 py-1.5 rounded-lg font-mono" placeholder="留空直連 Google；或填 https://your-proxy.workers.dev" />
           <div class="text-[11px] text-[#84a9c9]">香港 IP 直連 Google Gemini API 需開 VPN（美/日/星/台）；如填寫自訂反代網址則可免 VPN。</div>
         </div>
       </details>
-      <button type="button" id="btn-futu-scan" class="w-full py-2.5 rounded-xl text-xs font-bold btn-cyan">🤖 開始 AI 辨識</button>
+      <button type="button" id="btn-futu-scan" class="w-full py-2.5 rounded-xl text-xs font-bold btn-cyan">開始 AI 辨識</button>
       <div id="futu-status" class="hidden p-2 rounded-lg text-xs"></div>
       <div id="futu-preview" class="space-y-2"></div>
     </div>
@@ -672,7 +810,7 @@
       const initPol = META.risk_dashboard?.policy || {};
       const STATE = {
         tab: 'core',            // core | scan | stock | my | auto
-        wideFrame: false,
+        monthSectors: false,
         coreSubTab: 'nucleus',  // nucleus | macro
         coreSchedOpen: false,
         auditOpen: false,
@@ -693,9 +831,6 @@
         stockSubTab: 'biz',     // biz | plan | chart
         showBeneish: false,
         showFScore: false,
-        aiMemoOpen: false,
-        aiMemoText: '',
-        aiMemoSource: '',
         hurdle: null,
         termG: 0.025,
         mosOverride: null,
@@ -1098,12 +1233,100 @@
       }
       syncScanSummary();
 
+      // Keep the screener and its secondary lookup on the same page. Never cache account views.
+      let stockSource=null;
+      function rememberSource(){
+        if(STATE.tab==='stock')return;
+        const stage=document.getElementById('jarvis-scroll');
+        const panels=[...stage.querySelectorAll('details')];
+        const active=document.activeElement;
+        stockSource={tab:STATE.tab,top:stage.scrollTop,
+          p10:STATE.tab==='auto'?stage.querySelector('#p10-track'):null,
+          scan:STATE.tab==='scan'?{nodes:[...stage.childNodes],audit:META.full_market_audit}:null,
+          id:stage.contains(active)?active.id:'',
+          symbol:active?.dataset?.openTicker||active?.dataset?.homeTicker||'',
+          panels:panels.flatMap((el,i)=>el.open?[i]:[])};
+      }
+      function backFromReport(){
+        const from=stockSource;
+        stockSource=null;
+        STATE.tab=from?.tab||'scan';
+        STATE.banner='';
+        const stage=document.getElementById('jarvis-scroll');
+        if(from?.scan&&from.scan.audit===META.full_market_audit){
+          syncHeader();
+          stage.replaceChildren(...from.scan.nodes);
+        }else render();
+        if(!from)return;
+        if(from.p10)stage.querySelector('#p10-track')?.replaceWith(from.p10);
+        const panels=stage.querySelectorAll('details');
+        for(const i of from.panels)if(panels[i])panels[i].open=true;
+        const anchor=from.id?document.getElementById(from.id):from.symbol?
+          [...stage.querySelectorAll('[data-open-ticker],[data-home-ticker]')].find(b=>(b.dataset.openTicker||b.dataset.homeTicker)===from.symbol):null;
+        anchor?.focus({preventScroll:true});
+        stage.scrollTop=from.top;
+      }
+      const lookup=document.getElementById('lookup');
+      const lookupQuery=document.getElementById('lookup-query');
+      const lookupOptions=document.getElementById('lookup-options');
+      let opener;
+      function closeLookup(){
+        if(lookup.close)lookup.close();else lookup.removeAttribute('open');
+        opener?.focus({preventScroll:true});
+      }
+      function matchReports(){
+        const raw=lookupQuery.value.trim().toUpperCase().replace(/^US\./,'');
+        const all=Object.keys(STOCKS);
+        const matches=raw ? all.filter(t=>t.includes(raw)||String(STOCKS[t].row.name||'').toUpperCase().includes(raw)) : all;
+        const weight=t=>raw?(t===raw?0:t.startsWith(raw)?1:t.includes(raw)?2:3):0;
+        matches.sort((a,b)=>weight(a)-weight(b)||a.localeCompare(b));
+        document.getElementById('lookup-count').textContent=matches.length?
+          (raw?'符合條件':'可查閱')+' '+matches.length.toLocaleString()+' 份報告'+(matches.length>20?' · 顯示首 20 份':''):'今次快照未有呢間公司嘅報告，可試其他代號。';
+        lookupOptions.innerHTML=matches.slice(0,20).map(t=>
+          `<button type="button" data-match="${esc(t)}"><b>${esc(t)}</b><span>${esc(STOCKS[t].row.name||'')}</span></button>`).join('');
+        lookupOptions.scrollTop=0;
+      }
+      function openLookup(e){
+        opener=e.currentTarget;
+        lookupQuery.value='';
+        matchReports();
+        if(lookup.showModal)lookup.showModal();else lookup.setAttribute('open','');
+        lookupQuery.focus();
+      }
+      const lookupButton=document.getElementById('open-lookup');
+      lookupButton.disabled=false;
+      lookupButton.onclick=openLookup;
+      lookupQuery.oninput=matchReports;
+      document.getElementById('lookup-close').onclick=closeLookup;
+      document.getElementById('lookup-form').onsubmit=e=>{
+        e.preventDefault();if(lookupQuery.value.trim())lookupOptions.querySelector('[data-match]')?.click();
+      };
+      lookupOptions.onclick=e=>{
+        const b=e.target.closest('[data-match]');
+        if(!b)return;
+        closeLookup();openStockDossier(b.dataset.match);
+        document.getElementById('dd-back')?.focus({preventScroll:true});
+      };
+      lookup.onkeydown=e=>{
+        if(e.isComposing)return;
+        if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+          e.preventDefault();
+          const target=e.target===lookupQuery?lookupOptions.firstElementChild:
+            e.key==='ArrowDown'?e.target.nextElementSibling:e.target.previousElementSibling||lookupQuery;
+          target?.focus();
+        }
+      };
+      lookup.addEventListener('click',e=>{if(e.target===lookup)closeLookup();});
+
+
       function openStockDossier(ticker, subTab) {
-        if (!STOCKS[ticker]) return;
+        if (!Object.hasOwn(STOCKS,ticker)) return;
+        rememberSource();
+        STATE.showBeneish=false;
+        STATE.showFScore=false;
         STATE.selectedTicker = ticker;
         STATE.lockedNodeTicker = ticker;
         STATE.stockSubTab = subTab || 'biz';
-        STATE.aiMemoOpen = false;
         STATE.hurdle = null;
         STATE.mosOverride = null;
         STATE.banner = '';
@@ -1113,19 +1336,18 @@
 
       function syncHeader() {
         const rk = computeUserRisk();
-        if (STATE.tab === 'scan') {
+        {
           const side = confirmedRoute()?.side;
           rk.regime = {regime:side==='BULL'?'BULL_CONFIRMED':side==='BEAR'?'BEAR_DEFENSIVE':'PENDING',
             shortZh:side==='BULL'?'牛市進取':side==='BEAR'?'熊市防守':'待核實'};
         }
-        const dossiers = Object.keys(STOCKS).length;
-        document.getElementById('hdr-sub').textContent = `分析 ${dossiers} 隻 · ${META.as_of_date.slice(5)}`;
+        const session=META.as_of_date;
+        document.getElementById('hdr-sub').textContent = '美股 · '+session;
+        document.getElementById('jarvis-scroll').dataset.screen=STATE.tab;
         const rp = document.getElementById('hdr-regime-pill');
-        const isl = document.getElementById('island-regime');
         rp.textContent = rk.regime.shortZh;
         const rTone = rk.regime.regime === 'BULL_CONFIRMED' ? 'badge-emerald' : rk.regime.regime === 'BEAR_DEFENSIVE' ? 'badge-gold' : 'badge-crimson';
         rp.className = `px-2 py-1 rounded-lg font-semibold ${rTone}`;
-        if (isl) { isl.textContent = rk.regime.shortZh; isl.className = rk.regime.regime === 'BULL_CONFIRMED' ? 'text-[#00f5a0]' : rk.regime.regime === 'BEAR_DEFENSIVE' ? 'text-[#ffb020]' : 'text-[#ff3b5c]'; }
 
         const hp = document.getElementById('hdr-heat-pill');
         hp.textContent = rk.posList.length ? '本機 '+rk.principalHeatPct+'%' : '本機未計';
@@ -1133,12 +1355,15 @@
         hp.className = `px-2 py-1 rounded-lg font-semibold ${rk.principalHeatPct >= STATE.riskPolicy.maxHeatPct ? 'badge-crimson' : 'badge-cyan'}`;
 
         if(STATE.unsaved) { hp.textContent='未儲存'; hp.className='badge-crimson p-1'; }
+        hp.hidden=!STATE.unsaved&&!(STATE.tab==='my'&&STATE.mySubTab!=='futu'&&rk.posList.length);
         const ac = document.getElementById('hdr-alert-count');
         ac.textContent = String(rk.activeAlerts.length);
         ac.classList.toggle('hidden', rk.activeAlerts.length === 0);
 
         document.querySelectorAll('.dock-btn').forEach((b) => {
           const active = b.dataset.tab === STATE.tab;
+          if(active)b.setAttribute('aria-current','page');
+          else b.removeAttribute('aria-current');
           b.className = active
             ? 'dock-btn relative flex flex-col items-center justify-center py-1 rounded-lg text-xs font-bold bg-[#00e5ff]/20 text-[#00e5ff] border border-[#00e5ff]/55'
             : 'dock-btn relative flex flex-col items-center justify-center py-1 rounded-lg text-xs text-[#84a9c9] border border-transparent';
@@ -1180,7 +1405,11 @@
         if (animId) { cancelAnimationFrame(animId); animId = null; }
         const canvas = document.getElementById('nucleus-canvas');
         if (!canvas) return;
+        if(canvas.dataset.ready){canvas.resumeOrbit();return;}
         const ctx = canvas.getContext('2d');
+        if(!ctx)return;
+        canvas.dataset.ready='1';
+        canvas.resumeOrbit=frame;
         const size = 256, dpr = Math.min(2, window.devicePixelRatio || 1);
         canvas.width = size * dpr; canvas.height = size * dpr;
         ctx.scale(dpr, dpr);
@@ -1195,7 +1424,7 @@
         };
 
         function frame() {
-          if (STATE.tab !== 'core' || STATE.coreSubTab !== 'nucleus') { animId = null; return; }
+          if (!canvas.isConnected || !canvas.closest('details')?.open || STATE.tab !== 'core' || STATE.coreSubTab !== 'nucleus') { animId = null; return; }
           if (!dragging) { rotY += 0.004; rotX += 0.001; }
           if (STATE.sweepWave > 0) STATE.sweepWave = Math.max(0, STATE.sweepWave - 0.02);
           ctx.clearRect(0, 0, size, size);
@@ -1274,7 +1503,7 @@
               </div>
               <div class="text-xs text-[#84a9c9] truncate mt-0.5">${esc(r.name)} · 建議持股 ${esc(res.hh || '中長線')}</div>
             </div>
-            <button id="btn-core-open-stock" type="button" class="px-3 py-2 rounded-xl text-xs font-bold btn-cyan shrink-0">深度報告 →</button>
+            <button id="btn-core-open-stock" type="button" class="px-3 py-2 rounded-xl text-xs font-bold btn-cyan shrink-0">個股報告</button>
           </div>
         `;
       }
@@ -1301,11 +1530,116 @@
       // ==========================================
       // TAB 1: 核心 (CORE - Nucleus + 100% Full-Market Audit + Global Macro & News)
       // ==========================================
+      const screens = {core:'首頁', scan:'選股', stock:'個股', my:'我的倉', auto:'策略'};
+      const taskIcons = {
+        watch:'M3 17l6-6 4 4 8-10 M3 21h18',
+        risk:'M12 3l8 3v5q0 7-8 10-8-3-8-10V6z M8.5 12l2.5 2.5 4.5-5',
+        stops:'M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1 M8 7h8 M8 11h1m3 0h1m3 0h.1 M8 15h1m3 0h1m3 0v3 M8 18h1m3 0h1',
+        search:'M20.5 20.5l-5.3-5.3 M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0'
+      };
+      function taskIcon(name) {
+        return `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${taskIcons[name]}"/></svg>`;
+      }
+      function dashboard(a,macro,rk) {
+        const board=priorityList();
+        const verified=board.signal;
+        const breadth=a.breadth||macro.full_market_breadth||{};
+        const adv=breadth.advancing, dec=breadth.declining;
+        const breadthReady=Number.isInteger(adv)&&Number.isInteger(dec)&&adv>=0&&dec>=0&&adv+dec>0;
+        const quotes=Array.isArray(macro.indices)?macro.indices:[];
+        const symbols=['SPY','QQQ','IWM'].map(s=>quotes.find(x=>x.symbol===s));
+        const hasPrices=symbols.some(q=>Number.isFinite(q?.price)&&q.price>0);
+        const watch=!verified||a.entry_ready!==true||!!a.intraday||META.risk_dashboard.regime.new_entries_allowed!==true;
+        const priceStrip=symbols.map((q,i)=>{
+          const change=q?.chg_1d_pct,valid=Number.isFinite(q?.price)&&q.price>0;
+          return `<div><span>${['SPY','QQQ','IWM'][i]}</span>
+            <b>${valid?q.price.toFixed(2):'—'}</b>
+            <span class="${valid&&change<0?'loss':valid&&change>0?'gain':''}">${valid&&Number.isFinite(change)?fmtSignedPct(change):'—'}</span></div>`;
+        }).join('');
+        const picks=board.items.slice(0,3).map(({r,tier,rank})=>`
+          <button type="button" data-home-ticker="${esc(r.ticker)}" class="home-pick">
+            <span class="rank-num">${rank}</span><span class="home-name"><b>${esc(r.ticker)}</b>
+              <small>${esc(r.name)}</small></span>
+            <span class="level-${tier}">${['高優先','中優先','低優先'][tier]}</span>
+            <b>$${r.price.toFixed(2)}</b></button>`).join('');
+        return `<div class="daily-grid">
+          <div class="daily-column">
+            ${rk.activeAlerts.length?`<button type="button" id="urgent-risk" class="brief-alert">本機持倉有 ${rk.activeAlerts.length} 項風控警報<span>查看警報</span></button>`:''}
+            <section class="hud-card home-card market-brief">
+              <div class="home-title"><h2>美股市況</h2><span>${a.intraday?'盤中參考':a.session_confirmed?'收市快照':'資料待核實'} · 美元</span></div>
+              ${hasPrices?`<div class="home-indices" aria-label="ETF 報價及單日變動">${priceStrip}</div>`:'<p class="quiet">暫時未有指數 ETF 報價</p>'}
+              ${a.intraday?'<p class="quiet">盤中只作參考，升跌家數及排名沿用上次收市。</p>':''}
+              ${breadthReady?`<div class="breadth-scale" style="--up:${100*adv/(adv+dec)}%" aria-hidden="true"></div>
+                <div class="breadth-key"><span>上升 <b class="gain">${adv.toLocaleString()}</b></span><span>下跌 <b class="loss">${dec.toLocaleString()}</b></span></div>`:''}
+              ${verified?regimeCard(a):'<p class="caution-line">市況未核實，暫停自動排名。</p>'}
+            </section>
+            <section class="hud-card home-card">
+              <div class="home-title"><h2>優先觀察</h2><button type="button" id="all-picks">查看選股${board.items.length?' ('+board.items.length+')':''}</button></div>
+              ${picks?`<p class="quiet">${watch?'未確認新買點，只供觀察':'按策略優先次序排列，並非買入指示'}</p>${picks}`:`<p class="quiet" role="status">${esc(board.reason)}</p>`}
+            </section>
+          </div>
+          <div class="daily-column">
+            <section class="hud-card home-card tool-shelf">
+              <h2>風控工具</h2><div class="tool-grid">
+              ${[['watch','反彈訊號'],['risk','減倉回測'],['stops','止損試算']].map(([k,label])=>`<button type="button" data-tool="${k}">${taskIcon(k)}${label}</button>`).join('')}
+              </div>
+            </section>
+            ${macro.sector_rotation?.length?`<section id="sector-glance" class="hud-card home-card">
+              <div class="home-title"><h2>板塊表現</h2>
+                <div class="sector-interval" role="group" aria-label="板塊升跌幅期間">
+                  <button type="button" data-span="day" aria-pressed="${!STATE.monthSectors}">一日</button><button type="button" data-span="month" aria-pressed="${!!STATE.monthSectors}">一個月</button>
+                </div>
+              </div>
+              <div id="sector-bars" aria-live="polite">${sectorBars(macro)}</div>
+            </section>`:''}
+          </div></div>`;
+      }
+      function sectorBars(macro) {
+        const field=STATE.monthSectors?'chg_1m_pct':'chg_1d_pct';
+        const rows=macro.sector_rotation.filter(s=>Number.isFinite(s[field])).sort((a,b)=>b[field]-a[field]);
+        const max=Math.max(.01,...rows.map(s=>Math.abs(s[field])));
+        return rows.map(s=>`<div class="sector-row">
+          <span>${esc(s.label||s.symbol)}</span>
+          <span class="sector-track" aria-hidden="true"><i class="${s[field]<0?'negative':''}" style="width:${Math.abs(s[field])/max*50}%"></i></span>
+          <b class="${s[field]<0?'loss':s[field]>0?'gain':''}">${fmtSignedPct(s[field])}</b></div>`).join('')||'<p class="quiet">板塊資料待核實</p>';
+      }
+      function bindDashboard(macro) {
+        const byId=k=>document.getElementById(k);
+        byId('all-picks').onclick=()=>byId('nav-scan').click();
+        if(byId('urgent-risk'))byId('urgent-risk').onclick=()=>{
+          STATE.tab='my';STATE.mySubTab='shield';STATE.banner='';render();
+        };
+        document.querySelectorAll('[data-home-ticker]').forEach(b=>b.onclick=()=>openStockDossier(b.dataset.homeTicker));
+        document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>riskJump(b.dataset.tool));
+        const spans=document.querySelectorAll('[data-span]');
+        spans.forEach(b=>b.onclick=()=>{
+          STATE.monthSectors=b.dataset.span==='month';
+          spans.forEach(other=>other.setAttribute('aria-pressed',String(other===b)));
+          byId('sector-bars').innerHTML=sectorBars(macro);
+        });
+        const orbit=byId('orbit');
+        // Draw only on request. Cancelling also stops work when the panel closes.
+        orbit.ontoggle=()=>{
+          if(!orbit.isConnected)return;
+          dragging=false;
+          if(orbit.open)startNucleus();
+          else if(animId){cancelAnimationFrame(animId);animId=null;}
+        };
+        byId('btn-core-open-stock')?.addEventListener('click',()=>openStockDossier(STATE.lockedNodeTicker));
+      }
+
+
       function renderCore() {
         const f = STATE.funnel, sc = STATE.scheduler;
         const rk = computeUserRisk();
         const audit = META.full_market_audit || {};
-        const macro = META.macro_overview || {};
+        // Offline fixtures are useful for development but are not market data.
+        const raw = META.macro_overview || {};
+        const offline=raw.source==='OFFLINE_BASELINE';
+        const macro={...raw,
+          indices:offline||raw.baseline_indices?[]:raw.indices,
+          global_macro:offline||raw.baseline_macro?[]:raw.global_macro,
+        };
         const brief = META.macro_brief || {};
         const evalCount = Number(audit.tickers_actually_evaluated ?? 0);
         const totalExch = Number(audit.total_exchange_equities || evalCount);
@@ -1315,24 +1649,24 @@
         const p1 = audit.full_market_funnel || {};
         const breadth = macro.full_market_breadth || audit.breadth || {};
         const discAll = (audit.discovered_candidates || []).filter((d) => STOCKS[d.ticker]);
-        const macroScore = Number(macro.macro_tailwind_score ?? 50);
-        const macroTone = macroScore >= 65 ? 'success' : macroScore >= 40 ? 'warning' : 'error';
+        const macroReady=!!(macro.indices?.length&&macro.global_macro?.length&&Number.isFinite(macro.macro_tailwind_score));
+        const macroScore=macroReady?macro.macro_tailwind_score:'—';
         const macroCol = macroScore >= 65 ? 'text-[#00f5a0]' : macroScore >= 40 ? 'text-[#ffb020]' : 'text-[#ff3b5c]';
 
-        const subSwitchHtml = `
-          <div class="grid grid-cols-2 gap-1.5 hud-card p-1.5">
-            <button id="core-sub-nucleus" type="button" class="py-2 px-2 rounded-xl text-xs font-bold transition-colors ${STATE.coreSubTab === 'nucleus' ? 'btn-cyan' : 'text-[#84a9c9]'}">
-              ⚛️ 核心與全美掃描
-            </button>
-            <button id="core-sub-macro" type="button" class="py-2 px-2 rounded-xl text-xs font-bold transition-colors ${STATE.coreSubTab === 'macro' ? 'btn-gold' : 'text-[#84a9c9]'}">
-              🌍 大市・宏觀・新聞
-            </button>
-          </div>
-        `;
+        const viewport=document.getElementById('jarvis-scroll');
+        const previous=viewport.querySelector('[data-core][aria-pressed=true]');
+        const samePanel=previous?.dataset.core===STATE.coreSubTab;
+        const savedTop=viewport.scrollTop;
+        const expanded=samePanel?[...viewport.querySelectorAll('details')].map(d=>d.open):[];
+        const subSwitchHtml = `<div class="seg-bar flow-tabs" role="group" aria-label="首頁內容">
+          ${[['nucleus','總覽'],['macro','大市新聞'],['audit','掃描紀錄']].map(([k,label])=>
+            `<button type="button" id="core-sub-${k}" data-core="${k}" aria-pressed="${STATE.coreSubTab===k}">${label}</button>`).join('')}
+        </div>`;
 
         let bodyHtml = '';
         if (STATE.coreSubTab === 'nucleus') {
-          bodyHtml = `
+          bodyHtml = dashboard(audit,macro,rk)+`
+            <details id="orbit" class="fold"><summary>探索股票星圖</summary>
             <!-- Clean 3D J.A.R.V.I.S. Nucleus Hero -->
             <section class="hud-card p-3 space-y-2.5">
               <div class="flex items-center justify-between text-xs font-mono">
@@ -1363,37 +1697,20 @@
               </div>
             </section>
 
-            ${regimeCard(audit)}
-            <section class="hud-card p-3 space-y-2.5">
-              <div class="flex items-center justify-between gap-2 flex-wrap">
-                <div class="flex items-center gap-1.5">
-                  ${badge('上市名冊逐股初篩', 'primary')}
-                  <span class="text-xs font-mono font-bold text-[#e6f4ff] tabular-nums">${evalCount.toLocaleString()}/${totalExch.toLocaleString()}</span>
-                </div>
-                <span class="text-xs font-mono text-[#84a9c9] tabular-nums">${pages}頁 · ${durSec}s</span>
-              </div>
-
-              <div class="grid grid-cols-4 gap-1.5 text-center font-mono text-xs tabular-nums">
-                <div class="hud-sub p-1.5">
-                  <div class="text-[#84a9c9]">全美實掃</div>
-                  <div class="font-bold text-[#00f5a0]">${(p1.total_evaluated || evalCount).toLocaleString()}</div>
-                </div>
-                <div class="hud-sub p-1.5">
-                  <div class="text-[#84a9c9]">流動池</div>
-                  <div class="font-bold text-[#00e5ff]">${(p1.liquid_pool ?? 0).toLocaleString()}</div>
-                </div>
-                <div class="hud-sub p-1.5">
-                  <div class="text-[#84a9c9]">雙引擎初篩</div>
-                  <div class="font-bold text-[#ffb020]">${p1.dual_pre_pass ?? 0}</div>
-                </div>
-                <div class="hud-sub p-1.5">
-                  <div class="text-[#84a9c9]">深度財報</div>
-                  <div class="font-bold text-[#e6f4ff]">${f.scanned}</div>
-                </div>
-              </div>
-
-              <p class="text-xs text-[#c5ddf2]">名單 ${totalExch.toLocaleString()} · 有報價 ${evalCount.toLocaleString()} · 合資格 ${audit.status_counts?.QUALIFIED ?? '—'} · 已評分 ${audit.deep_scored ?? '—'} · 深度資料未齊 ${audit.deep_failed ?? '—'}</p>
-              ${coveragePanel(audit)}
+            </details>`;
+        } else if(STATE.coreSubTab==='audit'){
+          const missing=audit.status_counts||{};
+          bodyHtml=`
+            <section class="hud-card p-3.5 space-y-3">
+              <div class="home-title"><h2>全美上市名單</h2><span>${esc(audit.quote_reference_session||META.as_of_date)}</span></div>
+              <p class="text-sm">每輪重新檢查全部 ${totalExch.toLocaleString()} 個代號。${pages} 頁，需時 ${durSec} 秒。</p>
+              <dl class="audit-figures">
+                ${[['可用報價',evalCount],['流動性達標',p1.liquid_pool],['初篩合資格',missing.QUALIFIED],['深度評分',audit.deep_scored??f.scanned]].map(([label,n])=>
+                  `<div><dt>${label}</dt><dd>${Number.isFinite(n)?n.toLocaleString():'—'}</dd></div>`).join('')}
+              </dl>
+              ${audit.status_counts?`<div class="quiet">過期報價 ${missing.STALE_QUOTE||0} · 缺報價 ${missing.MISSING_QUOTE||0} · 深度資料未齊 ${audit.deep_failed??'—'}</div>`:''}
+              ${!audit.ranking_ready||!audit.entry_ready||audit.intraday||audit.quote_recovery?'<p class="caution-line">資料仍待確認，本輪以觀察為主。</p>':''}
+              ${audit.groups?`<details class="compact-rule"><summary>評分進度與補查${audit.screen_queue?' · '+audit.screen_queue.queued.toLocaleString()+' 隻待查':''}</summary>${coveragePanel(audit)}</details>`:''}
               ${audit.status_counts ? (() => {
                 const c=audit.status_counts, n=(c.QUALIFIED||0)+(c.BELOW_LIQUIDITY||0)+(c.NO_SIGNAL||0), repair=audit.quote_repair;
                 return `<details class="hud-sub p-2 text-xs"><summary class="text-[#00e5ff]">初篩有結論 ${n.toLocaleString()} / ${totalExch.toLocaleString()} · ${(100*n/Math.max(1,totalExch)).toFixed(2)}%</summary>
@@ -1402,15 +1719,15 @@
                 ${repair?`<p>同日補回 ${repair.restored} 隻 · 查詢 ${repair.calls} 次 · 重試 ${repair.retries} · 限流 ${repair.limited}</p>`:''}</details>`;
               })():''}
               ${audit.archive_url ? `<a class="text-xs text-[#00e5ff]" href="${esc(audit.archive_url)}" download>下載今次逐股紀錄與評分依據</a>` : ''}
-              <button id="btn-toggle-audit" type="button" class="w-full flex items-center justify-between px-2 py-1.5 rounded-lg bg-[#051122] border border-[#00e5ff]/25 text-xs font-mono text-[#00e5ff]">
-                <span>🔍 全美掃描審計憑證 &amp; 動態發現異動股 (${discAll.length})</span>
-                <span>${STATE.auditOpen ? '▴ 收起' : '▾ 查證'}</span>
+              <button id="btn-toggle-audit" type="button" class="w-full flex items-center justify-between px-2 py-3 rounded-lg bg-[#051122] border border-[#00e5ff]/25 text-xs font-mono text-[#00e5ff]">
+                <span>核對流程與異動股 (${discAll.length})</span>
+                <span>${STATE.auditOpen ? '收起' : '查看'}</span>
               </button>
 
               ${STATE.auditOpen ? `
                 <div id="audit-drawer" class="space-y-2.5 pt-2 border-t border-[#00e5ff]/20 text-xs">
                   <div class="hud-sub p-2.5 space-y-1.5 font-mono">
-                    <div class="text-[#00f5a0] font-semibold">雙階段漏斗驗證（絕非抽樣）</div>
+                    <div class="text-[#00f5a0] font-semibold">兩輪篩選紀錄</div>
                     <div class="text-[#c5ddf2]">Pass 1：上市名冊及行情分頁核對 (${esc((audit.exchanges_covered || ['NMS','NYQ','NGM','NCM','ASE']).join('/'))}) 共 <strong class="text-[#00f5a0]">${evalCount.toLocaleString()}</strong> 隻 (${covPct}% · ${pages} 頁 · ${durSec}s)</div>
                     <div class="text-[#84a9c9]">行情分頁起訖代號：${esc((audit.first_5_symbols || []).slice(0,3).join(', '))} … ${esc((audit.last_5_symbols || []).slice(-3).join(', '))}</div>
                     <div class="text-[#c5ddf2]">Pass 1 篩出：Stage 2 動能 <strong class="text-[#00e5ff]">${p1.stage2_pre_pass ?? 0}</strong> 隻 · 價值低估 <strong class="text-[#ffb020]">${p1.value_pre_pass ?? 0}</strong> 隻 · 雙引擎交集 <strong class="text-[#00f5a0]">${p1.dual_pre_pass ?? 0}</strong> 隻</div>
@@ -1419,7 +1736,7 @@
                   </div>
 
                   <div class="space-y-1.5">
-                    <div class="text-[#ffb020] font-semibold">✨ 本次全美掃描新發現並完成深度評分（點擊看個股報告）</div>
+                    <div class="text-[#ffb020] font-semibold">已完成深度評分嘅新發現（最多顯示 14 隻）</div>
                     <div class="flex flex-wrap gap-1.5">
                       ${discAll.slice(0, 14).map((d) => `
                         <button type="button" data-ticker="${esc(d.ticker)}" class="disc-stock-btn px-2 py-1 rounded-lg bg-[#07182d] border border-[#00e5ff]/35 font-mono text-xs text-[#e6f4ff] hover:border-[#ffb020]">
@@ -1433,52 +1750,15 @@
               ` : ''}
             </section>
 
-            <!-- Compact Macro Pulse Shortcut Strip -->
-            <button id="btn-jump-macro" type="button" class="w-full hud-card-gold p-3 text-left flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="text-xs font-bold text-[#ffb020]">🌍 大市與全球宏觀</span>
-                  ${badge(`順風 ${macroScore}/100`, macroTone)}
-                </div>
-                <div class="text-xs text-[#c5ddf2] truncate mt-0.5">${esc(macro.macro_verdict || '查看大市、債息、板塊輪動與即時新聞影響')}</div>
-              </div>
-              <span class="text-xs font-mono font-bold text-[#ffb020] shrink-0">查看 →</span>
-            </button>
-
-            <!-- Clean 3-Engine Quick Entry Cards -->
-            <section class="space-y-2">
-              <div class="flex items-center justify-between px-1">
-                <span class="text-xs font-semibold text-[#84a9c9]">點選引擎直接進入篩選</span>
-                <span class="text-xs font-mono text-[#00f5a0]">股票收市快照 · ${esc(META.as_of_date)}</span>
-              </div>
-              <div class="grid grid-cols-3 gap-2">
-                <button type="button" data-jump-engine="resonance" class="jump-eng-btn hud-card p-3 text-left space-y-1">
-                  <div class="text-xs text-[#00f5a0] font-semibold">⚡ 雙引擎共振</div>
-                  <div class="text-xl font-mono font-bold text-[#e6f4ff] tabular-nums">${f.prime}</div>
-                  <div class="text-xs text-[#84a9c9]">價值 × VCP</div>
-                </button>
-                <button type="button" data-jump-engine="value" class="jump-eng-btn hud-card p-3 text-left space-y-1">
-                  <div class="text-xs text-[#ffb020] font-semibold">💎 純價值</div>
-                  <div class="text-xl font-mono font-bold text-[#e6f4ff] tabular-nums">${f.valBuy}</div>
-                  <div class="text-xs text-[#84a9c9]">6 大估值策</div>
-                </button>
-                <button type="button" data-jump-engine="mm" class="jump-eng-btn hud-card p-3 text-left space-y-1">
-                  <div class="text-xs text-[#00e5ff] font-semibold">🚀 純動能</div>
-                  <div class="text-xl font-mono font-bold text-[#e6f4ff] tabular-nums">${f.vcpReady}</div>
-                  <div class="text-xs text-[#84a9c9]">Stage 2 VCP</div>
-                </button>
-              </div>
-            </section>
-
             <!-- One-Tap Sweep + Collapsible Daily Auto-Scan Drawer -->
             <section class="hud-card p-3 space-y-2.5">
               <button id="btn-market-sweep" type="button" class="w-full py-2.5 rounded-xl text-xs font-bold btn-gold">
-                更新已發佈行情快照
+                重新載入已發佈數據
               </button>
 
               <a class="block text-center text-xs text-[#00e5ff]" href="https://github.com/terrylou0523-glitch/jarvis-nucleus-quant/actions/workflows/daily-scan-and-deploy.yml" target="_blank" rel="noopener">啟動新一輪全市場掃描（GitHub Actions）</a>
               <button id="btn-toggle-sched" type="button" class="w-full flex items-center justify-between px-2 py-1 text-xs font-mono text-[#84a9c9]">
-                <span>📅 每日自動掃描排程 &amp; 漏斗明細</span>
+                <span>掃描時間表</span>
                 <span class="text-[#00e5ff]"><span id="auto-countdown">--:--:--</span> ${STATE.coreSchedOpen ? '▴' : '▾'}</span>
               </button>
 
@@ -1518,17 +1798,18 @@
             <section class="hud-card-gold p-3.5 space-y-2.5">
               <div class="flex items-start justify-between gap-2">
                 <div class="space-y-1 min-w-0">
-                  <div class="text-xs font-mono text-[#ffb020] font-semibold">GLOBAL MACRO TAILWIND ENGINE</div>
-                  <div class="text-sm font-bold text-[#e6f4ff] leading-snug">${esc(macro.macro_verdict || '宏觀環境監測中')}</div>
+                  <div class="text-xs font-mono text-[#ffb020] font-semibold">宏觀環境</div>
+                  <div class="text-sm font-bold text-[#e6f4ff] leading-snug">${macroReady?esc((macro.macro_verdict||'宏觀環境監測中').split(' · ')[0]):'數據不足，暫停評分'}</div>
                 </div>
                 <div class="text-right font-mono shrink-0 tabular-nums">
                   <div class="text-2xl font-bold leading-none ${macroCol}">${macroScore}</div>
                   <div class="text-xs text-[#84a9c9]">/ 100 順風分</div>
                 </div>
               </div>
-              <div class="text-xs text-[#c5ddf2] leading-relaxed">${esc(macro.macro_action || '')}</div>
+              <p class="quiet">宏觀評分只供參考。牛熊策略以首頁嘅收市訊號為準。</p>
+              ${macroReady?`
               <button id="btn-gen-macro-brief" type="button" class="w-full py-2.5 rounded-xl text-xs font-bold btn-cyan">
-                ${STATE.macroBriefOpen ? '▴ 收起 J.A.R.V.I.S. × Gemini 宏觀日報' : '✨ 生成 J.A.R.V.I.S. × Gemini 宏觀日報'}
+                ${STATE.macroBriefOpen ? '收起宏觀日報' : '閱讀宏觀日報'}
               </button>
               ${STATE.macroBriefOpen ? `
                 <div id="macro-brief-box" class="hud-sub p-3 space-y-2 text-xs leading-relaxed text-[#e6f4ff]">
@@ -1539,13 +1820,14 @@
                   <div class="whitespace-pre-line text-[#d8ecff]">${fmtBriefHtml(brief.brief_markdown || '暫無宏觀日報')}</div>
                 </div>
               ` : ''}
+              `:''}
             </section>
 
-            <!-- 2. US Major Indices (SPY / QQQ / IWM / DIA / ^VIX) -->
+            <details class="fold"><summary>美股指數與波幅</summary><div class="space-y-3"><!-- 2. US Major Indices (SPY / QQQ / IWM / DIA / ^VIX) -->
             <section class="hud-card p-3 space-y-2.5">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-[#00e5ff]">🇺🇸 美股大市基準指數</span>
-                <span class="text-xs font-mono text-[#84a9c9]">Yahoo Finance 即時</span>
+                <span class="text-xs font-bold text-[#00e5ff]">美股大市基準指數</span>
+                <span class="text-xs font-mono text-[#84a9c9]">${indices.length?'Yahoo Finance 快照':'暫時未有報價'}</span>
               </div>
               <div class="grid grid-cols-2 gap-2">
                 ${indices.map((idx, i) => {
@@ -1574,13 +1856,12 @@
                   `;
                 }).join('')}
               </div>
-            </section>
-
-            <!-- 3. 7,350-Stock Full-Market Breadth -->
+            </section></div></details>
+            <details class="fold"><summary>市場升跌分佈</summary><div class="space-y-3"><!-- 3. 7,350-Stock Full-Market Breadth -->
             <section class="hud-card p-3 space-y-2.5">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-[#00f5a0]">📊 全美 ${Number(breadth.total_evaluated || evalCount).toLocaleString()} 隻實掃市場寬度</span>
-                ${badge(`${covPct}% 全覆蓋`, 'success')}
+                <span class="text-xs font-bold text-[#00f5a0]">全美 ${Number(breadth.total_evaluated || evalCount).toLocaleString()} 隻實掃市場寬度</span>
+                ${badge(`${covPct}% 有報價`, 'success')}
               </div>
               <div class="space-y-2 text-xs font-mono tabular-nums">
                 <div>
@@ -1622,12 +1903,11 @@
                   </div>
                 </div>
               </div>
-            </section>
-
-            <!-- 4. Sector Rotation (1M % Strength Ranking) -->
+            </section></div></details>
+            <details class="fold"><summary>行業輪動</summary><div class="space-y-3"><!-- 4. Sector Rotation (1M % Strength Ranking) -->
             <section class="hud-card p-3 space-y-2">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-[#ffb020]">🧭 行業板塊輪動（近 1 月強弱）</span>
+                <span class="text-xs font-bold text-[#ffb020]">行業板塊輪動（近 1 月強弱）</span>
                 <span class="text-xs font-mono text-[#84a9c9]">${sectors.length} 個 SPDR ETF</span>
               </div>
               <div class="space-y-1.5 text-xs font-mono tabular-nums">
@@ -1652,14 +1932,14 @@
                   `;
                 }).join('')}
               </div>
-            </section>
-
-            <!-- 5. Global Macro Radar (Yield Curve + 12 Cross-Asset Indicators) -->
+            </section></div></details>
+            <details class="fold"><summary>利率、匯率與全球市場</summary><div class="space-y-3"><!-- 5. Global Macro Radar (Yield Curve + 12 Cross-Asset Indicators) -->
             <section class="hud-card p-3 space-y-2.5">
               <div class="flex items-center justify-between">
-                <span class="text-xs font-bold text-[#00e5ff]">🌐 全球宏觀經濟雷達（利率 / 匯率 / 大宗 / 亞歐）</span>
+                <span class="text-xs font-bold text-[#00e5ff]">全球宏觀經濟雷達（利率 / 匯率 / 大宗 / 亞歐）</span>
                 <span class="text-xs font-mono text-[#84a9c9]">${gMacro.length} 項</span>
               </div>
+              ${['^TNX','^IRX'].every(t=>gMacro.some(g=>g.symbol===t))&&Number.isFinite(yc.spread_bps)?`
               <div class="hud-card-gold p-2.5 flex items-center justify-between gap-2 font-mono text-xs tabular-nums">
                 <div>
                   <div class="text-[#ffb020] font-semibold">美債殖利率曲線 (10Y - 3M)</div>
@@ -1670,6 +1950,7 @@
                   <div class="text-[#84a9c9]">${esc(yc.status || '—')}</div>
                 </div>
               </div>
+              `:'<p class="quiet">暫時未有完整利率資料。</p>'}
               <div class="grid grid-cols-2 gap-2 font-mono text-xs tabular-nums">
                 ${gMacro.map((g) => {
                   const d1 = Number(g.chg_1d_pct || 0);
@@ -1689,13 +1970,12 @@
                   `;
                 }).join('')}
               </div>
-            </section>
-
+            </section></div></details>
             <!-- 6. Live Global News & Market Impact Analysis -->
             <section class="hud-card p-3 space-y-2.5">
               <div class="flex items-center justify-between gap-2 flex-wrap">
-                <span class="text-xs font-bold text-[#ffb020]">📰 全球財經新聞與市場影響剖析</span>
-                ${badge(newsSum.sentiment_label || '即時監測', newsSum.bearish_count > newsSum.bullish_count ? 'error' : 'success')}
+                <span class="text-xs font-bold text-[#ffb020]">財經新聞</span>
+                ${badge(newsSum.sentiment_label || '新聞摘要', newsSum.bearish_count > newsSum.bullish_count ? 'error' : 'success')}
               </div>
 
               <div class="grid grid-cols-3 gap-1.5 font-mono text-xs">
@@ -1739,37 +2019,31 @@
           `;
         }
 
-        document.getElementById('jarvis-scroll').innerHTML = subSwitchHtml + bodyHtml;
+        viewport.innerHTML=subSwitchHtml+bodyHtml;
+        if(samePanel){
+          viewport.querySelectorAll('details').forEach((d,i)=>{if(expanded[i])d.open=true;});
+          viewport.scrollTop=savedTop;
+        }
 
-        document.getElementById('core-sub-nucleus')?.addEventListener('click', () => {
-          STATE.coreSubTab = 'nucleus';
+        document.querySelectorAll('[data-core]').forEach(b=>b.onclick=()=>{
+          STATE.coreSubTab=b.dataset.core;
           renderCore();
+          document.getElementById('jarvis-scroll').scrollTop=0;
+          document.getElementById(b.id)?.focus({preventScroll:true});
         });
-        document.getElementById('core-sub-macro')?.addEventListener('click', () => {
-          STATE.coreSubTab = 'macro';
-          renderCore();
-        });
-
         if (STATE.coreSubTab === 'nucleus') {
-          startNucleus();
+          bindDashboard(macro);
+        } else if(STATE.coreSubTab==='audit'){
           updateCountdown();
-          document.getElementById('btn-core-open-stock')?.addEventListener('click', () => openStockDossier(STATE.lockedNodeTicker, 'biz'));
+          const refresh=document.getElementById('btn-market-sweep');
+          if(window.jarvisBroker||location.hostname.endsWith('github.io'))refresh.onclick=()=>location.reload();
+          else refresh.textContent='執行新一輪掃描';
           document.getElementById('btn-toggle-audit')?.addEventListener('click', () => {
             STATE.auditOpen = !STATE.auditOpen;
             renderCore();
           });
-          document.getElementById('btn-jump-macro')?.addEventListener('click', () => {
-            STATE.coreSubTab = 'macro';
-            document.getElementById('jarvis-scroll').scrollTop = 0;
-            renderCore();
-          });
           document.querySelectorAll('.disc-stock-btn').forEach((b) => b.addEventListener('click', () => {
             openStockDossier(b.dataset.ticker, 'biz');
-          }));
-          document.querySelectorAll('.jump-eng-btn').forEach((b) => b.addEventListener('click', () => {
-            resetScan(b.dataset.jumpEngine);
-            STATE.tab = 'scan';
-            render();
           }));
           document.getElementById('btn-toggle-sched')?.addEventListener('click', () => {
             STATE.coreSchedOpen = !STATE.coreSchedOpen;
@@ -1924,7 +2198,7 @@
         if(!lab)return;
         lab.open=true;
         lab.querySelector('[data-dd="'+section+'"]')?.focus({preventScroll:true});
-        lab.scrollIntoView?.({block:'start'});
+        document.getElementById('jarvis-scroll').scrollTop=0;
       }
       function riskSignal(r){
         if(!r)return '<p class="dd-alert">今次未有核實嘅同日收市資料。只可查閱下方歷史研究。</p>';
@@ -2144,7 +2418,7 @@
               const p=riskLocal()[Number(e.target.value)-1];
               if(!p)return fill();
               const q=STOCKS[p.ticker]?.row;
-              const price=q&&q.quote_date===META.as_of_date&&q.quote_hold===false&&q.price>0?q.price:'';
+              const price=verifiedClose(p.ticker,q)?q.price:'';
               fill(p.avg_cost_basis,p.shares_held,price);
             });
             el('stop-form').addEventListener('reset',()=>{
@@ -2392,10 +2666,10 @@
         const watch=!s || a.entry_ready !== true || !!a.intraday || META.risk_dashboard.regime.new_entries_allowed !== true;
         const gap=s?(s.close/s.sma200-1)*100:0;
         return `<div id="priority-route" class="priority-route" data-side="${s?.side||'UNKNOWN'}">
-          <div class="priority-line"><strong>${side} <span>· 自動</span></strong><span>${s?esc(s.day)+' 收市':'等候收市'}</span></div>
-          ${s ? `<p>SPY $${s.close.toFixed(2)} · 200 日線 $${s.sma200.toFixed(2)} <b>${gap>0?'+':''}${gap.toFixed(2)}%</b></p>`:''}
-          <div class="priority-line"><span class="priority-mode">${watch?'只供觀察 · 未確認新買點':'策略候選 · 須另核對倉位風險'}</span>
+          <div class="priority-line"><strong>${side} <span>· SPY</span></strong><span>${s?esc(s.day)+' 收市':'等候收市'}</span></div>
+          <div class="priority-line flow-root"><span class="priority-mode">${watch?'只供觀察 · 未確認新買點':'策略候選 · 須另核對倉位風險'}</span>
           <details class="priority-method"><summary>排名依據</summary>
+          ${s ? `<p>SPY $${s.close.toFixed(2)} · 200 日線 $${s.sma200.toFixed(2)} <b>${gap>0?'+':''}${gap.toFixed(2)}%</b></p>`:''}
           <p>按 SPY 含息收市價自動切換。高於 200 日線 1% 轉牛市，低於或等於下界轉熊市。區間內沿用上次訊號。</p>
           <p>牛市按原策略篩選。熊市另須過去 60 個共同交易日跑贏 SPY，波幅不高於 SPY。模擬股票上限 25%，每筆風險減半。</p>
           <p>${board.legacy?'舊版快照只列可核實嘅核心訊號及實驗組候選。':'各模擬策略最多六隻，合併相同訊號。'}剔除資料待核、交易受限、優先股、減持或退出訊號，以及收市價已跌至止蝕位嘅股票。</p>
@@ -2419,7 +2693,7 @@
 
       function resetScan(mode='priority') {
         Object.assign(STATE,{engineMode:mode,preset:'COMPOSITE_ALPHA',sector:'ALL',search:'',
-          minMcap:0,onlyPass:false,onlyActionable:false,filtersOpen:false});
+          minMcap:0,onlyPass:false,onlyActionable:false,filtersOpen:false,scanPage:1});
       }
 
       function matchesScan(r) {
@@ -2462,154 +2736,63 @@
         return Number.isFinite(value) ? value.toFixed(digits) : '—';
       }
 
-      function renderScan() {
-        const auto = STATE.engineMode === 'priority';
-        const board = auto ? priorityList() : null;
-        const scanAudit=META.full_market_audit, total=scanAudit?.total_exchange_equities, evaluated=scanAudit?.tickers_actually_evaluated;
-        const auditLine=Number.isInteger(total)&&total>0&&Number.isInteger(evaluated)&&evaluated>=0&&evaluated<=total?
-          `名錄 ${total.toLocaleString('en-US')} 隻 · 有效篩選 ${evaluated.toLocaleString('en-US')} 隻`:'';
-        const rows = auto ? board.items.filter(item => matchesScan(item.r)) : getScreenerRows();
-        const searchTicker = STATE.search.trim().toUpperCase();
-        const exactOther = auto && searchTicker && Object.hasOwn(STOCKS,searchTicker) &&
-          !rows.some(item => item.r.ticker === searchTicker);
-        const narrowed = !!(searchTicker || STATE.minMcap || STATE.sector !== 'ALL');
-        const sectors = ['ALL', ...Array.from(new Set(Object.values(STOCKS).map((s) => s.row.sector)))];
-        const presets = [
-          ['COMPOSITE_ALPHA', '綜合 Alpha'], ['MAGIC_FORMULA', '神奇公式'], ['ACQUIRERS_MULTIPLE', '收購者倍數'],
-          ['TRENDING_VALUE', '趨勢價值'], ['QUALITY_COMPOUNDER', '優質複利'], ['DEEP_VALUE_NETNET', 'Net-Net'],
-        ];
-        const descMap = {
-          resonance: '同時符合「法證過關＋折價安全邊際＋Stage 2 多頭＋VCP 收縮」雙引擎標的。',
-          value: '純實證量化價值引擎：依 6 套經典策略與內在價值安全邊際（Price / IV）排序。',
-          mm: '純 Mark Minervini 動能引擎：依 Stage 2（8 項均線）、RS 相對強度與 75D VCP 排序。',
-        };
-
-        const html = `
-          <div class="seg-bar priority-toolbar" role="group" aria-label="選股方式">
-            ${[['priority','自動排名'],['resonance','共振'],['value','價值'],['mm','動能']].map(([id,title])=>
-              `<button id="eng-${id}" type="button" data-eng="${id}" aria-pressed="${STATE.engineMode===id}" class="eng-btn ${STATE.engineMode===id?'seg-active':'text-[#a9cde1]'}">${title}</button>`
-            ).join('')}
-          </div>
-          ${auto ? priorityIntro(board)+p10Card() : ''}
-          <section class="hud-card p-3 space-y-2.5">
-            ${auto?'':`<div class="text-xs text-[#a9cde1]">${descMap[STATE.engineMode]}</div>`}
-
-            ${STATE.engineMode === 'value' ? `
-              <div class="tab-strip flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-1">
-                ${presets.map(([id, lbl]) => `
-                  <button type="button" data-preset="${id}" class="preset-btn px-2.5 py-1 rounded-lg text-xs shrink-0 ${STATE.preset === id ? 'btn-gold font-bold' : 'hud-sub text-[#84a9c9]'}">${lbl}</button>
-                `).join('')}
+      function scanStockCard(r) {
+        const res = STOCKS[r.ticker]?.res || {};
+        let metricsHtml = '';
+        if (STATE.engineMode === 'value') {
+          metricsHtml = `
+            <div><span class="text-[#84a9c9]">P/IV </span><strong class="${r.p_iv <= 0.85 ? 'text-[#00f5a0]' : 'text-[#e6f4ff]'}">${formatMetric(r.p_iv, 2)}x</strong></div>
+            <div><span class="text-[#84a9c9]">IV </span><strong>$${formatMetric(r.iv_base, 0)}</strong></div>
+            <div><span class="text-[#84a9c9]">F分 </span><strong>${r.f_score}/9</strong></div>
+          `;
+        } else if (STATE.engineMode === 'mm') {
+          metricsHtml = `
+            <div><span class="text-[#84a9c9]">RS </span><strong class="${(r.rs || 0) >= 70 ? 'text-[#00f5a0]' : 'text-[#e6f4ff]'}">${r.rs ?? '—'}</strong></div>
+            <div><span class="text-[#84a9c9]">VCP </span><strong>${r.vcp_s}/100</strong></div>
+            <div><span class="text-[#84a9c9]">趨勢 </span><strong class="${r.st2 ? 'text-[#00e5ff]' : 'text-[#84a9c9]'}">${r.st2 ? 'Stage2 ✓' : '整理中'}</strong></div>
+          `;
+        } else {
+          metricsHtml = `
+            <div><span class="text-[#84a9c9]">共振 </span><strong class="text-[#00f5a0]">${r.res_score}</strong></div>
+            <div><span class="text-[#84a9c9]">P/IV </span><strong>${formatMetric(r.p_iv, 2)}x</strong></div>
+            <div><span class="text-[#84a9c9]">VCP </span><strong>${r.vcp_s}</strong></div>
+          `;
+        }
+        return `
+          <button type="button" data-open-ticker="${esc(r.ticker)}" class="open-stock-btn w-full min-w-0 text-left hud-sub p-3 space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-mono font-bold text-sm text-[#ffb020]">${esc(r.ticker)}</span>
+                  ${quadLabel(r.quad)}
+                  ${moatBadge(res.mr)}
+                  ${r.supplement ? badge('補充財報 · 只供研究','warning') : ''}
+                  ${r.quote_hold ? badge('報價待核','warning') : ''}
+                  ${r.financial_hold && r.quad!=='DATA_PENDING' ? badge('財報待核','warning') : ''}
+                </div>
+                <div class="text-xs text-[#84a9c9] truncate mt-0.5">${esc(r.name)}</div>
               </div>
-            ` : ''}
-
-            <div class="flex items-center gap-1.5">
-              <input id="scr-search" type="search" value="${esc(STATE.search)}" aria-label="搜尋代號或公司" placeholder="搜尋代號或公司" class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-xs" />
-              <button id="btn-toggle-filters" type="button" class="px-2.5 py-1.5 rounded-lg text-xs hud-sub text-[#00e5ff] shrink-0">篩選${STATE.sector !== 'ALL' || STATE.minMcap ? ' •' : ''} ${STATE.filtersOpen ? '▴' : '▾'}</button>
-              <button id="btn-open-custom" type="button" class="px-2.5 py-1.5 rounded-lg text-xs btn-gold font-bold shrink-0">+ 試算</button>
+              <div class="text-right font-mono tabular-nums shrink-0 max-w-[46%] break-words">
+                <div class="text-sm font-bold text-[#e6f4ff]">$${formatMetric(r.price, 2)}</div><div class="text-xs">${esc(r.quote_source || "舊快照")} · ${esc(r.quote_date || META.as_of_date)}</div>
+                <div class="text-xs text-[#84a9c9]">${esc((res.hh || '').split('（')[0])}</div>
+              </div>
             </div>
-
-            <div id="scan-lookup" aria-live="polite" class="text-xs text-[#c5ddf2]"></div>
-            ${STATE.filtersOpen ? `
-              <div class="grid grid-cols-2 gap-2 pt-2 border-t border-[#00e5ff]/20 text-xs">
-                <select id="scr-sector" class="px-2 py-1.5 rounded-lg">
-                  ${sectors.map((s) => `<option value="${esc(s)}" ${STATE.sector === s ? 'selected' : ''}>${s === 'ALL' ? '全部行業' : esc(s)}</option>`).join('')}
-                </select>
-                <select id="scr-mcap" class="px-2 py-1.5 rounded-lg font-mono">
-                  <option value="0" ${STATE.minMcap === 0 ? 'selected' : ''}>市值不限</option>
-                  <option value="200000000" ${STATE.minMcap === 200000000 ? 'selected' : ''}>市值 ≥ $200M</option>
-                  <option value="10000000000" ${STATE.minMcap === 10000000000 ? 'selected' : ''}>市值 ≥ $10B</option>
-                </select>
-                ${auto?'':`<label class="inline-flex items-center gap-1.5"><input id="scr-pass" type="checkbox" ${STATE.onlyPass ? 'checked' : ''} /><span>只看法證過關</span></label>
-                <label class="inline-flex items-center gap-1.5"><input id="scr-act" type="checkbox" ${STATE.onlyActionable ? 'checked' : ''} /><span>只看精選買點</span></label>`}
-              </div>
-            ` : ''}
-
-            ${auto?`
-              <div class="priority-line text-sm">
-                <strong class="text-[#dbf2ff]" id="priority-count" aria-live="polite">${board.pending?'主策略排名待核':narrowed?`顯示 ${rows.length} / ${board.items.length} 隻`:`入選 ${rows.length} 隻`}</strong>
-                ${narrowed?'<button id="clear-priority" type="button" class="text-[#62e9ff]">清除篩選</button>':board.pending?'':'<span class="text-[#a9cde1]">優先度由高至低</span>'}
-              </div>
-              ${exactOther?`<button type="button" data-open-ticker="${esc(searchTicker)}" class="open-stock-btn w-full text-left hud-sub p-3 text-sm text-[#5ce9fa]">${esc(searchTicker)} 未列於目前結果 · 查看個股資料</button>`:''}
-              ${rows.length?`<div class="priority-grid" id="priority-list">${rows.map(priorityCard).join('')}</div>`:
-                `<p class="text-sm text-[#c5ddf2]">${esc(board.reason || '目前篩選未有結果，試下清除篩選。')}</p>`}
-              <details class="text-sm"><summary class="text-[#a9cde1] py-2">${auditLine||'全市場掃描進度及資料來源'}</summary>
-                ${coveragePanel(META.full_market_audit)}
-              </details>
-            `:`
-            ${coveragePanel(META.full_market_audit)}
-            ${rows.length?'':'<p class="text-sm">未有符合條件嘅股票。可切換到雙引擎共振，清除篩選再搜尋。</p>'}
-            <div class="text-xs font-mono text-[#84a9c9]">共 ${rows.length} 檔美股 · 點選進入商業剖析、護城河與完整策略</div>
-
-            <div class="space-y-2">
-              ${rows.map((r) => {
-                const res = STOCKS[r.ticker]?.res || {};
-                let metricsHtml = '';
-                if (STATE.engineMode === 'value') {
-                  metricsHtml = `
-                    <div><span class="text-[#84a9c9]">P/IV </span><strong class="${r.p_iv <= 0.85 ? 'text-[#00f5a0]' : 'text-[#e6f4ff]'}">${formatMetric(r.p_iv, 2)}x</strong></div>
-                    <div><span class="text-[#84a9c9]">IV </span><strong>$${formatMetric(r.iv_base, 0)}</strong></div>
-                    <div><span class="text-[#84a9c9]">F分 </span><strong>${r.f_score}/9</strong></div>
-                  `;
-                } else if (STATE.engineMode === 'mm') {
-                  metricsHtml = `
-                    <div><span class="text-[#84a9c9]">RS </span><strong class="${(r.rs || 0) >= 70 ? 'text-[#00f5a0]' : 'text-[#e6f4ff]'}">${r.rs ?? '—'}</strong></div>
-                    <div><span class="text-[#84a9c9]">VCP </span><strong>${r.vcp_s}/100</strong></div>
-                    <div><span class="text-[#84a9c9]">趨勢 </span><strong class="${r.st2 ? 'text-[#00e5ff]' : 'text-[#84a9c9]'}">${r.st2 ? 'Stage2 ✓' : '整理中'}</strong></div>
-                  `;
-                } else {
-                  metricsHtml = `
-                    <div><span class="text-[#84a9c9]">共振 </span><strong class="text-[#00f5a0]">${r.res_score}</strong></div>
-                    <div><span class="text-[#84a9c9]">P/IV </span><strong>${formatMetric(r.p_iv, 2)}x</strong></div>
-                    <div><span class="text-[#84a9c9]">VCP </span><strong>${r.vcp_s}</strong></div>
-                  `;
-                }
-                return `
-                  <button type="button" data-open-ticker="${esc(r.ticker)}" class="open-stock-btn w-full text-left hud-sub p-3 space-y-2">
-                    <div class="flex items-start justify-between gap-2">
-                      <div class="min-w-0">
-                        <div class="flex items-center gap-1.5 flex-wrap">
-                          <span class="font-mono font-bold text-sm text-[#ffb020]">${esc(r.ticker)}</span>
-                          ${quadLabel(r.quad)}
-                          ${moatBadge(res.mr)}
-                          ${r.supplement ? badge('補充財報 · 只供研究','warning') : ''}
-                          ${r.quote_hold ? badge('報價待核','warning') : ''}
-                          ${r.financial_hold && r.quad!=='DATA_PENDING' ? badge('財報待核','warning') : ''}
-                        </div>
-                        <div class="text-xs text-[#84a9c9] truncate mt-0.5">${esc(r.name)}</div>
-                      </div>
-                      <div class="text-right font-mono tabular-nums shrink-0">
-                        <div class="text-sm font-bold text-[#e6f4ff]">$${formatMetric(r.price, 2)}</div><div class="text-xs">${esc(r.quote_source || "舊快照")} · ${esc(r.quote_date || META.as_of_date)}</div>
-                        <div class="text-xs text-[#84a9c9]">${esc((res.hh || '').split('（')[0])}</div>
-                      </div>
-                    </div>
-                    <div class="flex items-center justify-between text-xs font-mono tabular-nums pt-1.5 border-t border-[#00e5ff]/12">
-                      ${metricsHtml}
-                    </div>
-                  </button>
-                `;
-              }).join('')}
+            <div class="flex items-center justify-between text-xs font-mono tabular-nums pt-1.5 border-t border-[#00e5ff]/12">
+              ${metricsHtml}
             </div>
-            `}
-          </section>
+          </button>
         `;
+      }
 
-        document.getElementById('jarvis-scroll').innerHTML = html;
-        document.getElementById('clear-priority')?.addEventListener('click',()=>{resetScan();renderScan();});
-        document.querySelectorAll('.eng-btn').forEach((b) => b.addEventListener('click', () => {
-          if (b.dataset.eng === 'priority') resetScan();
-          else STATE.engineMode = b.dataset.eng;
-          renderScan();
-        }));
-        document.querySelectorAll('.preset-btn').forEach((b) => b.addEventListener('click', () => { STATE.preset = b.dataset.preset; renderScan(); }));
-        document.getElementById('btn-toggle-filters')?.addEventListener('click', () => { STATE.filtersOpen = !STATE.filtersOpen; renderScan(); });
-        document.getElementById('btn-open-custom')?.addEventListener('click', () => document.getElementById('custom-modal').classList.remove('hidden'));
+      function scanLookup() {
+        const box = document.getElementById('scan-lookup');
+        box.replaceChildren();
         const symbol = STATE.search.trim().toUpperCase();
-        if (symbol && META.full_market_audit?.archive_url) {
+        if (/^[A-Z][A-Z0-9.-]{0,13}$/.test(symbol) && META.full_market_audit?.archive_url) {
           window.marketIndex ||= fetch('./scan-index.json').then(r => { if(!r.ok) throw Error(); return r.json(); }).catch(()=>{window.marketIndex=null;return null;});
           window.marketIndex.then(index => {
             if (symbol !== STATE.search.trim().toUpperCase()) return;
-            const box = document.getElementById('scan-lookup');
-            if (!box) return;
+            if (!box.isConnected) return;
             const labels = {QUALIFIED:'符合初篩', MISSING_QUOTE:'缺報價', MISSING_LIQUIDITY_DATA:'缺市值或成交量',
               BELOW_LIQUIDITY:'低於市值或流動性門檻',INCOMPLETE_FACTORS:'缺部分初篩數據',NO_SIGNAL:'未達價值或動能門檻',
               SCORED:'已完成評分',PROVIDER_FAILED:'數據供應商未能提供資料',RATE_LIMITED_RETRY:'供應商限流，待重試',MISSING_FINANCIALS:'缺財報',
@@ -2626,13 +2809,173 @@
             box.textContent = !index ? '逐股紀錄暫時未能載入' : hit ? symbol+' · '+[hit[0],hit[1]].filter(Boolean).map(k=>labels[k]||k).join(' · ')+(hit[4]?' · 已等候 '+hit[4]+' 輪':'') : '本輪名冊沒有完全相符的代號';
           });
         }
-        document.getElementById('scr-search')?.addEventListener('input', (e) => { STATE.search = e.target.value; renderScan(); document.getElementById('scr-search').focus(); });
-        document.getElementById('scr-sector')?.addEventListener('change', (e) => { STATE.sector = e.target.value; renderScan(); });
-        document.getElementById('scr-mcap')?.addEventListener('change', (e) => { STATE.minMcap = Number(e.target.value); renderScan(); });
-        document.getElementById('scr-pass')?.addEventListener('change', (e) => { STATE.onlyPass = e.target.checked; renderScan(); });
-        document.getElementById('scr-act')?.addEventListener('change', (e) => { STATE.onlyActionable = e.target.checked; renderScan(); });
+      }
+
+      function renderScan() {
+        const auto = STATE.engineMode === 'priority';
+        const board = auto ? priorityList() : null;
+        const audit = META.full_market_audit;
+        const total = audit?.total_exchange_equities, evaluated = audit?.tickers_actually_evaluated;
+        const auditLine = Number.isInteger(total) && total > 0 && Number.isInteger(evaluated) && evaluated >= 0 && evaluated <= total
+          ? `名錄 ${total.toLocaleString('en-US')} 隻 · 有效篩選 ${evaluated.toLocaleString('en-US')} 隻` : '';
+        const sectors = ['ALL', ...new Set(Object.values(STOCKS).map(s=>s.row.sector).filter(Boolean))];
+        const presets = [
+          ['COMPOSITE_ALPHA', '綜合 Alpha'], ['MAGIC_FORMULA', '神奇公式'], ['ACQUIRERS_MULTIPLE', '收購者倍數'],
+          ['TRENDING_VALUE', '趨勢價值'], ['QUALITY_COMPOUNDER', '優質複利'], ['DEEP_VALUE_NETNET', 'Net-Net'],
+        ];
+        const descMap = {
+          resonance: '優先顯示財報過關、有估值折讓、趨勢向上及波幅收窄嘅股票。',
+          value: '可切換六種估值策略。P/IV 越低，代表股價相對模型估值越低。',
+          mm: '先看上升趨勢與波幅收縮，再按 VCP 分數及相對強度排序。',
+        };
+        const warnings = [];
+        if (audit?.intraday) warnings.push('盤中只作初篩，下方評分沿用收市資料。');
+        if (audit?.quote_recovery) warnings.push('即時來源暫時無法使用，已重篩同日收市資料。');
+        if (!auto) {
+          if (!audit?.ranking_ready) warnings.push('排名待核實，暫停新買點。');
+          else if (audit.entry_ready === false || META.risk_dashboard.regime.new_entries_allowed !== true) {
+            warnings.push('只供觀察，未確認新買點。');
+          }
+        }
+        const root = document.getElementById('jarvis-scroll');
+        root.innerHTML = `
+          <div class="seg-bar flow-tabs priority-toolbar" role="group" aria-label="選股方式">
+            ${[['priority','自動排名'],['resonance','共振'],['value','價值'],['mm','動能']].map(([id,title])=>
+              `<button id="eng-${id}" type="button" data-eng="${id}" aria-pressed="${STATE.engineMode===id}" class="eng-btn ${STATE.engineMode===id?'seg-active':'text-[#a9cde1]'}">${title}</button>`
+            ).join('')}
+          </div>
+          ${auto ? priorityIntro(board) : ''}
+          <section class="hud-card p-3 space-y-2.5" aria-label="選股名單">
+            ${auto?'':`<p class="text-sm text-[#a9cde1]">${descMap[STATE.engineMode]}</p>`}
+            ${warnings.length?`<p role="status" class="text-sm text-[#ffbe54]">${warnings.join(' ')}</p>`:''}
+            ${STATE.engineMode === 'value' ? `
+              <label class="flex gap-2 items-center text-sm text-[#a9cde1]">估值策略
+                <select id="scr-preset" class="flex-1 min-w-0 min-h-[44px] px-2 rounded-lg text-base">
+                  ${presets.map(([id,lbl])=>`<option value="${id}" ${STATE.preset===id?'selected':''}>${lbl}</option>`).join('')}
+                </select>
+              </label>` : ''}
+            <div class="flex items-center gap-2">
+              <input id="scr-search" type="search" value="${esc(STATE.search)}" aria-label="搜尋代號或公司" autocomplete="off" spellcheck="false" placeholder="搜尋代號或公司" class="flex-1 min-w-0 min-h-[44px] px-2.5 rounded-lg text-base" />
+              <button id="btn-toggle-filters" type="button" aria-controls="scan-filters" class="px-3 min-h-[44px] rounded-lg text-sm hud-sub text-[#62e9ff] shrink-0">篩選</button>
+            </div>
+            <div id="scan-filters" ${STATE.filtersOpen?'':'hidden'}>
+              <div class="grid grid-cols-2 gap-2 pt-1 text-sm">
+                <select id="scr-sector" aria-label="行業" class="min-w-0 min-h-[44px] px-2 rounded-lg text-base">
+                  ${sectors.map(s=>`<option value="${esc(s)}" ${STATE.sector===s?'selected':''}>${s==='ALL'?'全部行業':esc(s)}</option>`).join('')}
+                </select>
+                <select id="scr-mcap" aria-label="最低市值" class="min-w-0 min-h-[44px] px-2 rounded-lg text-base">
+                  <option value="0" ${STATE.minMcap===0?'selected':''}>市值不限</option>
+                  <option value="200000000" ${STATE.minMcap===200000000?'selected':''}>≥ 2 億美元</option>
+                  <option value="10000000000" ${STATE.minMcap===10000000000?'selected':''}>≥ 100 億美元</option>
+                </select>
+                ${auto?'':`<label class="inline-flex items-center gap-1.5 min-h-[44px]"><input id="scr-pass" type="checkbox" ${STATE.onlyPass?'checked':''}/>只看法證過關</label>
+                <label class="inline-flex items-center gap-1.5 min-h-[44px]"><input id="scr-act" type="checkbox" ${STATE.onlyActionable?'checked':''}/>只看精選買點</label>`}
+              </div>
+            </div>
+            <div id="scan-lookup" aria-live="polite" class="text-sm text-[#c5ddf2] empty:hidden"></div>
+            <div id="scan-results" class="space-y-2.5"></div>
+          </section>
+          ${auto ? `<div class="space-y-2">
+            <h3 class="text-sm text-[#a9cde1]">獨立模擬 · 不影響上方排名</h3>
+            ${p10Card()}
+          </div>` : ''}
+          <details id="scan-coverage" class="hud-card p-3 text-sm">
+            <summary class="cursor-pointer text-[#a9cde1]">全市場掃描進度${auditLine?`<span class="block mt-1 text-xs">${auditLine}</span>`:''}</summary>
+            ${coveragePanel(audit)}
+          </details>
+          <button id="btn-open-custom" type="button" class="w-full min-h-[44px] rounded-lg text-sm hud-sub text-[#62e9ff]">自訂美股估值試算</button>
+        `;
+
+        const element = id => document.getElementById(id);
+        const filters = element('scan-filters'), toggle = element('btn-toggle-filters');
+        const results = element('scan-results');
+        const pageSize = 20;
+        const format = n => n.toLocaleString('en-US');
+        const filterCount = () => [STATE.sector!=='ALL', STATE.minMcap, !auto&&STATE.onlyPass, !auto&&STATE.onlyActionable].filter(Boolean).length;
+
+        function syncFilters() {
+          const count = filterCount();
+          filters.hidden = !STATE.filtersOpen;
+          toggle.setAttribute('aria-expanded', String(STATE.filtersOpen));
+          toggle.textContent = '篩選'+(count?' '+count:'')+(STATE.filtersOpen?' ▴':' ▾');
+        }
+
+        // Filters and sorting apply to the full set before we limit the number of cards.
+        function showPage(rows, page) {
+          const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+          const current = Math.min(pages, Math.max(1, Number.isInteger(page)?page:1));
+          STATE.scanPage = current;
+          const offset = (current-1)*pageSize;
+          const shown = rows.slice(offset, offset+pageSize);
+          const symbol = STATE.search.trim().toUpperCase();
+          const exactOther = symbol && Object.hasOwn(STOCKS,symbol) &&
+            !rows.some(item=>(auto?item.r:item).ticker===symbol);
+          const narrowed = !!(symbol || filterCount());
+          const count = auto ? (board.pending?'主策略排名待核':narrowed?`顯示 ${rows.length} / ${board.items.length} 隻`:`入選 ${rows.length} 隻`)
+            : `共 ${format(rows.length)} 隻`;
+          const empty = auto && board.reason || (narrowed ? '未有符合條件嘅股票，可清除篩選再試。' : '暫時未有符合條件嘅股票。');
+          results.innerHTML = `
+            <div class="priority-line flex-wrap text-sm">
+              <strong class="text-[#dbf2ff]" id="priority-count" tabindex="-1" aria-live="polite">${count}${pages>1?` · ${offset+1}–${offset+shown.length}`:''}</strong>
+              ${narrowed?'<button id="clear-priority" type="button" class="text-[#62e9ff] min-h-[44px]">清除篩選</button>'
+                :auto&&!board.pending?'<span class="text-[#a9cde1]">優先度由高至低</span>':''}
+            </div>
+            ${exactOther?`<button type="button" data-open-ticker="${esc(symbol)}" class="open-stock-btn w-full text-left hud-sub p-3 text-sm text-[#5ce9fa]">${esc(symbol)} 未列於目前結果 · 查看個股資料</button>`:''}
+            ${rows.length ? `<div class="priority-grid" id="${auto?'priority-list':'scan-list'}">${shown.map(auto?priorityCard:scanStockCard).join('')}</div>`
+              : `<p class="text-sm text-[#c5ddf2]">${esc(empty)}</p>`}
+            ${pages>1?`<div id="scan-pages" class="flex gap-2 items-center text-sm" role="group" aria-label="選股結果分頁">
+              <button id="scan-prev" class="min-h-[44px] px-2 hud-sub text-[#62e9ff] disabled:opacity-40 shrink-0" type="button" ${current===1?'disabled':''}>上一頁</button>
+              <select id="scan-page" class="min-w-0 flex-1 min-h-[44px] text-center text-base rounded-lg" aria-label="跳至第幾頁">
+                ${Array.from({length:pages},(_,i)=>`<option value="${i+1}" ${current===i+1?'selected':''}>${i+1} / ${pages} 頁</option>`).join('')}
+              </select>
+              <button id="scan-next" class="min-h-[44px] px-2 hud-sub text-[#62e9ff] disabled:opacity-40 shrink-0" type="button" ${current===pages?'disabled':''}>下一頁</button>
+            </div>`:''}
+          `;
+
+          function move(next) {
+            showPage(rows,next);
+            const heading = element('priority-count');
+            heading.focus({preventScroll:true});
+            heading.scrollIntoView?.({block:'start'});
+          }
+          element('scan-prev')?.addEventListener('click',()=>move(current-1));
+          element('scan-next')?.addEventListener('click',()=>move(current+1));
+          element('scan-page')?.addEventListener('change',e=>move(Number(e.target.value)));
+          element('clear-priority')?.addEventListener('click',()=>{
+            Object.assign(STATE,{search:'',sector:'ALL',minMcap:0,onlyPass:false,onlyActionable:false,scanPage:1});
+            renderScan();
+            element('scr-search').focus({preventScroll:true});
+          });
+        }
+
+        function refresh(page=1) {
+          syncFilters();
+          const rows = auto ? board.items.filter(item=>matchesScan(item.r)) : getScreenerRows();
+          showPage(rows,page);
+          scanLookup();
+        }
+
+        results.addEventListener('click',e=>{
+          const card = e.target.closest('.open-stock-btn');
+          if (card) openStockDossier(card.dataset.openTicker,'biz');
+        });
+        root.querySelectorAll('.eng-btn').forEach(b=>b.addEventListener('click',()=>{
+          if (b.dataset.eng==='priority') resetScan();
+          else Object.assign(STATE,{engineMode:b.dataset.eng,scanPage:1});
+          renderScan();
+          element('eng-'+STATE.engineMode).focus({preventScroll:true});
+        }));
+        element('scr-preset')?.addEventListener('change',e=>{ STATE.preset=e.target.value; refresh(); });
+        toggle.addEventListener('click',()=>{ STATE.filtersOpen=!STATE.filtersOpen; syncFilters(); });
+        element('btn-open-custom').addEventListener('click',()=>element('custom-modal').classList.remove('hidden'));
+        // Keep the input mounted while typing to preserve keyboard, caret and IME state.
+        element('scr-search').addEventListener('input',e=>{ STATE.search=e.target.value; refresh(); });
+        element('scr-sector').addEventListener('change',e=>{ STATE.sector=e.target.value; refresh(); });
+        element('scr-mcap').addEventListener('change',e=>{ STATE.minMcap=Number(e.target.value); refresh(); });
+        element('scr-pass')?.addEventListener('change',e=>{ STATE.onlyPass=e.target.checked; refresh(); });
+        element('scr-act')?.addEventListener('change',e=>{ STATE.onlyActionable=e.target.checked; refresh(); });
+        refresh(STATE.scanPage);
         bindP10();
-        document.querySelectorAll('.open-stock-btn').forEach((b) => b.addEventListener('click', () => openStockDossier(b.dataset.openTicker, 'biz')));
       }
 
       // ==========================================
@@ -2970,14 +3313,14 @@
           if(!sig)return '<div class="hud-card p-3 text-[#ffb020]">等候 SPY 完整收市資料，暫停新增模擬倉位。</div>';
           const bull=sig.side==='BULL';
           const alloc=sig.target?.map((n,i)=>n?['SPY','QQQ','IEF','短債'][i]+' '+Math.round(n*100)+'%':'').filter(Boolean).join(' · ');
-          return `<section id="market-route" class="hud-card p-3 space-y-2 text-sm leading-relaxed">
-            <div class="flex justify-between items-center"><strong class="${bull?'text-[#00f5a0]':'text-[#ffb020]'}">${bull?'牛市進取':'熊市防守'} · 收市訊號</strong><span class="text-xs text-[#a9cde1]">${esc(sig.day)}</span></div>
-            <p>SPY 含息收市 ${labNum(sig.close)} · 200 日均線 ${labNum(sig.sma200)}</p>
-            <p class="hud-sub p-2"><strong>ETF 模擬目標</strong><br>${esc(alloc||'等候債券數據')}</p>
-            <p>個股模擬倉 · ${bull?'按原策略篩選，總股票上限 100%。':'股票上限 25%，每筆風險減半。只考慮過去 60 日跑贏 SPY、波幅不高於 SPY 嘅股票。'}</p>
-            ${!bull?'<p>通過防守及基本資料檢查 '+(a.lab?.defensive_eligible??0)+' 股，另按各策略篩選。</p>':''}
-            <p class="text-xs text-[#a9cde1]">${a.intraday?'盤中只做初篩。':''}收市後確認，最快下個開市模擬成交。詳見「系統倉 → 回測驗證」。</p>
-          </section>`;
+          return `<details id="market-route" class="market-explain">
+            <summary>${bull?'進取':'防守'}策略依據 <span> SPY ${bull?'牛市':'熊市'}訊號</span></summary>
+            <p>SPY 含息收市 $${labNum(sig.close)}，200 日均線 $${labNum(sig.sma200)}。高於均線 1% 轉牛，低至少 1% 轉熊，其餘沿用上次訊號。</p>
+            <p><strong>ETF 模擬目標</strong>　${esc(alloc||'等候債券數據')}</p>
+            <p>個股模擬倉 · ${bull?'原策略篩選，股票上限 100%。':'股票上限 25%，每筆風險減半。過去 60 日須跑贏 SPY，波幅不高於 SPY。'}</p>
+            ${!bull?`<p>${a.lab?.defensive_eligible??0} 隻通過防守及基本資料檢查，仍需按各策略篩選。</p>`:''}
+            <p>${a.intraday?'盤中只做初篩。':''}收市後確認，最快下個開市模擬成交。詳見「策略」內的回測。</p>
+          </details>`;
         }
         const maps={SPY:'買入持有 SPY',BALANCED:'股指各半',NO_STOCKS_BEAR:'A 弱市全短債',A:'A 股指各半',B:'B 增持 QQQ',C:'C 全 QQQ',D:'D 加入 IEF',E:'E 切換緩衝',MA180:'180 日敏感度',MA220:'220 日敏感度'};
         const f=a.etf_forward;
@@ -3012,16 +3355,17 @@
           BREAKOUT_55:'突破之前 55 日高位、成交量達 1.5 倍，翌日模擬入場。收市跌穿之前 20 日低位，下一次開市退出。'
         };
         return `<section class="hud-card p-3 space-y-2 text-sm leading-relaxed">
-          <label class="block text-[#00e5ff] font-bold" for="research-strategy">模擬策略 · ${Object.keys(STATE.sysPortfolios).length} 組</label>
+          <label class="block text-[#00e5ff] font-bold" for="research-strategy">紙上組合 · ${Object.keys(STATE.sysPortfolios).length} 個策略</label>
           <select id="research-strategy" class="hud-sub w-full p-3 text-base" style="background-color:#0b2238;color:#e6f4ff">
           ${Object.keys(STATE.sysPortfolios).map(k=>`<option value="${esc(k)}" ${mode===k?'selected':''}>${esc(labNames[k]||k)}</option>`).join('')}</select>
+          ${sp.sample_pending?'<p class="caution-line">等候首個新版本收市觀察，不補算舊交易。</p>':''}
+          ${sp.research_status==='RETIRED'?'<p class="caution-line">兩種成本情境均落後，已停止新增模擬倉位。</p>':''}
+          ${info||picks||mode.startsWith('BLEND_')||descriptions[mode]?`<details class="compact-rule"><summary>策略詳情及候選名單</summary>
           ${mode.startsWith('BLEND_')?`<p>動量與營運盈利各最多 3 股，重複持股只計一次。大市用 SPY 含息月線，盈利以息稅前利潤扣利息後除以賬面權益估算。</p>
           <p>10 個月平均線 · ${trend?esc(trend.end)+' 收市 '+labNum(trend.close)+' ／ 均線 '+labNum(trend.sma)+(trend.above?' · 偏強':' · 偏弱'):'收集中，依賴趨勢嘅策略暫停調倉'}</p>
           ${mode!=='BLEND_FULL'?`<p>預算轉出部分按 13 週美國國庫券貼現率估算利息，受可用現金限制。前一日缺利率時保留現金，暫停評審。</p>
             <p>最新貼現率 ${a.bill?esc(a.bill.date)+' · '+a.bill.discount_pct.toFixed(3)+'%':'待核實'} · 累計模擬利息 US$ ${labNum(sp.bill_income_usd)}</p>`:''}`:''}
           ${descriptions[mode]?`<p>${descriptions[mode]} 熊市改用防守篩選及 25% 股票上限。</p>`:''}
-          ${sp.sample_pending?'<p class="text-[#ffb020]">等候首個新版本收市觀察。舊日子唔會補算交易。</p>':''}
-          ${sp.research_status==='RETIRED'?'<p class="text-[#ffb020]">驗證期兩種成本情境均落後，停止新增模擬倉位。</p>':''}
           ${picks?`<div><p class="text-[#a9cde1]">本輪研究候選 · 未有下單</p><div class="flex gap-2 flex-wrap">${picks.map(t=>`<button type="button" class="sys-open-btn rounded-lg btn-cyan px-3 py-2" data-open-ticker="${esc(t)}">${esc(t)}</button>`).join('')||'暫無符合條件嘅股票'}</div></div>`:''}
           ${info?`<details class="hud-sub p-3 space-y-1"><summary>驗證進度及數據質素</summary>
             <p>預測 EPS ${info.estimates} 股 · 同期可比 ${info.revisions} 股</p>
@@ -3031,6 +3375,7 @@
             <p>本策略最長連敗 ${sp.longest_losing_streak||0} 宗 · 突破失敗 ${sp.failed_breakouts||0} 宗 · 加倉 ${sp.additions||0} 次</p>
             ${pair?`<p>半額對固定預算 · 觀察 ${pair.sessions} 日 · 淨回報差 ${labNum(pair.net_gain_pp)} 個百分點 · 回撤差 ${labNum(pair.drawdown_change_pp)} 個百分點</p>`:''}
             <p>比較期由各策略首個可用收市觀察開始，未達驗證門檻唔代表有穩定優勢。</p></details>`:''}
+          </details>`:''}
         </section>`;
       }
 
@@ -3065,7 +3410,6 @@
         const plan = computeTradePlan({ equity: tpEq, riskTier: tpRisk, pivot: r.pivot || r.price, lastLow: r.low || r.price * 0.94, atr14: r.atr14 || r.price * 0.02 });
         const gk = gatekeepForUser(r.ticker, r.sector, plan.effEntry, plan.stopLoss, plan.shares);
 
-        const tickers = Object.keys(STOCKS);
         let subHtml = '';
 
         if (STATE.stockSubTab === 'biz') {
@@ -3073,13 +3417,12 @@
             <!-- Business Overview -->
             <section class="hud-card p-3.5 space-y-2">
               <div class="flex items-center justify-between">
-                <h3 class="text-xs font-mono font-bold text-[#00e5ff]">🏢 公司核心生意介紹</h3>
+                <h3 class="text-xs font-mono font-bold text-[#00e5ff]">公司業務</h3>
                 <span class="text-xs text-[#84a9c9]">${esc(r.sector)}</span>
               </div>
               <p class="text-xs leading-relaxed text-[#e6f4ff]">${esc(res.biz || '暫無商業摘要。')}</p>
             </section>
 
-            ${stockLab(r,res)}
             ${r.supplement ? `<section class="hud-sub p-2 text-xs space-y-1"><p class="text-[#ffb020]">補充財報只供研究，暫停新增倉位。</p>
               <a class="text-[#00e5ff] underline" target="_blank" rel="noopener" href="${esc(r.supplement.url)}">SEC ${esc(r.supplement.form)} · ${esc(r.supplement.filed)} 申報 ↗</a>
               <p>報表期末 ${esc(r.supplement.end)} · <a class="underline" href="https://stockanalysis.com/stocks/${encodeURIComponent(r.ticker.toLowerCase())}/financials/" target="_blank" rel="noopener">Stock Analysis 財務數據 ↗</a></p>
@@ -3087,32 +3430,12 @@
               ${r.supplement.currency!=='USD'?`<p>${esc(r.supplement.fx_source || "ECB")} 匯率換算至美元 · 損益及現金流年均 ${formatMetric(r.supplement.flow_fx,6)} · 資產負債期末 ${formatMetric(r.supplement.spot_fx,6)}</p>`:''}
             </section>` : ''}
             ${r.financial_hold ? `<p class="hud-sub p-2 text-[#ffb020]">財報或披露日期待核實，暫停新增倉位。模型期末 ${esc(di.period_end || "—")} · 申報期末 ${esc(r.latest_filing_period || "—")}</p>` : ''}
-            ${r.reference ? `<div class="hud-sub p-2 text-xs">估值依據 · ${esc(r.confidence)}<br>${esc(r.peer_group)} · 同業 ${r.reference.peers ?? 0} 間 · ${r.reference.median ? formatMetric(r.reference.median,2)+' 倍':'樣本不足，採用模型預設值'}<br>歷史 EV/EBIT · ${r.reference.historical ?? 0} 個年度 ${r.reference.historical_multiple ? formatMetric(r.reference.historical_multiple,2)+' 倍':''}</div>` : ''}
-            <section class="hud-sub p-3 text-xs space-y-2">
-              <strong>估值核對 · ${esc(r.confidence||'待核實')}</strong>
-              <p>研究收市 $${formatMetric(r.price,2)} · 綜合估值 ${ivBase>0?'US$'+ivBase.toFixed(2):'待核實'}</p>
-              ${dispersion>=2?`<p class="text-[#ffb020]">模型分歧 · 最高與最低相差 ${dispersion.toFixed(2)} 倍，請先核對盈利周期及股本。</p>`:''}
-              ${r.reference?.excluded_self?'<p>同行已排除本公司，至少 5 個同類樣本才使用中位數。</p>':''}
-              ${di.shares_basis?`<p>估值股本 ${Number(di.shares_basis).toLocaleString()} 股 · ${esc(di.shares_source)}</p>`:''}
-              ${r.gate==='REJECTED_TRAP'?`<p class="text-[#ff6b84]">財報風險規則否決 · ${esc((r.flags||[]).join(' · '))}</p>`:''}
-            </section>
-            ${r.annual_repairs?.length ? `<p class="text-xs text-[#84a9c9]">已按申報日核實並補回年報 · ${r.annual_repairs.map(item=>esc(item.period)).join('、')}</p>` : ''}
-            ${r.reference?.share_evidence?.length ? `<details class="hud-sub p-2 text-xs"><summary>拆股口徑核對 · ${r.reference.share_evidence.length} 份 SEC 股數紀錄</summary>${r.reference.share_evidence.map(v=>`<p><a href="${esc(v.source)}" target="_blank" rel="noopener" class="text-[#00e5ff]">${esc(v.end)} · ${Number(v.val).toLocaleString()} 股</a> · 申報 ${esc(v.filed)}</p>`).join('')}</details>` : ''}
-            ${r.exchange_close_source ? `<p class="text-xs text-[#84a9c9]">${esc(r.exchange_close_source)} 收市價核對 · ${esc(r.quote_date)} · $${formatMetric(r.exchange_close,2)}</p>` : (r.quote_hold ? '<p class="text-xs text-[#ffb020]">收市價待獨立核實</p>' : '')}
-            <details class="hud-sub p-3 text-xs space-y-2">
-              <summary class="text-[#00e5ff]">護城河證據 · ${res.verified_quotes?.length?'已匹配 '+res.verified_quotes.length+' 段原文':'引文待核實'}</summary>
-              <p>核對技術專利、客戶轉換成本、市佔率及定價能力。反證包括客戶流失、替代產品及毛利收窄。引文匹配只核對文字，評級仍須判斷。</p>
-              ${(res.verified_quotes||[]).map(q=>{
-                const filing=(res.filings||[]).find(f=>f.url===q.url&&f.excerpt?.includes(q.quote));
-                return filing?`<p class="text-[#84a9c9]">${esc(filing.form)} · ${esc(filing.date)}<br>${esc(q.quote)}</p>`:'';
-              }).join('')}
-            </details>
-            ${(res.filings || []).map(doc=>`<details class="hud-card p-3.5"><summary>${esc(doc.form)} · ${esc(doc.date)} · ${res.filing_source === 'SEC_ARCHIVED' ? '已保存申報原文' : '申報原文'}</summary><p>${esc(doc.excerpt || '相關引文待核實')}</p><a class="text-[#00e5ff]" href="${esc(doc.url)}" target="_blank" rel="noopener">閱讀 SEC 原文</a></details>`).join('')}
-            ${res.memo ? `<details class="hud-card p-3.5"><summary>個股研究簡報 · ${esc(res.memo_source)} · ${esc(res.memo_status || '')}${res.memo_attempts>1?" · 已重試":""} · ${esc(res.memo_at || '')}</summary><p class="whitespace-pre-line text-xs">${esc(res.memo)}</p></details>` : ''}
+            ${dispersion>=2?`<p class="text-[#ffb020]">模型分歧 · 最高與最低相差 ${dispersion.toFixed(2)} 倍，請先核對盈利周期及股本。</p>`:''}
+            ${r.gate==='REJECTED_TRAP'?`<p class="text-[#ff6b84]">財報風險規則否決 · ${esc((r.flags||[]).join(' · '))}</p>`:''}
             <!-- Economic Moat Analysis -->
             <section class="hud-card-gold p-3.5 space-y-2.5">
               <div class="flex items-center justify-between gap-2">
-                <h3 class="text-xs font-mono font-bold text-[#ffb020]">🏰 經濟護城河研究假設</h3>
+                <h3 class="text-xs font-mono font-bold text-[#ffb020]">護城河分析</h3>
                 ${moatBadge(res.mr)}
               </div>
               <div class="flex flex-wrap gap-1.5">
@@ -3131,12 +3454,33 @@
                   ${(res.rsk || []).map((k) => `<div class="text-[#e6f4ff]">· ${esc(k)}</div>`).join('')}
                 </div>
               </div>
+            <details class="hud-sub p-3 text-xs space-y-2">
+              <summary class="text-[#00e5ff]">護城河證據 · ${res.verified_quotes?.length?'已匹配 '+res.verified_quotes.length+' 段原文':'引文待核實'}</summary>
+              <p>核對技術專利、客戶轉換成本、市佔率及定價能力。反證包括客戶流失、替代產品及毛利收窄。引文匹配只核對文字，評級仍須判斷。</p>
+              ${(res.verified_quotes||[]).map(q=>{
+                const filing=(res.filings||[]).find(f=>f.url===q.url&&f.excerpt?.includes(q.quote));
+                return filing?`<p class="text-[#84a9c9]">${esc(filing.form)} · ${esc(filing.date)}<br>${esc(q.quote)}</p>`:'';
+              }).join('')}
+            </details>
             </section>
-
-            <!-- Compact Forensic Health & Gemini AI Brief -->
+            ${(r.cost_source||res.issuer_note)?`<details class="fold" id="report-drivers"><summary>股價因素與盈利預測</summary>${stockLab(r,res)}</details>`:''}
+            <details class="fold" id="report-value"><summary>估值依據與報價核對</summary><div class="space-y-2">
+              ${r.reference ? `<div class="hud-sub p-2 text-xs">估值依據 · ${esc(r.confidence)}<br>${esc(r.peer_group)} · 同業 ${r.reference.peers ?? 0} 間 · ${r.reference.median ? formatMetric(r.reference.median,2)+' 倍':'樣本不足，採用模型預設值'}<br>歷史 EV/EBIT · ${r.reference.historical ?? 0} 個年度 ${r.reference.historical_multiple ? formatMetric(r.reference.historical_multiple,2)+' 倍':''}</div>` : ''}
+            <section class="hud-sub p-3 text-xs space-y-2">
+              <strong>估值核對 · ${esc(r.confidence||'待核實')}</strong>
+              <p>研究收市 $${formatMetric(r.price,2)} · 綜合估值 ${ivBase>0?'US$'+ivBase.toFixed(2):'待核實'}</p>
+              ${r.reference?.excluded_self?'<p>同行已排除本公司，至少 5 個同類樣本才使用中位數。</p>':''}
+              ${di.shares_basis?`<p>估值股本 ${Number(di.shares_basis).toLocaleString()} 股 · ${esc(di.shares_source)}</p>`:''}
+            </section>
+            ${r.annual_repairs?.length ? `<p class="text-xs text-[#84a9c9]">已按申報日核實並補回年報 · ${r.annual_repairs.map(item=>esc(item.period)).join('、')}</p>` : ''}
+            ${r.reference?.share_evidence?.length ? `<details class="hud-sub p-2 text-xs"><summary>拆股口徑核對 · ${r.reference.share_evidence.length} 份 SEC 股數紀錄</summary>${r.reference.share_evidence.map(v=>`<p><a href="${esc(v.source)}" target="_blank" rel="noopener" class="text-[#00e5ff]">${esc(v.end)} · ${Number(v.val).toLocaleString()} 股</a> · 申報 ${esc(v.filed)}</p>`).join('')}</details>` : ''}
+            ${r.exchange_close_source ? `<p class="text-xs text-[#84a9c9]">${esc(r.exchange_close_source)} 收市價核對 · ${esc(r.quote_date)} · $${formatMetric(r.exchange_close,2)}</p>` : (r.quote_hold ? '<p class="text-xs text-[#ffb020]">收市價待獨立核實</p>' : '')}
+            </div></details>
+            <details class="fold" id="report-health"><summary>財務健康與風險評分</summary>
+              <!-- Compact Forensic Health & Gemini AI Brief -->
             <section class="hud-card p-3.5 space-y-2.5">
               <div class="flex items-center justify-between">
-                <h3 class="text-xs font-mono font-bold text-[#00e5ff]">🔬 法證排雷健檢</h3>
+                <h3 class="text-xs font-mono font-bold text-[#00e5ff]">財務風險指標</h3>
                 <div class="flex gap-1.5">
                   ${r.gate !== 'SECTOR_ROUTED' ? `<button id="dd-toggle-bn" type="button" class="px-2 py-0.5 rounded text-xs hud-sub">8 因子</button>` : ''}
                   <button id="dd-toggle-f" type="button" class="px-2 py-0.5 rounded text-xs hud-sub">F ${r.f_score}/9</button>
@@ -3153,24 +3497,25 @@
               `}
               ${STATE.showBeneish && Object.keys(s.beneish || {}).length ? `<div class="grid grid-cols-4 gap-1 text-xs font-mono">${Object.entries(s.beneish).map(([k, v]) => `<div class="hud-sub p-1.5 flex justify-between"><span>${esc(k)}</span><strong>${Number(v).toFixed(2)}</strong></div>`).join('')}</div>` : ''}
               ${STATE.showFScore && s.fBits ? `<div class="grid grid-cols-3 gap-1 text-xs font-mono">${META.f_labels.map(([c], i) => `<div class="hud-sub p-1.5 flex justify-between"><span>${c}</span><strong class="${s.fBits[i] === '1' ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${s.fBits[i]}</strong></div>`).join('')}</div>` : ''}
-
-              <button id="btn-gen-ai-memo" type="button" class="w-full py-2 rounded-xl text-xs font-bold btn-cyan">
-                ${res.memo ? "閱讀最新研究簡報" : "查看本機量化摘要"}
-              </button>
-              ${STATE.aiMemoOpen ? `
-                <div class="hud-sub p-3 text-xs leading-relaxed whitespace-pre-line text-[#e6f4ff]">
-                  <div class="text-[#ffb020] font-mono font-bold mb-1">[${esc(STATE.aiMemoSource)}]</div>
-                  ${esc(STATE.aiMemoText)}
-                </div>
-              ` : ''}
-            </section>
+              </section>
+            </details>
+            ${res.filings?.length?`<details class="fold"><summary>公司披露文件 (${res.filings.length})</summary>
+              ${(res.filings || []).map(doc=>`<details class="hud-card p-3.5"><summary>${esc(doc.form)} · ${esc(doc.date)} · ${res.filing_source === 'SEC_ARCHIVED' ? '已保存申報原文' : '申報原文'}</summary><p>${esc(doc.excerpt || '相關引文待核實')}</p><a class="text-[#00e5ff]" href="${esc(doc.url)}" target="_blank" rel="noopener">閱讀 SEC 原文</a></details>`).join('')}
+            </details>`:''}
+            ${res.memo ? `<details class="hud-card p-3.5"><summary>個股研究簡報 · ${esc(res.memo_source)} · ${esc(res.memo_status || '')}${res.memo_attempts>1?" · 已重試":""} · ${esc(res.memo_at || '')}</summary><p class="whitespace-pre-line text-xs">${esc(res.memo)}</p></details>` : `<details class="fold"><summary>本機量化摘要</summary>
+                <p class="whitespace-pre-line text-sm">${esc(`【${r.ticker} · ${r.name} 深度簡報】\n` +
+            `• 生意與護城河：${res.biz||"未有資料"}\n  護城河評級「${res.ml||"待核實"}」，來源：${(res.ms || []).join('、')}。\n` +
+            `• 建議持股時長：${res.hh}（配置建議 ${res.wb}）。\n` +
+            `• 執行與風控：買入區 $${plan.bzLow}–$${plan.bzHigh}，停損 $${plan.stopLoss}（-${plan.pivotStopPct}%），2R 目標 $${plan.r2}；` +
+            `目前大盤市況「${computeUserRisk().regime.shortZh}」，試算可配置 ${gk.approvedShares} 股（投入 $${gk.allocUsd.toLocaleString()}）。`)}</p>
+              </details>`}
           `;
         } else if (STATE.stockSubTab === 'plan') {
           subHtml = `
             <!-- Holding Horizon & Complete Strategy -->
             <section class="hud-card-gold p-3.5 space-y-2.5">
               <div class="flex items-center justify-between gap-2">
-                <h3 class="text-xs font-mono font-bold text-[#ffb020]">⏳ 建議持股時長 &amp; 策略定位</h3>
+                <h3 class="text-xs font-mono font-bold text-[#ffb020]">持有期與策略</h3>
                 ${badge(res.wb || '按風控', 'warning')}
               </div>
               <div class="text-base font-bold text-[#ffffff]">${esc(res.hh || '6–18 個月')}</div>
@@ -3192,14 +3537,15 @@
 
             <!-- Recommended Allocation & 5-Layer Risk Gatekeeper -->
             <section class="hud-card p-3.5 space-y-2.5">
-              <h3 class="text-xs font-mono font-bold text-[#00f5a0]">🛡️ 建議倉位分配 &amp; 個人風控閘門</h3>
+              <h3 class="text-xs font-mono font-bold text-[#00f5a0]">本機倉位與風控試算</h3>
+              ${STATE.riskPolicy.regimeOverride!=='AUTO'?`<p class="caution-line">手動試算 · ${esc(computeUserRisk().regime.shortZh)}，不影響自動選股。</p>`:''}
               <div class="grid grid-cols-2 gap-2 text-xs font-mono">
                 <label><span class="text-[#84a9c9]">個人資金 ($)</span><input id="tp-eq" type="number" value="${tpEq}" class="w-full px-2 py-1.5 rounded-lg mt-0.5"/></label>
                 <label><span class="text-[#84a9c9]">單筆風險 Tier</span><input id="tp-rt" type="number" step="0.0025" value="${tpRisk}" class="w-full px-2 py-1.5 rounded-lg mt-0.5"/></label>
               </div>
               <div class="p-3 rounded-xl text-xs font-mono space-y-1.5 ${gk.approved ? 'badge-emerald' : 'badge-crimson'}">
                 <div class="flex items-center justify-between text-sm">
-                  <strong>SHIELD 核准配置</strong>
+                  <strong>本機風控試算</strong>
                   <strong>${gk.approved ? `${gk.approvedShares} 股 (${gk.weightPct}%)` : '⛔ 0 股攔截'}</strong>
                 </div>
                 <div>建議投入金額：<strong>$${gk.allocUsd.toLocaleString()}</strong> · 最大止損風險：<strong>$${gk.riskUsd.toLocaleString()}</strong></div>
@@ -3207,7 +3553,7 @@
                 ${gk.reasons.length ? gk.reasons.map((x) => `<div>· ${esc(x)}</div>`).join('') : '<div>· 全部 5 層風控檢測通過</div>'}
               </div>
               <button id="dd-add-pos" type="button" class="w-full py-2.5 rounded-xl text-xs font-bold ${gk.approved ? 'btn-cyan' : 'btn-gold'}">
-                ${gk.approved ? `+ 依風控核准 (${gk.approvedShares} 股) 加入「我的倉」` : '🛡️ 前往「我的倉 → 風控盾」調整限制'}
+                ${gk.approved ? `加入本機持倉 (${gk.approvedShares} 股)` : '查看本機風控限制'}
               </button>
             </section>
           `;
@@ -3217,7 +3563,7 @@
             <!-- Valuation Band & Reverse DCF -->
             <section class="hud-card p-3.5 space-y-2.5">
               <div class="flex items-center justify-between">
-                <h3 class="text-xs font-mono font-bold text-[#ffb020]">⚖️ 三重估值尺 &amp; Reverse DCF</h3>
+                <h3 class="text-xs font-mono font-bold text-[#ffb020]">估值與反向現金流折現</h3>
                 ${badge(`P/IV ${pIv.toFixed(2)}x`, pIv <= 0.85 ? 'success' : pIv >= 1.25 ? 'error' : 'primary')}
               </div>
               <div class="text-xs text-[#bae6fd]">財報期末 ${esc(di.period_end || '未標示')}（${esc(di.period_type || '—')}） · 可用日期 ${esc(di.avail_dt)}<br>估值權重：DCF 45%、行業倍數 35%、現金流收益率 20%。DCF $${ivDcf.toFixed(2)}、倍數 $${Number(r.iv_mult ?? 0).toFixed(2)}、收益率 $${Number(r.iv_fcf ?? 0).toFixed(2)}。</div>
@@ -3249,7 +3595,7 @@
             <!-- VCP Chart & Stage 2 -->
             <section class="hud-card p-3.5 space-y-2.5">
               <div class="flex items-center justify-between">
-                <h3 class="text-xs font-mono font-bold text-[#00f5a0]">📈 VCP 價格／均線圖譜</h3>
+                <h3 class="text-xs font-mono font-bold text-[#00f5a0]">股價與均線</h3>
                 <div class="flex gap-1">${badge(`RS ${r.rs ?? '—'}`, (r.rs || 0) >= 70 ? 'success' : 'muted')}${badge(`VCP ${r.vcp_s}`, r.vcp_p ? 'success' : 'muted')}</div>
               </div>
               ${!s.bars&&META.chart_version?'<button id="load-charts" class="btn-cyan p-2">載入同一版圖表中…</button>':buildStockSvg(s, plan)}
@@ -3259,33 +3605,25 @@
         }
 
         const html = `
-          <!-- Clean Stock Identity Header -->
-          <div class="hud-card p-3 space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <button id="dd-back" type="button" class="px-2 py-1 rounded-lg text-xs hud-sub text-[#00e5ff]">← 選股</button>
-                <select id="dd-select" class="px-2 py-1 rounded-lg text-xs font-mono font-bold text-[#ffb020]">
-                  ${tickers.map((t) => `<option value="${esc(t)}" ${t === r.ticker ? 'selected' : ''}>${esc(t)}</option>`).join('')}
-                </select>
-              </div>
-              <div class="text-right font-mono tabular-nums">
-                <strong class="text-base text-[#ffffff]">$${formatMetric(r.price, 2)}</strong><div class="text-xs">${esc(r.quote_source || "舊快照／來源未核實")} · 收市 ${esc(r.quote_date || META.as_of_date)}</div>
-              </div>
+          <section class="report-head hud-card">
+            <div class="report-line">
+              <button id="dd-back" type="button">返回${screens[stockSource?.tab||'scan']}</button>
+              <button id="dd-futu" type="button">富途核價</button>
             </div>
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="text-xs text-[#84a9c9] truncate max-w-[200px]">${esc(r.name)}</div>
-              <div class="flex items-center gap-1">${quadLabel(r.quad)}</div>
+            <div class="report-line">
+              <button type="button" id="dd-select" value="${esc(r.ticker)}" aria-haspopup="dialog" aria-label="${esc(r.ticker)}，搜尋其他股票">${esc(r.ticker)}${taskIcon('search')}</button>
+              <strong>$${formatMetric(r.price,2)}</strong>
             </div>
-            <button type="button" id="dd-futu" class="w-full py-2 rounded-lg text-sm font-bold btn-gold">富途報價核對 · ${esc(r.ticker)}</button>
-          </div>
+            <div class="report-line company"><span>${esc(r.name)}</span>${quadLabel(r.quad)}</div>
+            <div class="quiet">${esc(r.quote_source || '來源未核實')} · ${esc(r.quote_date||'日期待核實')}</div>
+            ${r.quote_hold?'<p class="caution-line">報價待核實，暫不作入場判斷。</p>':''}
+          </section>
 
           ${STATE.banner ? `<div class="p-2.5 rounded-xl text-xs badge-emerald">${esc(STATE.banner)}</div>` : ''}
 
-          <!-- 3-Way Sub-Tab Bar (Zero Clutter!) -->
-          <div class="seg-bar grid grid-cols-3 gap-1 text-xs">
-            <button id="dd-sub-biz" type="button" data-sub="biz" class="stock-sub-btn py-2 rounded-lg ${STATE.stockSubTab === 'biz' ? 'seg-active' : 'text-[#84a9c9]'}">🏢 生意護城河</button>
-            <button id="dd-sub-plan" type="button" data-sub="plan" class="stock-sub-btn py-2 rounded-lg ${STATE.stockSubTab === 'plan' ? 'seg-active-gold' : 'text-[#84a9c9]'}">🎯 策略與風控</button>
-            <button id="dd-sub-chart" type="button" data-sub="chart" class="stock-sub-btn py-2 rounded-lg ${STATE.stockSubTab === 'chart' ? 'seg-active' : 'text-[#84a9c9]'}">📈 估值 VCP</button>
+          <div class="seg-bar flow-tabs" role="group" aria-label="個股分析">
+            ${[['biz','公司研究'],['chart','估值圖表'],['plan','倉位風控']].map(([k,label])=>
+              `<button id="dd-sub-${k}" type="button" data-sub="${k}" class="stock-sub-btn" aria-pressed="${STATE.stockSubTab===k}">${label}</button>`).join('')}
           </div>
 
           ${subHtml}
@@ -3294,28 +3632,37 @@
         document.getElementById('jarvis-scroll').innerHTML = html;
         if(document.getElementById('load-charts'))ensureCharts();
         document.getElementById('dd-futu')?.addEventListener('click', () => showFutu(r.ticker));
-        document.getElementById('dd-back')?.addEventListener('click', () => { STATE.tab = 'scan'; render(); });
-        document.getElementById('dd-select')?.addEventListener('change', (e) => openStockDossier(e.target.value, STATE.stockSubTab));
-        document.querySelectorAll('.stock-sub-btn').forEach((b) => b.addEventListener('click', () => { STATE.stockSubTab = b.dataset.sub; renderStock(); }));
-        document.getElementById('dd-toggle-bn')?.addEventListener('click', () => { STATE.showBeneish = !STATE.showBeneish; renderStock(); });
-        document.getElementById('dd-toggle-f')?.addEventListener('click', () => { STATE.showFScore = !STATE.showFScore; renderStock(); });
-        document.getElementById('sl-hurdle')?.addEventListener('input', (e) => { STATE.hurdle = Number(e.target.value); renderStock(); });
-        document.getElementById('sl-mos')?.addEventListener('input', (e) => { STATE.mosOverride = Number(e.target.value); renderStock(); });
+        document.getElementById('dd-back').onclick=backFromReport;
+        document.getElementById('dd-select').onclick=openLookup;
+        document.querySelectorAll('.stock-sub-btn').forEach(b=>b.onclick=()=>{
+          STATE.stockSubTab=b.dataset.sub;renderStock();
+          document.getElementById('jarvis-scroll').scrollTop=0;
+          document.getElementById(b.id).focus({preventScroll:true});
+        });
+        for(const [id,field] of [['dd-toggle-bn','showBeneish'],['dd-toggle-f','showFScore']]){
+          const toggle=document.getElementById(id);
+          if(toggle)toggle.onclick=()=>{
+            const stage=document.getElementById('jarvis-scroll'),top=stage.scrollTop;
+            const panels=[...stage.querySelectorAll('details[open][id]')].map(p=>p.id);
+            STATE[field]=!STATE[field];renderStock();
+            panels.forEach(k=>{const p=document.getElementById(k);if(p)p.open=true;});
+            stage.scrollTop=top;
+            document.getElementById(id).focus({preventScroll:true});
+          };
+        }
+        for(const [id,field] of [['sl-hurdle','hurdle'],['sl-mos','mosOverride']]){
+          const control=document.getElementById(id);
+          if(!control)continue;
+          control.oninput=()=>{control.parentElement.querySelector('strong').textContent=(Number(control.value)*100).toFixed(field==='hurdle'?1:0)+'%';};
+          control.onchange=()=>{
+            STATE[field]=Number(control.value);renderStock();
+            document.getElementById(id)?.focus({preventScroll:true});
+          };
+        }
         document.getElementById('tp-eq')?.addEventListener('change', (e) => { STATE.tpEquity = Number(e.target.value); renderStock(); });
         document.getElementById('tp-rt')?.addEventListener('change', (e) => { STATE.tpRisk = Number(e.target.value); renderStock(); });
 
-        document.getElementById('btn-gen-ai-memo')?.addEventListener('click', () => {
-          const rk = computeUserRisk();
-          STATE.aiMemoOpen = true;
-          STATE.aiMemoSource = res.memo_source || '本機量化摘要 · 未有 AI 引文';
-          STATE.aiMemoText = res.memo ||
-            `【${r.ticker} · ${r.name} 深度簡報】\n` +
-            `• 生意與護城河：${res.biz}\n  護城河評級「${res.ml}」，來源：${(res.ms || []).join('、')}。\n` +
-            `• 建議持股時長：${res.hh}（配置建議 ${res.wb}）。\n` +
-            `• 執行與風控：買入區 $${plan.bzLow}–$${plan.bzHigh}，停損 $${plan.stopLoss}（-${plan.pivotStopPct}%），2R 目標 $${plan.r2}；` +
-            `目前大盤市況「${rk.regime.shortZh}」，SHIELD 核准 ${gk.approvedShares} 股（投入 $${gk.allocUsd.toLocaleString()}）。`;
-          renderStock();
-        });
+
 
         document.getElementById('dd-add-pos')?.addEventListener('click', () => {
           if (!gk.approved) { STATE.tab = 'my'; STATE.mySubTab = 'shield'; render(); return; }
@@ -3329,7 +3676,8 @@
             free_roll_active: 0, partial_sold_2r: 0, is_open: 1,
           });
           saveUserPortfolio();
-          STATE.banner = `已加入「我的倉」：${r.ticker} ${gk.approvedShares} 股 @ $${plan.effEntry}（停損 $${plan.stopLoss}）`;
+          STATE.mySubTab = 'holdings';
+          STATE.banner = `已加入本機持倉 · ${r.ticker} ${gk.approvedShares} 股 @ $${plan.effEntry}（停損 $${plan.stopLoss}）`;
           syncHeader();
           renderStock();
         });
@@ -3367,13 +3715,13 @@
         STATE.userPortfolio.positions.forEach((p) => {
           if (raises.some(r=>r.position_id===p.position_id)) {
             p.free_roll_active = 1;
-            p.current_stop_loss = Math.max(Number(p.current_stop_loss || initS), Number((p.avg_cost_basis * 1.002).toFixed(2)));
+            p.current_stop_loss = Math.max(Number(p.current_stop_loss || p.initial_stop_loss || p.avg_cost_basis * 0.92), Number((p.avg_cost_basis * 1.002).toFixed(2)));
             upgraded.push(p.ticker);
           }
         });
         saveUserPortfolio();
         const after = computeUserRisk();
-        STATE.banner = `個人風控執行完畢：清倉 ${closed.join(', ') || '無'} · 保本上移 ${upgraded.join(', ') || '無'} · 本金熱度 ${before.principalHeatPct}% → ${after.principalHeatPct}%`;
+        STATE.banner = `本機紀錄已更新 · 清倉 ${closed.join(', ') || '無'} · 保本上移 ${upgraded.join(', ') || '無'} · 本金熱度 ${before.principalHeatPct}% → ${after.principalHeatPct}%`;
         render();
       }
 
@@ -3544,7 +3892,7 @@
         const eqChecked = false;
         const curLabel = futuCurrency === 'UNKNOWN' ? '未標明' : futuCurrency;
         const headerAndRows = isEmptySync
-          ? `<div class="hud-sub p-2.5 text-xs text-[#e6f4ff]">📭 富途截圖確認目前為空倉（暫無持倉）</div>`
+          ? `<div class="hud-sub p-2.5 text-xs text-[#e6f4ff]">富途截圖確認目前為空倉（暫無持倉）</div>`
           : `
             <div class="text-xs font-mono text-[#84a9c9]">辨識到 ${futuParsed.length} 隻（${esc(String(model || '').replace(/-/g, ' ').toUpperCase())}）· 請核對數字，可直接修改</div>
             ${futuParsed.map((r, i) => `
@@ -3785,58 +4133,52 @@
         const rk = computeUserRisk();
         const pol = STATE.riskPolicy;
         const heatFill = Math.min(100, Math.round((rk.principalHeatPct / Math.max(1, pol.maxHeatPct)) * 100));
+        const source = STATE.userPortfolio.risk_manager.capital_source;
+        const capital = `<details id="my-capital" class="hud-sub px-3 text-sm" ${!source && rk.posList.length ? 'open' : ''}>
+          <summary class="cursor-pointer py-3">試算本金 · US$${rk.eq.toLocaleString()} <span class="text-xs ${source ? 'text-[#a9cde1]' : 'text-[#ffb020]'}">${source ? (source === 'manual' ? '自訂' : '已核對富途總資產') : '待核對'}</span></summary>
+          <form id="capital-form" class="flex flex-wrap items-center gap-2 pb-2">
+            <label for="local-equity" class="text-xs">美元本金</label>
+            <input type="number" inputmode="decimal" step="any" min="0.01" id="local-equity" required class="min-w-0 w-24 flex-1 p-2 rounded-lg" value="${rk.eq}">
+            <button type="submit" class="btn-cyan px-3 py-2 rounded-lg">更新</button>
+          </form>
+          <p class="text-xs text-[#a9cde1] leading-relaxed pb-3">${source ? '' : '先核對本金，再睇持倉比重同風險。'}本金熱度按成本至止蝕價嘅計劃損失佔本金比例計算。</p>
+        </details>`;
+        const stops = '<button id="my-stops" class="dd-jump" type="button">試算減倉與止損</button>';
         let bodyHtml = '';
 
         if (STATE.mySubTab === 'futu') {
           bodyHtml = '<div id="broker-slot"></div>';
         } else if (STATE.mySubTab === 'holdings') {
           bodyHtml = `
-            <!-- Personal Portfolio KPI -->
-            <section class="hud-card p-3.5 space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-mono font-bold text-[#00e5ff]">💼 本機持倉試算</span>
-                <div class="flex items-center gap-1.5">
-                  ${rk.posList.length > 0 ? `<button id="btn-clear-my-pos" type="button" class="px-2.5 py-1.5 rounded-xl text-xs font-bold btn-crimson">清空全部</button>` : ''}
-                  <button id="btn-add-my-pos" type="button" class="px-3 py-1.5 rounded-xl text-xs font-bold btn-gold">+ 新增持倉</button>
-                </div>
+            <section class="hud-card p-3.5 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-base font-bold">本機持倉</h2>
+                <button id="btn-add-my-pos" type="button" class="px-3 py-2.5 rounded-lg text-sm font-bold btn-cyan">+ 新增持倉</button>
               </div>
-              <button id="btn-futu-import" type="button" class="w-full py-2 rounded-xl text-xs font-bold btn-cyan">📸 富途牛牛截圖一鍵匯入（AI 自動辨識）</button>
-              <details class="hud-sub p-2 text-xs text-[#a9cde1]">
-                <summary>搬移本機持倉</summary>
-                <p class="my-2">舊版先匯出，再喺新版揀選檔案。檔案包含股數、成本、日期及止蝕價，請妥善保管。只會加入未有嘅股票。</p>
-                <div class="grid grid-cols-2 gap-2">
-                  <button type="button" id="export-local" class="rounded-lg py-2 btn-cyan" ${rk.posList.length ? '' : 'disabled'}>匯出持倉</button>
-                  <label class="rounded-lg py-2 btn-gold text-center cursor-pointer">匯入持倉<input type="file" accept=".json,application/json" class="hidden" id="restore-local" /></label>
-                </div>
-              </details>
-              <div class="grid grid-cols-3 gap-1.5 text-xs font-mono tabular-nums">
-                <div class="hud-sub p-2"><div class="text-[#84a9c9]">持倉市值</div><strong>$${Math.round(rk.invested).toLocaleString()}</strong></div>
-                <div class="hud-sub p-2"><div class="text-[#84a9c9]">浮動損益</div><strong class="${rk.unrealizedUsd >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${rk.unrealizedUsd >= 0 ? '+' : ''}$${Math.round(rk.unrealizedUsd).toLocaleString()}</strong></div>
-                <div class="hud-sub p-2"><div class="text-[#84a9c9]">本金熱度</div><strong class="${rk.principalHeatPct >= pol.maxHeatPct ? 'text-[#ff6b84]' : 'text-[#00e5ff]'}">${rk.principalHeatPct}%</strong></div>
-              </div>
+              ${rk.posList.length ? `
+                <dl class="grid grid-cols-2 gap-3 text-sm tabular-nums break-words">
+                  <div><dt class="text-[#a9cde1]">市值 · 美元</dt><dd class="text-lg font-bold">$${Math.round(rk.invested).toLocaleString()}</dd></div>
+                  <div><dt class="text-[#a9cde1]">浮動損益</dt><dd class="text-lg font-bold ${rk.unrealizedUsd >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${rk.unrealizedUsd >= 0 ? '+' : '−'}$${Math.round(Math.abs(rk.unrealizedUsd)).toLocaleString()}</dd></div>
+                </dl>
+                <p class="text-xs text-[#a9cde1]">${esc(META.as_of_date)} 美東收市 · 本金熱度 <strong class="${rk.principalHeatPct >= pol.maxHeatPct ? 'text-[#ff6b84]' : 'text-[#e6f4ff]'}">${rk.principalHeatPct}%</strong></p>
+                ${rk.unverified ? '<p class="text-xs text-[#ffb020]">部分價格待核實，市值及損益只供試算。</p>' : ''}
+              ` : `
+                <p class="text-sm text-[#a9cde1] leading-relaxed">暫時未有本機持倉。可以手動新增，或到「${window.jarvisBroker?'富途牛牛':'登入富途'}」讀取持倉，勾選後確認加入。</p>
+              `}
+              <p class="text-xs text-[#a9cde1]">調整只影響本機紀錄，唔會向富途落單。</p>
             </section>
-
-            ${rk.posList.length?`<details class="hud-sub p-3 text-xs"><summary>持倉研究 · 按計劃風險排序</summary>
-              <p class="text-[#84a9c9]">只在本機匹配公開研究，持倉不傳送至 AI。</p>
-              ${rk.posList.slice().sort((a,b)=>b.princRisk-a.princRisk).map(p=>`<button data-research="${esc(p.ticker)}" ${STOCKS[p.ticker]?'':'disabled'} class="w-full text-left py-3 border-b border-[#00e5ff]/15">${esc(p.ticker)} · ${STOCKS[p.ticker]?.res?.verified_quotes?.length?'已匹配原文':STOCKS[p.ticker]?'護城河待核實':'未有研究資料'}</button>`).join('')}
-            </details>`:''}
-            <!-- User Holding Cards -->
+            ${capital}
             <section class="space-y-2">
-              ${rk.posList.length === 0 ? `
-                <div class="hud-card p-6 text-center space-y-2">
-                  <div class="text-sm font-semibold text-[#e6f4ff]">尚未輸入個人持倉</div>
-                  <div class="text-xs text-[#84a9c9]">點擊「📸 富途牛牛截圖一鍵匯入」上載持倉截圖，或者用「+ 新增持倉」手動登記，系統將即時套用 5 層風控監測。</div>
-                </div>
-              ` : rk.posList.slice().sort((a,b)=>Number(b.verified&&b.currPx<=b.stopPx)-Number(a.verified&&a.currPx<=a.stopPx)||b.princRisk-a.princRisk).map((p) => `
-                <div class="hud-card p-3 space-y-2 text-xs">
-                  <div class="text-[#ffb020]">${!p.verified?'價格待核實 · 止蝕狀態不明':p.currPx<=p.stopPx?'已觸及止蝕價 · 請核對富途':'計劃本金風險 US$'+p.princRisk.toFixed(2)}</div>
+              ${rk.posList.slice().sort((a,b)=>Number(b.verified&&b.currPx<=b.stopPx)-Number(a.verified&&a.currPx<=a.stopPx)||b.princRisk-a.princRisk).map((p) => `
+                <div class="hud-card p-3 space-y-2 text-sm break-words">
+                  <div class="text-xs ${!p.verified || p.currPx <= p.stopPx ? 'text-[#ffb020]' : 'text-[#a9cde1]'}">${!p.verified?'價格待核實 · 止蝕狀態不明':p.currPx<=p.stopPx?'已觸及止蝕價 · 請核對富途':'計劃本金風險 US$'+p.princRisk.toFixed(2)}</div>
                   <div class="flex items-start justify-between gap-2">
                     <div>
-                      <div class="flex items-center gap-1.5">
+                      <div class="flex flex-wrap items-center gap-1.5">
                         <span class="font-mono font-bold text-sm text-[#ffb020]">${esc(p.ticker)}</span>
                         ${p.isFree ? badge('止蝕已移至成本或以上', 'success') : badge(`權重 ${p.weightPct.toFixed(2)}%`, 'primary')}
                       </div>
-                      <div class="text-[#84a9c9] font-mono mt-0.5">${p.shares_held} 股 · 成本 $${Number(p.avg_cost_basis).toFixed(2)} → ${p.verified ? '已核實收市價' : '待核實估值'} $${p.currPx.toFixed(2)}</div>
+                      <div class="text-[#a9cde1] text-xs mt-1">${p.shares_held} 股 · 成本 $${Number(p.avg_cost_basis).toFixed(2)} → ${p.verified ? '已核實收市價' : '待核實估值'} $${p.currPx.toFixed(2)}</div>
                     </div>
                     <div class="text-right font-mono tabular-nums">
                       <div class="font-bold text-sm ${p.pnlUsd >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${p.pnlPct >= 0 ? '+' : ''}${p.pnlPct.toFixed(1)}%</div>
@@ -3844,112 +4186,135 @@
                     </div>
                   </div>
                   <div class="flex flex-wrap items-center justify-between gap-1.5 font-mono text-[#84a9c9] pt-1 border-t border-[#00e5ff]/15">
-                    <span>停損 <strong class="text-[#ff6b84]">$${p.stopPx.toFixed(2)}</strong> · R值 <strong>${p.rMult.toFixed(1)}R</strong></span>
-                    <div class="flex items-center gap-1 shrink-0">
-                      <button type="button" data-my-act="edit" data-pid="${p.position_id}" class="my-pos-btn whitespace-nowrap px-2 py-1 rounded hud-sub text-[#00e5ff]">編輯</button>
-                      <button type="button" data-my-act="trim" data-pid="${p.position_id}" class="my-pos-btn whitespace-nowrap px-2 py-1 rounded hud-sub text-[#ffb020]">減半</button>
-                      <button type="button" data-my-act="close" data-pid="${p.position_id}" class="my-pos-btn whitespace-nowrap px-2 py-1 rounded hud-sub text-[#ff6b84]">平倉</button>
-                      ${STOCKS[p.ticker] ? `<button type="button" data-my-act="view" data-ticker="${esc(p.ticker)}" class="my-pos-btn whitespace-nowrap px-2 py-1 rounded hud-sub text-[#e6f4ff]">詳情</button>` : ''}
+                    <span>止蝕 <strong class="text-[#ff6b84]">$${p.stopPx.toFixed(2)}</strong> · R值 <strong>${p.rMult.toFixed(1)}R</strong></span>
+                    <div class="flex flex-wrap items-center gap-1 w-full">
+                      <button type="button" data-my-act="edit" data-pid="${esc(p.position_id)}" class="my-pos-btn flex-1 text-sm whitespace-nowrap px-2 py-2.5 rounded-lg hud-sub text-[#00e5ff]">編輯</button>
+                      <button type="button" data-my-act="trim" data-pid="${esc(p.position_id)}" class="my-pos-btn flex-1 text-sm whitespace-nowrap px-2 py-2.5 rounded-lg hud-sub text-[#ffb020]">減倉</button>
+                      <button type="button" data-my-act="close" data-pid="${esc(p.position_id)}" class="my-pos-btn flex-1 text-sm whitespace-nowrap px-2 py-2.5 rounded-lg hud-sub text-[#ff6b84]">移除</button>
+                      ${STOCKS[p.ticker] ? `<button type="button" data-my-act="view" data-ticker="${esc(p.ticker)}" class="my-pos-btn flex-1 text-sm whitespace-nowrap px-2 py-2.5 rounded-lg hud-sub text-[#e6f4ff]">詳情</button>` : ''}
                     </div>
                   </div>
                 </div>
               `).join('')}
             </section>
+            ${stops}
+            ${rk.posList.length?`<details class="hud-sub p-3 text-sm"><summary class="cursor-pointer">持倉研究 · 按計劃風險排序</summary>
+              <p class="text-[#84a9c9]">只在本機匹配公開研究，持倉不傳送至 AI。</p>
+              ${rk.posList.slice().sort((a,b)=>b.princRisk-a.princRisk).map(p=>`<button data-research="${esc(p.ticker)}" ${STOCKS[p.ticker]?'':'disabled'} class="w-full text-left py-3 border-b border-[#00e5ff]/15">${esc(p.ticker)} · ${STOCKS[p.ticker]?.res?.verified_quotes?.length?'已匹配原文':STOCKS[p.ticker]?'護城河待核實':'未有研究資料'}</button>`).join('')}
+            </details>`:''}
+
+            <details class="hud-sub px-3 text-sm" id="my-tools">
+              <summary class="py-3 cursor-pointer">匯入、備份及管理本機持倉</summary>
+              <div class="space-y-3 pb-3">
+                <p class="text-xs text-[#a9cde1] leading-relaxed">搬移本機持倉時，先匯出再喺另一部裝置匯入。只會加入未有嘅股票。檔案包含股數、成本、日期及止蝕價，請妥善保管。</p>
+                <div class="grid grid-cols-2 gap-2">
+                  <button type="button" id="export-local" class="rounded-lg py-2.5 hud-sub" ${rk.posList.length ? '' : 'disabled'}>匯出持倉</button>
+                  <button type="button" id="pick-local" class="rounded-lg py-2.5 hud-sub">匯入持倉</button>
+                  <input type="file" accept=".json,application/json" class="hidden" id="restore-local" aria-label="匯入本機持倉檔案" />
+                </div>
+                <div class="border-t border-[#00e5ff]/15 pt-3">
+                  <button id="btn-futu-import" type="button" class="w-full py-2.5 rounded-lg hud-sub text-[#00e5ff]">由富途截圖匯入</button>
+                  <p class="text-xs text-[#a9cde1] mt-1">開始辨識時會將所選截圖傳送至 Google Gemini。</p>
+                </div>
+                ${rk.posList.length ? '<button id="btn-clear-my-pos" type="button" class="w-full py-2.5 text-sm rounded-lg hud-sub text-[#ff6b84]">清空本機持倉及警報</button>' : ''}
+              </div>
+            </details>
           `;
         } else {
           const simPos = rk.posList.find((p) => p.position_id === STATE.simPosId) || rk.posList[0];
           const simPx = simPos ? Number(simPos.currPx) : 100;
           bodyHtml = `
-            <!-- 5-Layer Shield Overview -->
-            <section class="hud-card p-3.5 space-y-2.5 text-xs font-mono">
-              <div class="flex items-center justify-between">
-                <span class="font-bold text-[#ffb020]">🛡️ 我的 5 層風控盾狀態</span>
-                ${badge(rk.status, rk.tone)}
+            <section class="hud-card p-3.5 space-y-3 text-sm">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="font-bold text-base">本機風控警報</h2>
+                ${rk.posList.length ? badge(rk.status, rk.tone) : badge('未有持倉', 'muted')}
               </div>
-              <div class="space-y-1">
-                <div class="flex justify-between text-[#84a9c9]"><span>本金風險熱度 (${rk.principalHeatPct}% / ${pol.maxHeatPct}%)</span><span>剩餘 ${rk.remHeatPct}%</span></div>
-                <div class="h-2.5 rounded-full bg-[#020813] border border-[#00e5ff]/25 overflow-hidden">
-                  <div class="h-full ${heatFill >= 95 ? 'bg-[#ff3b5c]' : heatFill >= 75 ? 'bg-[#ffb020]' : 'bg-[#00f5a0]'}" style="width:${heatFill}%"></div>
-                </div>
-              </div>
-              <button id="btn-auto-derisk" type="button" class="w-full py-2 rounded-xl font-bold btn-crimson">
-                🛡️ 預覽本機減倉及止蝕調整
-              </button>
-            </section>
-
-            <!-- L1 Macro Regime -->
-            <section class="hud-card p-3 space-y-2 text-xs font-mono">
-              <div class="flex items-center justify-between">
-                <span class="font-bold text-[#00e5ff]">市況情境試算</span>
-                <span class="text-[#84a9c9]">SPY $${rk.regime.spy_close} · VIX ${rk.regime.vix_close}</span>
-              </div>
-              <div class="hud-sub p-2 text-[#e6f4ff]">${esc(rk.regime.zh)}（風險乘數 ${rk.regime.mult}x）</div>
-              <div class="grid grid-cols-3 gap-1">
-                ${[['AUTO', '自動'], ['BULL_CONFIRMED', '牛市進取'], ['BEAR_DEFENSIVE', '熊市防守']].map(([k, l]) => `
-                  <button type="button" data-regime="${k}" class="regime-btn py-1.5 rounded-lg font-semibold ${pol.regimeOverride === k ? 'btn-gold' : 'hud-sub text-[#84a9c9]'}">${l}</button>
-                `).join('')}
-              </div>
-            </section>
-
-            <!-- L2-L3 VaR Stress & Concentration -->
-            <section class="hud-card p-3 space-y-2.5 text-xs font-mono">
-              <div class="hud-sub p-2">科技股跌 20% · -$${Math.round(.2*rk.posList.filter(p=>['Information Technology','Technology'].includes(p.sector)).reduce((v,p)=>v+p.mv,0)).toLocaleString()}<br>半導體跌 30% · -$${Math.round(.3*rk.posList.filter(p=>STOCKS[p.ticker]?.row.peer_group==='Semiconductors').reduce((v,p)=>v+p.mv,0)).toLocaleString()}</div>
-              ${concentration(rk)}
-              <div class="font-bold text-[#00e5ff]">L2-L3 // 壓力測試 &amp; 集中度控管</div>
-              <div class="grid grid-cols-2 gap-1.5 tabular-nums">
-                <div class="hud-sub p-2"><div class="text-[#84a9c9]">1D 95% VaR</div><strong class="text-[#ffb020]">-$${rk.var95.toLocaleString()}</strong></div>
-                <div class="hud-sub p-2"><div class="text-[#84a9c9]">隔夜跳空 (-1.35R)</div><strong class="text-[#ff6b84]">-$${rk.gap135.toLocaleString()}</strong></div>
-                <div class="hud-sub p-2">最大行業跌 15%：-$${Math.round(rk.sectorShock).toLocaleString()}<br>最大單股跳空跌 20%：-$${Math.round(rk.gapShock).toLocaleString()}</div>
-                <div class="hud-sub p-2">待核實持倉估值：$${Math.round(rk.unverified).toLocaleString()}<br>波幅：${rk.covarianceDays>=20 ? rk.covarianceDays+' 日同步回報' : '樣本不足，採 4% 同跌假設'}</div>
-                <div class="hud-sub p-2"><div class="text-[#84a9c9]">大市下跌 5% 壓力</div><strong class="text-[#ff6b84]">-$${rk.blackSwan.toLocaleString()}</strong></div>
-                <div class="hud-sub p-2"><div class="text-[#84a9c9]">Beta / 有效單筆</div><strong>${rk.portBeta} / ${(rk.effTier * 100).toFixed(2)}%</strong></div>
-              </div>
-              <label class="block"><div class="flex justify-between"><span>總本金熱度上限</span><strong>${pol.maxHeatPct.toFixed(1)}%</strong></div><input id="sl-max-heat" type="range" min="2" max="15" step="0.5" value="${pol.maxHeatPct}" class="w-full"/></label>
-              <label class="block"><div class="flex justify-between"><span>單一行業上限</span><strong>${pol.maxSectorPct.toFixed(0)}%</strong></div><input id="sl-max-sector" type="range" min="15" max="60" step="5" value="${pol.maxSectorPct}" class="w-full"/></label>
-              <div class="space-y-1 pt-1 border-t border-[#00e5ff]/15">
-                ${rk.sectors.map((s) => `
-                  <div>
-                    <div class="flex justify-between"><span>${esc(s.sector)}</span><span class="${s.breached ? 'text-[#ff6b84] font-bold' : 'text-[#84a9c9]'}">${s.wPct}% / ${pol.maxSectorPct}%</span></div>
-                    <div class="h-1.5 rounded bg-[#020813] overflow-hidden mt-0.5"><div class="h-full ${s.breached ? 'bg-[#ff3b5c]' : 'bg-[#00e5ff]'}" style="width:${Math.min(100, s.wPct * 2)}%"></div></div>
+              <p class="text-xs text-[#a9cde1]">${esc(META.as_of_date)} 美東收市 · 只評估本機持倉，唔會向富途落單。</p>
+              ${rk.activeAlerts.length === 0 ? `<p>${rk.posList.length ? '本機持倉目前未觸發收市警報。' : '請先喺本機持倉新增或匯入紀錄。'}</p>` :
+                rk.activeAlerts.slice().sort((a,b)=>Number(b.severity==='CRITICAL')-Number(a.severity==='CRITICAL')).map(a=>`
+                  <div class="hud-sub p-3 space-y-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                      ${a.severity === 'CRITICAL' ? badge('優先核對','error') : badge('留意','warning')}
+                      <strong>${esc(a.ticker)}</strong><span class="text-[#a9cde1]">${esc(a.rule_code)}</span>
+                    </div>
+                    <p class="leading-relaxed">${esc(a.recommended_action)}</p>
+                    ${a.transient ? '' : `<div class="flex flex-wrap gap-2">
+                      ${a.sell_pct > 0 ? `<button type="button" data-aid="${esc(a.alert_id)}" data-akind="execute" class="alert-act-btn px-3 py-2.5 rounded-lg btn-cyan font-semibold">${a.sell_pct >= 1 ? '本機平倉' : '本機減倉'}</button>` : ''}
+                      <button type="button" data-aid="${esc(a.alert_id)}" data-akind="acknowledge" class="alert-act-btn px-3 py-2.5 rounded-lg hud-sub">標記已讀</button>
+                    </div>`}
                   </div>
                 `).join('')}
+            </section>
+            <section class="hud-card p-3.5 space-y-2 text-sm">
+              <h3 class="font-semibold">風控盾狀態</h3>
+              <div class="flex flex-wrap justify-between gap-1 text-[#a9cde1] text-xs">
+                <span>本金熱度 ${rk.principalHeatPct}% / ${pol.maxHeatPct}%</span><span>剩餘 ${rk.remHeatPct}%</span>
               </div>
+              <div class="h-2 rounded-full bg-[#020813] border border-[#00e5ff]/25 overflow-hidden">
+                <div class="h-full ${heatFill >= 95 ? 'bg-[#ff3b5c]' : heatFill >= 75 ? 'bg-[#ffb020]' : 'bg-[#00f5a0]'}" style="width:${heatFill}%"></div>
+              </div>
+              <button id="btn-auto-derisk" type="button" class="w-full py-2.5 rounded-lg hud-sub text-[#00e5ff]" ${rk.posList.length ? '' : 'disabled'}>預覽本機減倉及止蝕調整</button>
+              ${stops}
             </section>
-
-            <!-- L5 Exit Alerts -->
-            <section class="hud-card p-3 space-y-2 text-xs font-mono">
-              <div class="font-bold text-[#ff6b84]">L5 // 個人持倉主動警報 (${rk.activeAlerts.length})</div>
-              ${rk.activeAlerts.length === 0 ? `<div class="p-2 rounded-lg hud-sub">${rk.posList.length?'本機持倉目前未觸發收市警報':'未有本機持倉，未能評估。'}</div>` : rk.activeAlerts.map((a) => `
-                <div class="hud-sub p-2 space-y-1.5">
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-1.5">${badge(a.severity, a.severity === 'CRITICAL' ? 'error' : 'warning')}<strong>${esc(a.ticker)}</strong></div>
-                    <span class="text-[#84a9c9]">${esc(a.rule_code)}</span>
-                  </div>
-                  <div class="text-[#84a9c9]">${esc(a.recommended_action)}</div>
-                  <div class="flex gap-2" ${a.transient?'hidden style="display:none"':''}>
-                    <button type="button" data-aid="${a.alert_id}" data-akind="execute" class="alert-act-btn px-2.5 py-1 rounded-lg btn-cyan font-semibold">執行減碼</button>
-                    <button type="button" data-aid="${a.alert_id}" data-akind="acknowledge" class="alert-act-btn px-2.5 py-1 rounded-lg hud-sub">忽略</button>
-                  </div>
+            ${capital}
+            <section class="hud-card p-3 space-y-3 text-sm">
+              <h3 class="font-semibold">風險上限與市況試算</h3>
+              <p class="text-xs text-[#a9cde1]">只影響本次本機試算及個股倉位計算，唔會更改自動選股。</p>
+              <label class="block">
+                <span class="flex justify-between">本金熱度上限 <output id="heat-value" for="sl-max-heat">${pol.maxHeatPct.toFixed(1)}%</output></span>
+                <input id="sl-max-heat" type="range" min="2" max="15" step="0.5" value="${pol.maxHeatPct}" class="w-full h-8">
+              </label>
+              <label class="block">
+                <span class="flex justify-between">單一行業上限 <output id="sector-value" for="sl-max-sector">${pol.maxSectorPct.toFixed(0)}%</output></span>
+                <input id="sl-max-sector" type="range" min="15" max="60" step="5" value="${pol.maxSectorPct}" class="w-full h-8">
+              </label>
+              <div class="grid grid-cols-3 gap-1 text-xs" role="group" aria-label="市況情境試算">
+                ${[['AUTO', '自動'], ['BULL_CONFIRMED', '牛市進取'], ['BEAR_DEFENSIVE', '熊市防守']].map(([k,l]) => `
+                  <button type="button" data-regime="${k}" aria-pressed="${pol.regimeOverride === k}" class="regime-btn py-3 rounded-lg font-semibold ${pol.regimeOverride === k ? 'btn-gold' : 'hud-sub text-[#a9cde1]'}">${l}</button>
+                `).join('')}
+              </div>
+              <p>${pol.regimeOverride !== 'AUTO' ? '手動試算 · ' : ''}${esc(rk.regime.zh)} · 風險乘數 ${rk.regime.mult}x</p>
+              <p class="text-xs text-[#a9cde1]">SPY ${rk.regime.spy_close != null ? '$'+esc(rk.regime.spy_close) : '—'} · VIX ${esc(rk.regime.vix_close ?? '—')}</p>
+            </section>
+            <details id="my-stress" class="hud-card px-3 space-y-2 text-sm">
+              <summary class="py-3 cursor-pointer font-semibold">壓力測試與行業集中度${rk.sectors.some(s=>s.breached) ? ' · 行業超出上限' : ''}</summary>
+              <div class="space-y-3 pb-3 text-xs leading-relaxed">
+                <div class="space-y-1 pt-1 border-t border-[#00e5ff]/15">
+                  ${rk.sectors.map((s) => `
+                    <div>
+                      <div class="flex justify-between"><span>${esc(s.sector)}</span><span class="${s.breached ? 'text-[#ff6b84] font-bold' : 'text-[#84a9c9]'}">${s.wPct}% / ${pol.maxSectorPct}%</span></div>
+                      <div class="h-1.5 rounded bg-[#020813] overflow-hidden mt-0.5"><div class="h-full ${s.breached ? 'bg-[#ff3b5c]' : 'bg-[#00e5ff]'}" style="width:${Math.min(100, s.wPct * 2)}%"></div></div>
+                    </div>
+                  `).join('')}
                 </div>
-              `).join('')}
-            </section>
-
+                <div class="hud-sub p-2">科技股跌 20% · -$${Math.round(.2*rk.posList.filter(p=>['Information Technology','Technology'].includes(p.sector)).reduce((v,p)=>v+p.mv,0)).toLocaleString()}<br>半導體跌 30% · -$${Math.round(.3*rk.posList.filter(p=>STOCKS[p.ticker]?.row.peer_group==='Semiconductors').reduce((v,p)=>v+p.mv,0)).toLocaleString()}</div>
+                ${concentration(rk)}
+                <div class="grid grid-cols-2 gap-1.5 tabular-nums">
+                  <div class="hud-sub p-2"><div class="text-[#84a9c9]">單日 95% 風險值</div><strong class="text-[#ffb020]">-$${rk.var95.toLocaleString()}</strong></div>
+                  <div class="hud-sub p-2"><div class="text-[#84a9c9]">隔夜跳空 (-1.35R)</div><strong class="text-[#ff6b84]">-$${rk.gap135.toLocaleString()}</strong></div>
+                  <div class="hud-sub p-2">最大行業跌 15%：-$${Math.round(rk.sectorShock).toLocaleString()}<br>最大單股跳空跌 20%：-$${Math.round(rk.gapShock).toLocaleString()}</div>
+                  <div class="hud-sub p-2">待核實持倉估值：$${Math.round(rk.unverified).toLocaleString()}<br>波幅：${rk.covarianceDays>=20 ? rk.covarianceDays+' 日同步回報' : '樣本不足，採 4% 同跌假設'}</div>
+                  <div class="hud-sub p-2"><div class="text-[#84a9c9]">大市下跌 5% 壓力</div><strong class="text-[#ff6b84]">-$${rk.blackSwan.toLocaleString()}</strong></div>
+                  <div class="hud-sub p-2"><div class="text-[#84a9c9]">Beta / 單筆風險</div><strong>${rk.portBeta} / ${(rk.effTier * 100).toFixed(2)}%</strong></div>
+                </div>
+              </div>
+            </details>
             ${simPos ? `
               <section class="hud-card p-3 space-y-2 text-xs font-mono">
-                <button id="btn-toggle-sim" type="button" class="w-full flex items-center justify-between text-[#00e5ff] font-bold">
-                  <span>🧪 7 階段出貨 K 棒壓力模擬器</span>
+                <button id="btn-toggle-sim" aria-expanded="${STATE.simOpen}" type="button" class="w-full flex items-center justify-between text-[#00e5ff] font-bold">
+                  <span>單股情境試算</span>
                   <span>${STATE.simOpen ? '▴' : '▾'}</span>
                 </button>
                 ${STATE.simOpen ? `
                   <div class="grid grid-cols-3 gap-1.5 pt-2 border-t border-[#00e5ff]/20">
-                    <select id="sim-pos" class="col-span-3 px-2 py-1 rounded">
-                      ${rk.posList.map((p) => `<option value="${p.position_id}" ${p.position_id === simPos.position_id ? 'selected' : ''}>${esc(p.ticker)} (${p.shares_held}股 @ $${p.avg_cost_basis})</option>`).join('')}
+                    <select id="sim-pos" aria-label="持倉" class="col-span-3 px-2 py-1 rounded">
+                      ${rk.posList.map((p) => `<option value="${esc(p.position_id)}" ${p.position_id === simPos.position_id ? 'selected' : ''}>${esc(p.ticker)} (${p.shares_held}股 @ $${p.avg_cost_basis})</option>`).join('')}
                     </select>
-                    <label>低<input id="sim-l" type="number" step="0.01" value="${(simPx * 0.985).toFixed(2)}" class="w-full px-1.5 py-1 rounded"/></label>
-                    <label>收<input id="sim-c" type="number" step="0.01" value="${simPx.toFixed(2)}" class="w-full px-1.5 py-1 rounded"/></label>
-                    <label>財報日<input id="sim-d" type="number" value="2" class="w-full px-1.5 py-1 rounded"/></label>
-                    <button id="btn-sim-prev" type="button" class="col-span-3 py-1.5 rounded-lg btn-cyan font-bold">執行 K 棒試算</button>
-                    ${STATE.simPreview ? `<div class="col-span-3 p-2 rounded-lg badge-cyan">${esc(STATE.simPreview)}</div>` : ''}
+                    <label>最低價<input id="sim-l" type="number" step="0.01" value="${(simPx * 0.985).toFixed(2)}" class="w-full px-1.5 py-1 rounded"/></label>
+                    <label>收市價<input id="sim-c" type="number" step="0.01" value="${simPx.toFixed(2)}" class="w-full px-1.5 py-1 rounded"/></label>
+                    <label>距財報日數<input id="sim-d" type="number" value="2" class="w-full px-1.5 py-1 rounded"/></label>
+                    <button id="btn-sim-prev" type="button" class="col-span-3 py-1.5 rounded-lg btn-cyan font-bold">查看試算結果</button>
+                    <div id="my-sim-result" class="col-span-3 text-sm" role="status"></div>
                   </div>
                 ` : ''}
               </section>
@@ -3958,34 +4323,37 @@
         }
 
         const html = `
-          <div class="seg-bar grid grid-cols-3 gap-1 text-xs">
-            <button id="my-sub-futu" type="button" data-mysub="futu" class="my-sub-btn py-2 rounded-lg ${STATE.mySubTab === 'futu' ? 'seg-active-gold' : 'text-[#ffb020]'}">${window.jarvisBroker ? '富途牛牛' : '登入富途'}</button>
-            <button id="my-sub-holdings" type="button" data-mysub="holdings" class="my-sub-btn py-2 rounded-lg ${STATE.mySubTab === 'holdings' ? 'seg-active' : 'text-[#84a9c9]'}">本機持倉 (${rk.posList.length})</button>
-            <button id="my-sub-shield" type="button" data-mysub="shield" class="my-sub-btn py-2 rounded-lg ${STATE.mySubTab === 'shield' ? 'seg-active-gold' : 'text-[#84a9c9]'}">風控警報 (${rk.activeAlerts.length})</button>
+          <div class="seg-bar flow-tabs grid grid-cols-3 gap-1 text-xs" role="group" aria-label="持倉及風控">
+            <button id="my-sub-futu" type="button" data-mysub="futu" aria-pressed="${STATE.mySubTab === 'futu'}" class="my-sub-btn py-3 rounded-lg ${STATE.mySubTab === 'futu' ? 'seg-active' : 'text-[#84a9c9]'}">${window.jarvisBroker ? '富途牛牛' : '登入富途'}</button>
+            <button id="my-sub-holdings" type="button" data-mysub="holdings" aria-pressed="${STATE.mySubTab === 'holdings'}" class="my-sub-btn py-3 rounded-lg ${STATE.mySubTab === 'holdings' ? 'seg-active' : 'text-[#84a9c9]'}">本機持倉 (${rk.posList.length})</button>
+            <button id="my-sub-shield" type="button" data-mysub="shield" aria-pressed="${STATE.mySubTab === 'shield'}" class="my-sub-btn py-3 rounded-lg ${STATE.mySubTab === 'shield' ? 'seg-active' : 'text-[#84a9c9]'}">風控警報 (${rk.activeAlerts.length})</button>
           </div>
-          ${STATE.unsaved ? `<div role="alert" class="p-3 text-xs badge-crimson">本機未能儲存，離開會遺失改動。<button id="retry-save" class="btn-cyan p-2">重試儲存</button> <button id="backup-now" class="btn-gold p-2">匯出持倉</button></div>` : STATE.banner ? `<div class="p-2.5 rounded-xl text-xs badge-emerald">${esc(STATE.banner)}</div>` : ''}
-          ${STATE.mySubTab!=='futu'?`<section class="hud-sub p-3 text-xs space-y-2">
-            <strong>本機試算 · 美元</strong>　${!STATE.userPortfolio.risk_manager.capital_source?'本金未核對，請先設定':STATE.userPortfolio.risk_manager.capital_source==='manual'?'自訂本金':'按已確認富途總資產試算'}
-            <form id="capital-form" class="flex items-center gap-2"><label for="local-equity">本金</label><input type="number" step="any" min="0.01" id="local-equity" required class="min-w-0 flex-1 p-2 rounded-lg" value="${rk.eq}"><button class="btn-cyan p-2 rounded-lg">更新</button></form>
-            <div class="text-[#84a9c9]">只計本機紀錄 · ${esc(META.as_of_date)} 美東收市 · 熱度按成本至止蝕差額計算。調整只改本機，富途不會落單。</div>
-          </section>`:''}
-          ${STATE.mySubTab!=='futu'?'<button id="my-stops" class="dd-jump" type="button">試算減倉與止損</button>':''}
+          ${STATE.unsaved ? `<div role="alert" class="p-3 text-xs badge-crimson">本機未能儲存，離開會遺失改動。<button id="retry-save" class="btn-cyan p-2">重試儲存</button> <button id="backup-now" class="btn-gold p-2">匯出持倉</button></div>` : STATE.banner ? `<div role="status" class="p-2.5 rounded-xl text-sm badge-cyan">${esc(STATE.banner)}</div>` : ''}
           ${bodyHtml}
         `;
-
         document.getElementById('jarvis-scroll').innerHTML = html;
         document.getElementById('my-stops')?.addEventListener('click',()=>riskJump('stops'));
         document.querySelectorAll('.my-sub-btn').forEach((b) => b.addEventListener('click', () => {
           if (b.dataset.mysub === 'futu') return showFutu();
+          if (STATE.mySubTab === b.dataset.mysub) return;
           STATE.mySubTab = b.dataset.mysub;
+          STATE.banner = '';
           renderMy();
+          document.getElementById('jarvis-scroll').scrollTop = 0;
+          document.getElementById(b.id)?.focus({preventScroll:true});
         }));
         if (STATE.mySubTab === 'futu' && window.jarvisBroker) {
           window.jarvisBroker.mount(document.getElementById('broker-slot'), {
             openStock: t => openStockDossier(t, 'biz'),
             holdings: () => computeUserRisk().posList,
-            mismatch: (ticker,flag) => {if(flag)mismatches.add(ticker);else mismatches.delete(ticker);syncHeader();
-              document.getElementById('my-sub-shield').textContent='風控警報 ('+computeUserRisk().activeAlerts.length+')';},
+            mismatch: (ticker,flag) => {
+              if (flag) mismatches.add(ticker);
+              else mismatches.delete(ticker);
+              syncHeader();
+              // A quote response can arrive after the user has left this tab.
+              const shield = document.getElementById('my-sub-shield');
+              if (shield) shield.textContent = '風控警報 (' + computeUserRisk().activeAlerts.length + ')';
+            },
             addPositions: addFutuPositions
           });
         }
@@ -3999,6 +4367,7 @@
           setCapital(eq,'manual'); saveUserPortfolio();STATE.banner='已更新本機試算本金';render();
         });
         document.getElementById('export-local')?.addEventListener('click', exportLocalPositions);
+        document.getElementById('pick-local')?.addEventListener('click', () => document.getElementById('restore-local').click());
         document.getElementById('restore-local')?.addEventListener('change', e => restoreLocalPositions(e.target.files[0]));
         document.getElementById('btn-add-my-pos')?.addEventListener('click', () => openMyPosModal(null));
         document.getElementById('btn-futu-import')?.addEventListener('click', openFutuImportModal);
@@ -4007,14 +4376,45 @@
           STATE.userPortfolio.positions = [];
           STATE.userPortfolio.alerts = [];
           saveUserPortfolio();
-          STATE.banner = '已清空所有個人持倉與警報，本金風險熱度歸零。';
+          STATE.banner = '已清空本機持倉及警報，富途持倉不變。';
           render();
         });
         document.getElementById('btn-auto-derisk')?.addEventListener('click', executeUserAutoDerisk);
-        document.querySelectorAll('.regime-btn').forEach((b) => b.addEventListener('click', () => { STATE.riskPolicy.regimeOverride = b.dataset.regime; render(); }));
-        document.getElementById('sl-max-heat')?.addEventListener('input', (e) => { STATE.riskPolicy.maxHeatPct = Number(e.target.value); render(); });
-        document.getElementById('sl-max-sector')?.addEventListener('input', (e) => { STATE.riskPolicy.maxSectorPct = Number(e.target.value); render(); });
-        document.getElementById('btn-toggle-sim')?.addEventListener('click', () => { STATE.simOpen = !STATE.simOpen; renderMy(); });
+        // Keep the active control and the scroll position when a trial is updated.
+        function refreshTrial(selector) {
+          const stage = document.getElementById('jarvis-scroll');
+          const top = stage.scrollTop;
+          const expanded = [...stage.querySelectorAll('details[id]')].map(el=>[el.id,el.open]);
+          const capitalField = document.getElementById('local-equity');
+          renderMy();
+          for (const [id,open] of expanded) {
+            const el = document.getElementById(id);
+            if (el) el.open = open;
+          }
+          if (capitalField) document.getElementById('local-equity').value = capitalField.value;
+          stage.scrollTop = top;
+          stage.querySelector(selector)?.focus({preventScroll:true});
+        }
+        document.querySelectorAll('.regime-btn').forEach(b => b.addEventListener('click', () => {
+          STATE.riskPolicy.regimeOverride = b.dataset.regime;
+          refreshTrial('[data-regime="'+b.dataset.regime+'"]');
+        }));
+        for (const [key,prop,precision] of [['heat','maxHeatPct',1],['sector','maxSectorPct',0]]) {
+          const slider = document.getElementById('sl-max-' + key);
+          if (!slider) continue;
+          slider.addEventListener('input', () => {
+            document.getElementById(key+'-value').textContent = Number(slider.value).toFixed(precision) + '%';
+          });
+          slider.addEventListener('change', () => {
+            STATE.riskPolicy[prop] = Number(slider.value);
+            refreshTrial('#'+slider.id);
+          });
+        }
+        document.getElementById('btn-toggle-sim')?.addEventListener('click', () => {
+          STATE.simOpen = !STATE.simOpen;
+          refreshTrial('#btn-toggle-sim');
+          if (STATE.simOpen) document.getElementById('btn-sim-prev')?.scrollIntoView?.({block:'nearest'});
+        });
 
         document.querySelectorAll('.my-pos-btn').forEach((b) => b.addEventListener('click', () => {
           const act = b.dataset.myAct;
@@ -4022,55 +4422,74 @@
           const pid = Number(b.dataset.pid);
           const pos = STATE.userPortfolio.positions.find((p) => p.position_id === pid);
           if (!pos) return;
-          if(['trim','close'].includes(act)&&!confirm('確認只修改本機 '+pos.ticker+' 持倉？富途不會落單。'))return;
           if (act === 'edit') { openMyPosModal(pos); }
           else if (act === 'trim') {
-            const cut = Math.max(1, Math.floor(pos.shares_held / 2));
+            const cut = Math.min(pos.shares_held, Math.max(1, Math.floor(pos.shares_held / 2)));
+            if (!confirm(`本機 ${pos.ticker} 減少 ${cut} 股，餘下 ${pos.shares_held-cut} 股。確認更新？富途不會落單。`)) return;
             pos.shares_held = Math.max(0, pos.shares_held - cut);
             if (pos.shares_held <= 0) pos.is_open = 0;
             saveUserPortfolio();
-            STATE.banner = `已手動減倉 ${pos.ticker} ${cut} 股，餘下 ${pos.shares_held} 股。`;
+            STATE.banner = `本機已減倉 ${pos.ticker} ${cut} 股，餘下 ${pos.shares_held} 股。`;
             render();
           } else if (act === 'close') {
+            if (!confirm(`確認移除本機 ${pos.ticker} 全部 ${pos.shares_held} 股及相關警報？富途不會落單。`)) return;
             pos.shares_held = 0; pos.is_open = 0;
             (STATE.userPortfolio.alerts || []).forEach((a) => { if (a.position_id === pid) a.acknowledged = 1; });
             saveUserPortfolio();
-            STATE.banner = `已平倉移除個人持倉 ${pos.ticker}。`;
+            STATE.banner = `已移除本機持倉 ${pos.ticker}。`;
             render();
           }
         }));
 
-        document.querySelectorAll('.alert-act-btn').forEach((b) => b.addEventListener('click', () => {
-          const aid = Number(b.dataset.aid), kind = b.dataset.akind;
-          const a = (STATE.userPortfolio.alerts || []).find((x) => x.alert_id === aid);
+        document.querySelectorAll('.alert-act-btn').forEach(b => b.addEventListener('click', () => {
+          const aid = Number(b.dataset.aid);
+          const a = (STATE.userPortfolio.alerts || []).find(x => x.alert_id === aid && !x.transient && x.acknowledged === 0);
           if (!a) return;
-          a.acknowledged = 1;
-          if (kind === 'execute') {
-            const p = STATE.userPortfolio.positions.find((x) => x.position_id === a.position_id);
-            if (p) {
-              if (a.sell_pct >= 1) { p.shares_held = 0; p.is_open = 0; }
-              else if (a.sell_pct > 0) { p.shares_held = Math.max(0, p.shares_held - Math.floor(p.shares_held * a.sell_pct)); if (p.shares_held <= 0) p.is_open = 0; }
+          let message = `本機 ${a.ticker} 警報已標記為已讀。`;
+          if (b.dataset.akind === 'execute') {
+            const pos = STATE.userPortfolio.positions.find(x => x.position_id === a.position_id && x.is_open === 1);
+            if (!pos || !(a.sell_pct > 0)) return;
+            const cut = a.sell_pct >= 1 ? pos.shares_held : Math.floor(pos.shares_held * a.sell_pct);
+            if (!(cut > 0)) {
+              STATE.banner = '按比例計算後不足一股，請到本機持倉手動編輯。';
+              render();
+              return;
             }
+            const remaining = pos.shares_held - cut;
+            if (!confirm(`本機 ${pos.ticker} 減少 ${cut} 股，餘下 ${remaining} 股。確認更新並標記已讀？富途不會落單。`)) return;
+            pos.shares_held = remaining;
+            if (remaining <= 0) pos.is_open = 0;
+            message = `本機 ${pos.ticker} 已減少 ${cut} 股，餘下 ${remaining} 股。`;
           }
+          a.acknowledged = 1;
+          STATE.banner = message;
           saveUserPortfolio();
           render();
         }));
 
-        document.getElementById('sim-pos')?.addEventListener('change', (e) => { STATE.simPosId = Number(e.target.value); STATE.simPreview = null; renderMy(); });
+        document.getElementById('sim-pos')?.addEventListener('change', e => {
+          STATE.simPosId = Number(e.target.value);
+          refreshTrial('#sim-pos');
+        });
+        const result = document.getElementById('my-sim-result');
+        for (const id of ['sim-l','sim-c','sim-d']) {
+          document.getElementById(id)?.addEventListener('input', () => { result.textContent = ''; });
+        }
         document.getElementById('btn-sim-prev')?.addEventListener('click', () => {
-          const simP = rk.posList.find((p) => p.position_id === (STATE.simPosId || rk.posList[0]?.position_id));
+          const simP = rk.posList.find(p => p.position_id === Number(document.getElementById('sim-pos').value));
           if (!simP) return;
-          const low = Number(document.getElementById('sim-l').value);
-          const close = Number(document.getElementById('sim-c').value);
-          const dte = Number(document.getElementById('sim-d').value);
+          const [low,close,dte] = ['sim-l','sim-c','sim-d'].map(id=>document.getElementById(id).valueAsNumber);
+          if (!(low > 0 && close >= low && Number.isInteger(dte) && dte >= 0)) {
+            result.textContent = '請輸入正數價格，最低價不可高於收市價。距財報日數須為零或正整數。';
+            return;
+          }
           const cush = ((close / simP.avg_cost_basis) - 1) * 100;
           const rM = (close - simP.avg_cost_basis) / Math.max(0.01, simP.avg_cost_basis - (simP.initial_stop_loss || simP.avg_cost_basis * 0.92));
-          if (low <= simP.stopPx) STATE.simPreview = `Stage 1 [HARD_STOP_EXIT]: 觸發硬性停損 $${simP.stopPx.toFixed(2)}，立即 100% 離場`;
-          else if (dte <= 2 && cush < 12) STATE.simPreview = `Stage 7 [EARNINGS_RISK_REDUCE]: 距財報 ${dte} 日且緩衝 ${cush.toFixed(1)}% < 12%，建議避險減倉`;
-          else if (rM >= 2.5) STATE.simPreview = `Stage 4 [SELL_INTO_STRENGTH]: 獲利達 ${rM.toFixed(2)}R >= 2.5R，逢強勢減半鎖利`;
-          else if (rM >= 1.5) STATE.simPreview = `Stage 3 [FREE_ROLL]: 達 ${rM.toFixed(2)}R，停損自動上移至保本線`;
-          else STATE.simPreview = `持倉安全（目前 ${rM.toFixed(2)}R，未觸發出貨條件）`;
-          renderMy();
+          if (low <= simP.stopPx) result.textContent = `試算觸及止蝕價 $${simP.stopPx.toFixed(2)}，符合全數離場條件。`;
+          else if (dte <= 2 && cush < 12) result.textContent = `距離財報 ${dte} 日，緩衝 ${cush.toFixed(1)}% 低於 12%，符合減倉條件。`;
+          else if (rM >= 2.5) result.textContent = `試算回報 ${rM.toFixed(2)}R，符合減半條件。`;
+          else if (rM >= 1.5) result.textContent = `試算回報 ${rM.toFixed(2)}R，符合將止蝕移至成本價嘅條件。`;
+          else result.textContent = `試算回報 ${rM.toFixed(2)}R，未觸發以上條件。`;
         });
       }
 
@@ -4097,11 +4516,6 @@
         `;
       }
 
-      function runSystemDailyRebalanceClient() {
-        STATE.banner = '組合按已發佈嘅收市觀察更新。訊號只可喺之後嘅開市模擬成交，熊市只考慮通過防守條件嘅股票。';
-        renderAuto();
-      }
-
       function runClientMonteCarlo() {
         const nP = 1000, nT = 120;
         const sim = (prog) => {
@@ -4123,7 +4537,12 @@
           return { strategy: prog ? '漸進式 (0.25%-1.50%)' : '固定 1.0%', median_return_pct: Number(mr.toFixed(1)), median_max_dd_pct: Number(md.toFixed(1)), p95_max_dd_pct: Number(mdds[950].toFixed(1)), return_to_dd_ratio: Number((mr / Math.max(md, 0.1)).toFixed(2)) };
         };
         STATE.backtest.mc = { n_paths: nP, n_trades: nT, fixed: sim(false), progressive: sim(true) };
+        const stage=document.getElementById('jarvis-scroll'),top=stage.scrollTop;
+        const open=[...stage.querySelectorAll('details')].map(d=>d.open);
         renderAuto();
+        stage.querySelectorAll('details').forEach((d,i)=>d.open=!!open[i]);
+        stage.scrollTop=top;
+        document.getElementById('btn-rerun-mc')?.focus({preventScroll:true});
       }
 
       function renderAuto() {
@@ -4134,7 +4553,7 @@
         if (STATE.autoSubTab === 'holdings') {
           subHtml = `
             <div class="space-y-2">
-              ${(sp.open_positions || []).length === 0 ? `<div class="hud-card p-4 text-xs text-center text-[#84a9c9]">系統目前空倉現金防守中。</div>` : sp.open_positions.map((op) => `
+              ${(sp.open_positions || []).length === 0 ? `<div class="hud-card p-4 text-xs text-center text-[#84a9c9]">目前模擬組合未有持倉。</div>` : sp.open_positions.map((op) => `
                 <button type="button" data-open-ticker="${esc(op.ticker)}" class="sys-open-btn w-full text-left hud-card p-3 space-y-1.5 text-xs">
                   <div class="flex items-start justify-between gap-2">
                     <div>
@@ -4199,8 +4618,10 @@
           subHtml = `
             ${studyCard()}
             ${p10Card()}
-            ${regimeCard(META.full_market_audit,true)}
-            <section class="hud-card p-3 space-y-2.5 text-xs font-mono">
+            <details class="fold"><summary>牛熊策略與 ETF 回測</summary><div class="space-y-3">${regimeCard(META.full_market_audit,true)}</div></details>
+            <details class="fold" id="lab-compare"><summary>模擬策略對照與驗證進度</summary><div class="space-y-3">
+              ${strategyLab(sp)}
+              <section class="hud-card p-3 space-y-2.5 text-xs font-mono">
               <a class="text-[#00e5ff]" href="./research/prior-momentum-ledger.csv" download>下載舊版動能逐筆對帳（2026-09-10 至 12-10）</a>
               ${bench?`<div class="hud-sub p-2 space-y-1">
                 <div>SPY 含息回報 · ${benchmarkPct(bench.spy_total_return_pct)} · 已核對 ${bench.spy_sessions} 段</div>
@@ -4222,14 +4643,15 @@
               <div class="font-bold text-[#00e5ff]">策略對照 · ${sp.version ? `前瞻紙上組合 · ${sp.sessions} 個觀察日 · 每邊 10 基點另加價差及市場衝擊` : '歷史示範'}</div>
               <div class="overflow-x-auto hud-sub">
                 <table class="w-full text-left border-collapse tabular-nums">
-                  <thead style="white-space:nowrap" class="text-[#84a9c9] border-b border-[#00e5ff]/20"><tr><th class="p-1.5">策略</th><th class="p-1.5">報酬</th><th class="p-1.5">MaxDD</th><th class="p-1.5">勝率</th><th class="p-1.5">雙倍成本回報</th><th>Sharpe</th><th>Sortino</th><th>換手率</th><th>年化回報</th></tr></thead>
+                  <thead style="white-space:nowrap" class="text-[#84a9c9] border-b border-[#00e5ff]/20"><tr><th class="p-1.5">策略</th><th class="p-1.5">報酬</th><th class="p-1.5">最大回撤</th><th class="p-1.5">勝率</th><th class="p-1.5">雙倍成本回報</th><th>Sharpe</th><th>Sortino</th><th>換手率</th><th>年化回報</th></tr></thead>
                   <tbody class="divide-y divide-[#00e5ff]/12">
                     ${keys.map((k) => { const s = bt.strategies[k]; return `<tr><td class="p-1.5">${esc(labNames[k] || k)}</td><td class="p-1.5 ${s.total_return_pct >= 0 ? 'text-[#00f5a0]' : 'text-[#ff6b84]'}">${s.total_return_pct >= 0 ? '+' : ''}${s.total_return_pct}%</td><td class="p-1.5 text-[#ffb020]">${s.max_drawdown_pct}%</td><td class="p-1.5">${s.win_rate_pct == null ? '未有平倉' : s.win_rate_pct+'%'}</td><td>${s.double_cost_return_pct ?? '—'}%</td><td>${s.sharpe ?? '—'}</td><td>${s.sortino ?? '—'}</td><td>${s.turnover_pct ?? '—'}%</td><td>${s.annualized_pct==null?'未滿一年':s.annualized_pct+'%'}</td></tr>`; }).join('')}
                   </tbody>
                 </table>
               </div>
             </section>
-
+            </div></details>
+            <details id="lab-stress" class="fold"><summary>滑價與蒙地卡羅模擬</summary>
             <section class="hud-card p-3 space-y-2 text-xs font-mono">
               <div class="font-bold text-[#ffb020]">滑價期望值矩陣 (-1.00R vs -1.35R)</div>
               ${[['理想停損 (-1.00R)', bt.matrices.ideal_1_0r], ['跳空惡化 (-1.35R)', bt.matrices.slippage_1_35r]].map(([title, rows]) => `
@@ -4252,31 +4674,29 @@
               </div>
               <div class="overflow-x-auto hud-sub">
                 <table class="w-full text-right border-collapse tabular-nums">
-                  <thead class="border-b border-[#00e5ff]/20 text-[#84a9c9]"><tr><th class="p-1.5 text-left">策略</th><th class="p-1.5">中位報酬</th><th class="p-1.5">MaxDD</th><th class="p-1.5">比值</th></tr></thead>
+                  <thead class="border-b border-[#00e5ff]/20 text-[#84a9c9]"><tr><th class="p-1.5 text-left">策略</th><th class="p-1.5">中位報酬</th><th class="p-1.5">最大回撤</th><th class="p-1.5">比值</th></tr></thead>
                   <tbody class="divide-y divide-[#00e5ff]/10">
                     ${[bt.mc.fixed, bt.mc.progressive].map((m) => `<tr><td class="p-1.5 text-left">${esc(m.strategy.includes('Prog') || m.strategy.includes('漸進') ? '漸進式' : '固定1%')}</td><td class="p-1.5 text-[#00f5a0]">+${m.median_return_pct}%</td><td class="p-1.5 text-[#ffb020]">${m.median_max_dd_pct}%</td><td class="p-1.5 font-bold">${m.return_to_dd_ratio}</td></tr>`).join('')}
                   </tbody>
                 </table>
               </div>
-            </section>
+            </section></details>
           `;
         }
 
         const html = `
-          ${riskLab()}
-          <!-- System Auto-Trading Strategy Switch -->
-          <div class="seg-bar grid grid-cols-3 gap-1 text-xs">
-            <button type="button" data-sys-strat="RESONANCE" class="sys-strat-btn py-2 rounded-lg ${STATE.sysStrategy === 'RESONANCE' ? 'seg-active' : 'text-[#84a9c9]'}">⚡ 共振系統倉</button>
-            <button type="button" data-sys-strat="VALUE" class="sys-strat-btn py-2 rounded-lg ${STATE.sysStrategy === 'VALUE' ? 'seg-active-gold' : 'text-[#84a9c9]'}">💎 純價值系統倉</button>
-            <button type="button" data-sys-strat="MM_VCP" class="sys-strat-btn py-2 rounded-lg ${STATE.sysStrategy === 'MM_VCP' ? 'seg-active' : 'text-[#84a9c9]'}">🚀 純動能系統倉</button>
+          <div class="seg-bar flow-tabs" role="group" aria-label="策略內容">
+            ${[['holdings','模擬持倉'],['trades','交易紀錄'],['lab','回測研究']].map(([k,label])=>
+              `<button type="button" data-asub="${k}" class="auto-sub-btn" aria-pressed="${STATE.autoSubTab===k}">${label}</button>`).join('')}
           </div>
-
-          ${strategyLab(sp)}
+          ${riskLab()}
+          ${STATE.autoSubTab==='lab'?'':strategyLab(sp)}
+          ${STATE.autoSubTab==='holdings'?`
           <!-- Autonomous System Performance Card -->
           <section class="hud-card p-3.5 space-y-2.5">
             <div class="flex items-center justify-between gap-2">
               <div>
-                <div class="text-xs font-mono font-bold text-[#00e5ff]">🤖 前瞻紙上組合</div>
+                <div class="text-xs font-mono font-bold text-[#00e5ff]">模擬組合淨值</div>
                 <div class="text-xs font-mono text-[#84a9c9]">區間 ${esc(sp.start_date)} → ${esc(sp.as_of_date)}</div>
               </div>
               <div class="text-right font-mono tabular-nums">
@@ -4290,25 +4710,19 @@
 
             <div class="grid grid-cols-4 gap-1 text-center text-xs font-mono tabular-nums">
               <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">現金</div><strong>$${Math.round(sp.cash_balance / 1000)}k</strong></div>
-              <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">MaxDD</div><strong class="text-[#ffb020]">${sp.max_drawdown_pct}%</strong></div>
+              <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">最大回撤</div><strong class="text-[#ffb020]">${sp.max_drawdown_pct}%</strong></div>
               <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">勝率</div><strong>${sp.win_rate_pct == null ? '未有平倉' : sp.win_rate_pct+'%'}</strong></div>
               <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">持倉數</div><strong class="text-[#00e5ff]">${(sp.open_positions || []).length}</strong></div>
             </div>
 
-            <button id="btn-sys-rebalance" type="button" class="w-full py-2 rounded-xl text-xs font-bold btn-gold">
-              查看紙上組合調倉規則
-            </button>
+            <details class="fold"><summary>紙上組合調倉規則</summary>
+              <p class="quiet">組合按已發佈嘅收市觀察更新。訊號只可喺之後嘅開市模擬成交，熊市只考慮通過防守條件嘅股票。</p>
+            </details>
           </section>
 
           ${STATE.banner ? `<div class="p-2.5 rounded-xl text-xs badge-cyan">${esc(STATE.banner)}</div>` : ''}
 
-          <!-- 3-Way Sub-Tabs inside System Auto Portfolio -->
-          <div class="seg-bar grid grid-cols-3 gap-1 text-xs">
-            <button type="button" data-asub="holdings" class="auto-sub-btn py-1.5 rounded-lg ${STATE.autoSubTab === 'holdings' ? 'seg-active' : 'text-[#84a9c9]'}">📦 系統持倉 (${(sp.open_positions || []).length})</button>
-            <button type="button" data-asub="trades" class="auto-sub-btn py-1.5 rounded-lg ${STATE.autoSubTab === 'trades' ? 'seg-active' : 'text-[#84a9c9]'}">🧾 買賣紀錄 (${(sp.trade_ledger || []).length})</button>
-            <button type="button" data-asub="lab" class="auto-sub-btn py-1.5 rounded-lg ${STATE.autoSubTab === 'lab' ? 'seg-active' : 'text-[#84a9c9]'}">🧪 回測驗證</button>
-          </div>
-
+          `:''}
           ${subHtml}
         `;
 
@@ -4318,12 +4732,18 @@
         bindRiskLab();
         document.getElementById('research-strategy')?.addEventListener('change',e=>{
           if(!Object.hasOwn(STATE.sysPortfolios,e.target.value))return;
+          const stage=document.getElementById('jarvis-scroll'),top=stage.scrollTop;
           STATE.sysStrategy=e.target.value; STATE.banner=''; renderAuto();
+          const compare=document.getElementById('lab-compare');
+          if(compare)compare.open=true;
+          stage.scrollTop=top;
           document.getElementById('research-strategy')?.focus({preventScroll:true});
         });
-        document.querySelectorAll('.sys-strat-btn').forEach((b) => b.addEventListener('click', () => { STATE.sysStrategy = b.dataset.sysStrat; STATE.banner = ''; renderAuto(); }));
-        document.querySelectorAll('.auto-sub-btn').forEach((b) => b.addEventListener('click', () => { STATE.autoSubTab = b.dataset.asub; renderAuto(); }));
-        document.getElementById('btn-sys-rebalance')?.addEventListener('click', runSystemDailyRebalanceClient);
+        document.querySelectorAll('.auto-sub-btn').forEach(b=>b.onclick=()=>{
+          STATE.autoSubTab=b.dataset.asub;STATE.banner='';renderAuto();
+          document.getElementById('jarvis-scroll').scrollTop=0;
+          document.querySelector('[data-asub="'+STATE.autoSubTab+'"]').focus({preventScroll:true});
+        });
         document.getElementById('btn-rerun-mc')?.addEventListener('click', runClientMonteCarlo);
         document.querySelectorAll('.sys-open-btn').forEach((b) => b.addEventListener('click', () => openStockDossier(b.dataset.openTicker, 'plan')));
       }
@@ -4337,10 +4757,7 @@
         el.textContent = `T-${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
       }
 
-      setInterval(() => {
-
-        updateCountdown();
-      }, 1000);
+      setInterval(updateCountdown,1000);
 
       function render() {
         syncHeader();
@@ -4352,13 +4769,16 @@
         document.getElementById('jarvis-scroll').scrollTop = 0;
       }
 
-      document.querySelectorAll('.dock-btn').forEach((b) => b.addEventListener('click', () => { if (b.dataset.tab === 'scan') resetScan(); STATE.tab = b.dataset.tab; STATE.banner = ''; render(); }));
-      document.getElementById('btn-frame-toggle')?.addEventListener('click', () => {
-        STATE.wideFrame = !STATE.wideFrame;
-        const sh = document.getElementById('jarvis-shell');
-        sh.classList.toggle('pro-mode', !STATE.wideFrame);
-        sh.classList.toggle('wide-mode', STATE.wideFrame);
-      });
+      document.querySelectorAll('.dock-btn').forEach(b=>b.addEventListener('click',()=>{
+        const next=b.dataset.tab;
+        if(next==='stock')rememberSource();
+        else stockSource=null;
+        if(next==='scan')resetScan();
+        if(next==='core')STATE.coreSubTab='nucleus';
+        STATE.tab=next;
+        STATE.banner='';
+        render();
+      }));
 
       // Personal Holding Modal handlers
       document.getElementById('btn-close-futu')?.addEventListener('click', () => document.getElementById('futu-import-modal').classList.add('hidden'));
@@ -4457,6 +4877,10 @@
 
       if (window.jarvisBroker?.startInFutu) showFutu(window.jarvisBroker.startSymbol);
       else if (window.jarvisBroker?.startInScan) { STATE.tab='scan'; render(); }
+      else if (['stock','auto'].includes(window.jarvisBroker?.initialScreen)) {
+        if(window.jarvisBroker.initialScreen==='stock')rememberSource();
+        STATE.tab=window.jarvisBroker.initialScreen;render();
+      }
       else render();
     })();
   </script>

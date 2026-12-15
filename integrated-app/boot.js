@@ -2,18 +2,23 @@
 ;(async()=>{
   const stage=document.getElementById('jarvis-scroll')
   const loading=document.getElementById('loading')
-  const my=document.getElementById('nav-my')
-  const scan=document.getElementById('nav-scan')
-  const openScan=()=>{
-    window.jarvisBroker.startInScan=true
+  const dock=document.querySelector('.jarvis-dock')
+  const choose=e=>{
+    const button=e.target.closest('[data-tab]')
+    if(!button)return
+    const tab=button.dataset.tab
+    for(const b of dock.querySelectorAll('[data-tab]')){
+      if(b===button)b.setAttribute('aria-current','page')
+      else b.removeAttribute('aria-current')
+    }
+    if(tab==='my')return openEarly()
     window.jarvisBroker.startInFutu=false
+    window.jarvisBroker.startInScan=tab==='scan'
+    window.jarvisBroker.initialScreen=tab
     document.getElementById('early-broker')?.remove()
-    loading.textContent='正在載入收市訊號及優先排名…'
+    loading.textContent=tab==='scan'?'正在載入收市訊號及優先排名…':'正在載入'+button.textContent.trim()+'…'
   }
-  const stopEarly=()=>{
-    my.removeEventListener('click',openEarly)
-    scan.removeEventListener('click',openScan)
-  }
+  const stopEarly=()=>dock.removeEventListener('click',choose)
   const openEarly=()=>{
     window.jarvisBroker.startInScan=false
     if(document.getElementById('early-broker'))return
@@ -24,8 +29,7 @@
     stage.append(holder)
     window.jarvisBroker.mount(holder,null,true)
   }
-  my.addEventListener('click',openEarly)
-  scan.addEventListener('click',openScan)
+  dock.addEventListener('click',choose)
   if(window.jarvisBroker.startInFutu)openEarly()
   const fallback=()=>{
     stopEarly()

@@ -184,3 +184,93 @@ def test_archived_independent_evidence_keeps_dates_and_literals(tmp_path):
         reconcile_filings(latest, older, source["day"])[0]["excerpt"]
         == older[0]["excerpt"]
     )
+
+
+def test_timeout_retries_the_same_page_without_skipping_any_symbol(monkeypatch):
+    from app import market_scanner as m
+
+    attempts, waits = [], []
+    symbols = ["AAA", "BBB", "CCC"]
+    monkeypatch.setattr(m, "history_dir", lambda: None)
+    monkeypatch.setattr(m, "listed_equities", lambda: dict.fromkeys(symbols, {}))
+    monkeypatch.setattr(m.time, "sleep", waits.append)
+
+    def page(query, size, offset, **kwargs):
+        attempts.append(offset)
+        if offset == 1 and attempts.count(1) == 1:
+            raise TimeoutError()
+        return dict(
+            total=3,
+            quotes=[
+                dict(
+                    symbol=symbols[offset],
+                    regularMarketPrice=30,
+                    marketCap=10000000,
+                    regularMarketTime=1800000000,
+                )
+            ],
+        )
+
+    monkeypatch.setattr(m.yf, "screen", page)
+    result = m.scan_all_us_exchange_equities()
+    assert attempts == [0, 1, 1, 2] and waits == [1]
+    assert result["pages_fetched"] == 3
+    assert result["quote_repair"]["page_retries"] == 1
+    assert result["quote_recovery"] is None
+    assert set(result["decisions"]) == set(symbols)
+
+
+def test_screener_gives_up_across_pages_and_never_uses_a_partial_list(monkeypatch):
+    import pytest
+    from app import market_scanner as m
+    from app import session_quotes
+
+    attempts, waits = [], []
+    monkeypatch.setattr(m, "listed_equities", lambda: {"X": {}})
+    monkeypatch.setattr(session_quotes, "recover_quotes", lambda *a: None)
+    monkeypatch.setattr(m.time, "sleep", waits.append)
+
+    def unavailable(query, size, offset, **kwargs):
+        attempts.append(offset)
+        if attempts.count(offset) == 1:
+            raise TimeoutError()
+        return dict(total=4, quotes=[dict(symbol=str(offset))])
+
+    monkeypatch.setattr(m.yf, "screen", unavailable)
+    with pytest.raises(TimeoutError):
+        m.scan_all_us_exchange_equities()
+    assert attempts == [0, 0, 1, 1, 2] and waits == [1, 2]
+
+
+def test_screener_does_not_retry_throttling_or_validation_errors(monkeypatch):
+    import pytest
+    from app import market_scanner as m
+    from app import session_quotes
+
+    calls = []
+    monkeypatch.setattr(m, "listed_equities", lambda: {"X": {}})
+    monkeypatch.setattr(session_quotes, "recover_quotes", lambda *a: None)
+    monkeypatch.setattr(m.time, "sleep", lambda _: pytest.fail("unexpected retry"))
+
+    class Timeout(Exception):
+        pass
+
+    assert m._transient_screener_error(Timeout())
+    busy = Timeout()
+    busy.response = SimpleNamespace(status_code=503, headers={})
+    assert m._transient_screener_error(busy)
+    busy.response.headers["Retry-After"] = "45"
+    quota = Timeout()
+    quota.response = SimpleNamespace(status_code=429)
+    denied = Timeout()
+    denied.code = 403
+    for error in (quota, denied, busy, Timeout("Too Many Requests"), ValueError()):
+
+        def reject(*args, **kwargs):
+            calls.append(True)
+            raise error
+
+        monkeypatch.setattr(m.yf, "screen", reject)
+        with pytest.raises(type(error)):
+            m.scan_all_us_exchange_equities()
+    assert len(calls) == 5

@@ -304,6 +304,20 @@ def _upsert_provider_result(conn: sqlite3.Connection, res: Any) -> None:
         )
 
 
+def _transient_screener_error(error: Exception) -> bool:
+    """Retry a timed-out page or a temporary gateway error, never a quota response."""
+    response = getattr(error, "response", None)
+    status = getattr(response, "status_code", None) or getattr(error, "code", None)
+    if status == 429 or is_limited(error) or is_limited(type(error).__name__):
+        return False
+    headers = getattr(response, "headers", None) or {}
+    if any(str(k).lower() == "retry-after" for k in headers):
+        return False
+    if isinstance(status, int) and status >= 400:
+        return status in (408, 500, 502, 503, 504)
+    return isinstance(error, TimeoutError) or "timeout" in type(error).__name__.lower()
+
+
 def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
     """
     PASS 1 — GENUINE 100% FULL-MARKET US EQUITY SWEEP.
@@ -354,11 +368,20 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
     offset = 0
     pages = 0
     total_reported = 0
+    page_retries = 0
     recovery=None
     while True:
         try:
             res = yf.screen(query, size=250, offset=offset, sortField="intradaymarketcap", sortAsc=False)
         except Exception as error:
+            # Two extra calls across the entire sweep. Advance neither the
+            # offset nor the page count until this exact page has arrived.
+            if page_retries < 2 and _transient_screener_error(error):
+                page_retries += 1
+                logging.warning("Screener offset %d: %s, retry %d/2",
+                                offset, type(error).__name__, page_retries)
+                time.sleep(2 ** (page_retries - 1))
+                continue
             from app.session_quotes import recover_quotes
             restored=recover_quotes(roster,_now_utc())
             if not restored:raise
@@ -391,7 +414,7 @@ def scan_all_us_exchange_equities(live_network: bool = True) -> dict[str, Any]:
     current_day=days.most_common(1)[0][0] if days else None
     from app.session_quotes import restore_fields, screen_gaps, LIQUID, TECH, VALUE
     restored = {} if recovery else restore_fields(roster,quotes,current_day.isoformat() if current_day else None,history_dir())
-    repair = dict(calls=0, retries=0, limited=0, failures=0, restored=len(restored), refreshed=0)
+    repair = dict(calls=0, retries=0, page_retries=page_retries, limited=0, failures=0, restored=len(restored), refreshed=0)
     from app.session_quotes import repair_order, chart_fields
     attempted = set()
     missing = repair_order((roster.keys() - quotes.keys()) | {

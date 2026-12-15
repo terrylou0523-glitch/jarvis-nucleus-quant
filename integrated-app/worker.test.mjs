@@ -731,3 +731,29 @@ test('same-tab PKCE still completes directly; cancellation does not grant access
  assert.equal((await statusOf()).scope,'quote:read trade:read')
  assert.equal(n,1)
 })
+
+test('only allow-listed public chart versions may recover a mixed release',async()=>{
+ const {gzipSync}=await import('node:zlib')
+ const root='https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/'
+ const good='a'.repeat(64),missing='b'.repeat(64),other='c'.repeat(64)
+ const calls=[]
+ const chart=version=>app.fetch(new Request(origin+'/charts?query=private',{
+   headers:{'X-Jarvis-Chart-Version':version,'oai-authenticated-user-id':'not-for-public-data',Cookie:'session=private'}
+ }),env)
+ globalThis.fetch=async(url,options)=>{
+   calls.push(url)
+   assert.deepEqual(options.headers,{'Accept-Encoding':'identity'})
+   assert.equal(options.redirect,'manual')
+   if(url===root+'scan-status.json')return Response.json({format:1,revisions:[other,good]})
+   assert.equal(url,root+'chart-revisions/'+good+'.json.gz')
+   return new Response(gzipSync(JSON.stringify({version:good,charts:{}})))
+ }
+ assert.equal((await chart('US.AAPL')).status,400)
+ assert.equal((await chart('../bad')).status,400)
+ assert.deepEqual(calls,[])
+ assert.equal((await chart(missing)).status,409)
+ assert.deepEqual(calls,[root+'scan-status.json'])
+ assert.equal((await (await chart(good)).json()).version,good)
+ assert.deepEqual(calls,[root+'scan-status.json',root+'scan-status.json',
+   root+'chart-revisions/'+good+'.json.gz'])
+})

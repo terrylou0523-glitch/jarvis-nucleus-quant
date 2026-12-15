@@ -513,8 +513,21 @@ export default {
      // identity header, or brokerage credential to the publication service.
      if(get && (path==='/snapshot'||path==='/charts')){
        const options={headers:{'Accept-Encoding':'identity'}}
+       let object=path==='/snapshot'?'jarvis-main.json.gz':'jarvis-charts.json.gz'
+       const wanted=path==='/charts'?request.headers.get('X-Jarvis-Chart-Version'):null
+       if(wanted!==null){
+         // Only a confirmed public digest from this release catalog can
+         // select an archive. No caller-provided query or header goes upstream.
+         check(/^[a-f0-9]{64}$/.test(wanted),'version',400)
+         const manifest=await checkedFetch(RESEARCH_ROOT+'scan-status.json',options)
+         const catalog=await manifest.json()
+         const version=catalog?.format===1&&Array.isArray(catalog.revisions)&&
+           catalog.revisions.slice(0,3).find(id=>id===wanted)
+         check(version,'version',409)
+         object='chart-revisions/'+version+'.json.gz'
+       }
        let r
-       try{r=await checkedFetch(RESEARCH_ROOT+(path==='/snapshot'?'jarvis-main.json.gz':'jarvis-charts.json.gz'),options)}
+       try{r=await checkedFetch(RESEARCH_ROOT+object,options)}
        catch(e){
          if(path!=='/snapshot'||e.message!=='upstream')throw e
          r=await checkedFetch(RESEARCH_ROOT+'jarvis-data.json.gz',options)

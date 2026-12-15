@@ -396,6 +396,22 @@
     .breadth-scale{display:flex;height:7px;overflow:hidden;border-radius:5px;background:linear-gradient(to right,var(--gain) var(--up),var(--loss) var(--up))}
     .breadth-key{font-size:.875rem;color:#bdd0e0;margin:7px 0 11px}
     .breadth-key b{font-weight:600;margin-left:2px}
+    .scan-health{font-size:.875rem;line-height:1.6;color:var(--quiet);border-top:1px solid var(--line)}
+    .scan-health>summary{list-style:none;display:flex;align-items:center;gap:5px 8px;flex-wrap:wrap;min-height:45px;padding:7px 0;cursor:pointer}
+    .scan-health>summary::-webkit-details-marker{display:none}
+    .scan-health>summary span{flex:1 1 auto}
+    .scan-health>summary b{color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+    .scan-health>summary:after{content:"";height:7px;width:7px;border-bottom:1.5px solid #95adbd;border-right:1.5px solid #95adbd;transform:rotate(45deg);margin:0 4px 4px 1px}
+    .scan-health[open]>summary:after{transform:rotate(225deg);margin-top:7px}
+    .scan-badge{color:#5ce5bf;font-weight:600}
+    .scan-badge[data-caution=true],.scan-info .scan-note{color:#ffd18a}
+    .scan-info{padding-bottom:10px}
+    .scan-info .scan-note{margin-bottom:9px}
+    .scan-info dl{margin-bottom:9px}
+    .scan-info dl div{display:flex;justify-content:space-between;align-items:baseline;gap:1px 9px;flex-wrap:wrap;padding:5px 0}
+    .scan-info dd{color:var(--ink);font-size:.9375rem;font-variant-numeric:tabular-nums}
+    .scan-info .rule-link{margin-top:6px}
+    .scan-health>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     .market-explain{padding-top:4px;border-top:1px solid #263b51;font-size:.875rem;color:#c0d3e3;margin-bottom:-5px}
     .market-explain p{padding:4px 0;line-height:1.6}
     .market-explain summary span{color:var(--quiet);margin-left:auto;font-size:.8125rem}
@@ -895,7 +911,6 @@
 
       const META = window.__META__;
       const STOCKS = window.__STOCKS__;
-      const SCHED_KEY = 'jarvis_daily_sched_v3';
       const USER_PORT_KEY = 'jarvis_user_portfolio_v3';
 
       const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -904,35 +919,6 @@
       function localTodayStr() {
         const d = new Date();
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      }
-
-      function computeNextMs(freqMode) {
-        const hrs = freqMode === 'TWICE_DAILY' ? 12 : (freqMode === 'EVERY_6H' ? 6 : 24);
-        return Date.now() + hrs * 3600 * 1000;
-      }
-
-      function loadScheduler() {
-        const srv = META.scanner_status?.schedule || {};
-        const def = {
-          enabled: true,
-          freqMode: srv.frequency_mode || 'DAILY_CLOSE',
-          lastScanDate: META.as_of_date || localTodayStr(),
-          nextScanMs: computeNextMs(srv.frequency_mode || 'DAILY_CLOSE'),
-          scansToday: Math.max(1, Number(srv.scans_completed_today || 1)),
-          minRs: 70,
-          reqForensic: true,
-          reqStage2: true,
-          history: (META.scanner_status?.recent_runs || []).slice(0, 4).map((r) => ({
-            time: (r.completed_at || '').slice(11, 19) || 'AUTO',
-            trigger: r.trigger_type,
-            scanned: r.liquid_universe_count,
-            prime: r.prime_resonance_count,
-          })),
-        };
-        try {
-          const raw = localStorage.getItem(SCHED_KEY);
-          return raw ? { ...def, ...JSON.parse(raw) } : def;
-        } catch { return def; }
       }
 
       function emptyUserPortfolio() {
@@ -965,7 +951,6 @@
         tab: 'core',            // core | scan | stock | my | auto
         monthSectors: false,
         coreSubTab: 'nucleus',  // nucleus | macro
-        coreSchedOpen: false,
         auditOpen: false,
         newsFilter: 'ALL',      // ALL | BEARISH | BULLISH
         macroBriefOpen: false,
@@ -1011,7 +996,6 @@
         sysPortfolios: clone(META.system_portfolios || {}),
         backtest: clone(META.backtest || {}),
         // Scanner
-        scheduler: loadScheduler(),
         sweepWave: 0,
         funnel: null,
         banner: '',
@@ -1041,10 +1025,6 @@
       const mismatches=new Set();
       const verifiedClose=(ticker,row)=>!!(row?.price>0 && row.quote_hold===false &&
         row.quote_date===META.as_of_date && META.full_market_audit?.session_confirmed===true && !mismatches.has(ticker));
-      function saveScheduler() {
-        try { localStorage.setItem(SCHED_KEY, JSON.stringify(STATE.scheduler)); } catch {}
-      }
-
       // Populate ticker datalist for personal holding input
       const dl = document.getElementById('ticker-datalist');
       if (dl) {
@@ -1382,10 +1362,6 @@
           forensic: funnel.forensic_pass_count || 0, prime: funnel.prime_resonance_count || 0,
           valBuy: funnel.value_buy_count || 0, vcpReady: funnel.vcp_ready_count || 0,
         };
-        const schedule = META.scanner_status?.schedule || {};
-        Object.assign(STATE.scheduler,{scansToday:schedule.scans_completed_today || 0,lastScanDate:schedule.last_scan_date,
-          nextScanMs:Date.parse(schedule.next_scan_at || ''),history:(META.scanner_status?.recent_runs || []).map(r=>({
-            time:r.completed_at,trigger:r.trigger_type,scanned:r.sec_exchange_total,prime:r.prime_resonance_count}))});
       }
       syncScanSummary();
 
@@ -2123,6 +2099,75 @@
       }
 
 
+      function scanClock(){
+        const h=META.scan_health,run=META.scanner_status?.latest_run,a=META.full_market_audit||{};
+        const stamp=value=>{
+          if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value))return 0;
+          const n=Date.parse(value);
+          return n>0&&new Date(n).toISOString().replace('.000Z','Z')===value?n:0;
+        };
+        const now=Date.now(),done=stamp(run?.completed_at),start=stamp(run?.started_at);
+        const legacy=!h;
+        const valid=!!(start&&done>=start&&done<=now+5*60000&&run.universe_scope==='US_FULL_MARKET'&&
+          (legacy||(h.session===META.as_of_date&&done===stamp(h.completed_at)&&start===stamp(h.started_at))));
+        const ready=valid&&(legacy||h.ready===true)&&a.ranking_ready===true&&a.session_confirmed===true&&
+          a.quote_reference_session===META.as_of_date&&!a.quote_recovery;
+        const next=valid&&stamp(h?.next_at)>start?stamp(h.next_at):0;
+        const old=stamp(h?.last_ready_at),auto=stamp(h?.last_scheduled_at);
+        const last=ready?done:valid&&old&&old<start?old:0;
+        const pending=next>0&&now>=next;
+        const grace=Number.isInteger(h?.grace_minutes)&&h.grace_minutes>0&&h.grace_minutes<=90?h.grace_minutes:45;
+        const late=pending&&now-next>=grace*60000;
+        const status=!valid?'時間待核實':late?'已過目標時間':!ready?'資料待補':pending?'等候更新':
+          !next?'已記錄':h.catch_up?'已補掃':'已完成';
+        const source=valid&&({schedule:'定時排程',push:'程式更新',workflow_dispatch:'手動啟動'})[h?.trigger];
+        return {valid,ready,last,next,pending,late,status,grace,done:valid?done:0,
+          auto:valid&&auto<=done?auto:0,source:typeof source==='string'?source:'未有來源紀錄',
+          attempt:valid&&Number.isSafeInteger(h?.attempt)&&h.attempt>0?h.attempt:1};
+      }
+
+      function scanHK(ms,long=false){
+        if(!ms)return '未有紀錄';
+        const t=new Date(ms+8*3600000).toISOString();
+        return t.slice(long?0:5,10).replaceAll('-','/')+' '+t.slice(11,16);
+      }
+
+      function scanPanel(audit=false){
+        const c=scanClock(),a=META.full_market_audit||{};
+        const count=n=>Number.isSafeInteger(n)&&n>=0?n.toLocaleString('en-US'):'—';
+        const type=c.source+(c.attempt>1?' · 第 '+c.attempt+' 次嘗試':'');
+        return `<details class="scan-health" id="scan-health"${audit?' open':''}>
+          <summary><span>上次成功掃描 <b>${scanHK(c.last)}</b></span>
+            <strong class="scan-badge" data-caution="${!c.ready||c.pending}">${c.status}</strong></summary>
+          <div class="scan-info">
+            <p class="scan-note"${c.pending?'':' hidden'}>${c.late?'呢一頁未收到新結果。可重新載入，核對有冇新一輪發佈。':'已到目標時段，等候新一輪發佈。'}</p>
+            ${!c.ready?'<p class="scan-note">今輪收市或資料覆蓋未核實，唔會當成成功更新。</p>':''}
+            <dl>
+              <div><dt>本輪完成 · 香港時間</dt><dd>${scanHK(c.done,true)}</dd></div>
+              <div><dt>觸發方式</dt><dd>${type}</dd></div>
+              <div><dt>上次定時掃描成功</dt><dd>${scanHK(c.auto)}</dd></div>
+              <div><dt>美股收市日</dt><dd>${esc(META.as_of_date||'待核實')}</dd></div>
+              <div><dt>全市場檢查</dt><dd>${count(a.total_exchange_equities)} 隻</dd></div>
+              <div><dt>有效報價</dt><dd>${count(a.tickers_actually_evaluated)} 隻</dd></div>
+              <div><dt class="scan-next">${c.pending?'待更新時段':'下次目標'}</dt><dd>${scanHK(c.next)}</dd></div>
+            </dl>
+            <p>香港時間周二至六 06:30、08:00、12:00、17:00，周一至五 21:00。排程有機會延遲，逾 ${c.grace} 分鐘會提示。毋須開住程式。</p>
+            ${audit?'':'<button id="scan-details" type="button" class="rule-link">查看掃描紀錄</button>'}
+          </div>
+        </details>`;
+      }
+
+      function refreshScanClock(){
+        const panel=document.getElementById('scan-health');
+        if(!panel)return;
+        const c=scanClock(),badge=panel.querySelector('.scan-badge'),note=panel.querySelector('.scan-note');
+        badge.textContent=c.status;
+        badge.dataset.caution=String(!c.ready||c.pending);
+        panel.querySelector('.scan-next').textContent=c.pending?'待更新時段':'下次目標';
+        note.hidden=!c.pending;
+        note.textContent=c.late?'呢一頁未收到新結果。可重新載入，核對有冇新一輪發佈。':'已到目標時段，等候新一輪發佈。';
+      }
+
       function dashboard(a,macro,rk) {
         const board=priorityList();
         const verified=board.signal;
@@ -2154,6 +2199,7 @@
               ${a.intraday?'<p class="quiet">盤中只作參考，升跌家數及排名沿用上次收市。</p>':''}
               ${breadthReady?`<div class="breadth-scale" style="--up:${100*adv/(adv+dec)}%" aria-hidden="true"></div>
                 <div class="breadth-key"><span>上升 <b class="gain">${adv.toLocaleString()}</b></span><span>下跌 <b class="loss">${dec.toLocaleString()}</b></span></div>`:''}
+              ${scanPanel()}
               ${verified?regimeCard(a):'<p class="caution-line">市況未核實，暫停自動排名。</p>'}
               ${wyHome()}
             </section>
@@ -2191,6 +2237,7 @@
         bindWyHome();
         const byId=k=>document.getElementById(k);
         byId('all-picks').onclick=()=>byId('nav-scan').click();
+        byId('scan-details').onclick=()=>byId('core-sub-audit').click();
         byId('home-strategy')?.addEventListener('click',openCurrentStrategy);
         if(byId('urgent-risk'))byId('urgent-risk').onclick=()=>{
           STATE.tab='my';STATE.mySubTab='shield';STATE.banner='';render();
@@ -2216,7 +2263,7 @@
 
 
       function renderCore() {
-        const f = STATE.funnel, sc = STATE.scheduler;
+        const f = STATE.funnel;
         const rk = computeUserRisk();
         const audit = META.full_market_audit || {};
         // Offline fixtures are useful for development but are not market data.
@@ -2336,31 +2383,14 @@
               ` : ''}
             </section>
 
-            <!-- One-Tap Sweep + Collapsible Daily Auto-Scan Drawer -->
+            <!-- Published coverage and the next Hong Kong scan target -->
             <section class="hud-card p-3 space-y-2.5">
               <button id="btn-market-sweep" type="button" class="w-full py-2.5 rounded-xl text-xs font-bold btn-gold">
                 重新載入已發佈數據
               </button>
 
-              <a class="block text-center text-xs text-[#00e5ff]" href="https://github.com/terrylou0523-glitch/jarvis-nucleus-quant/actions/workflows/daily-scan-and-deploy.yml" target="_blank" rel="noopener">啟動新一輪全市場掃描（GitHub Actions）</a>
-              <button id="btn-toggle-sched" type="button" class="w-full flex items-center justify-between px-2 py-1 text-xs font-mono text-[#84a9c9]">
-                <span>掃描時間表</span>
-                <span class="text-[#00e5ff]"><span id="auto-countdown">--:--:--</span> ${STATE.coreSchedOpen ? '▴' : '▾'}</span>
-              </button>
-
-              ${STATE.coreSchedOpen ? `
-                <div class="space-y-2.5 pt-2 border-t border-[#00e5ff]/20 text-xs font-mono">
-                  <div class="grid grid-cols-5 gap-1 text-center tabular-nums">
-                    <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">全美</div><strong class="text-[#00f5a0]">${evalCount}</strong></div>
-                    <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">深度</div><strong class="text-[#00e5ff]">${f.scanned}</strong></div>
-                    <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">多頭</div><strong class="text-[#00e5ff]">${f.st2}</strong></div>
-                    <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">排雷</div><strong class="text-[#ffb020]">${f.forensic}</strong></div>
-                    <div class="hud-sub p-1.5"><div class="text-[#84a9c9]">共振</div><strong class="text-[#00f5a0]">${f.prime}</strong></div>
-                  </div>
-                  <p>香港時間周二至六 06:30 全市場掃描，08:00、12:00、17:00 補掃。周一至五 21:00 更新盤前風險及新聞。實際時間視乎 GitHub 排程。</p>
-                  <div class="text-[#84a9c9]">伺服器快照所記錄的當日執行次數：<strong class="text-[#00f5a0]">${sc.scansToday} 次</strong> · 上次：${esc(sc.history[0]?.time || '—')} (${esc(sc.history[0]?.trigger || 'AUTO')})</div>
-                </div>
-              ` : ''}
+              <a class="block text-center text-xs text-[#00e5ff]" href="https://github.com/terrylou0523-glitch/jarvis-nucleus-quant/actions/workflows/daily-scan-and-deploy.yml" target="_blank" rel="noopener">查看 GitHub 執行紀錄或手動掃描</a>
+              ${scanPanel(true)}
             </section>
           `;
         } else {
@@ -2620,7 +2650,6 @@
         if (STATE.coreSubTab === 'nucleus') {
           bindDashboard(macro);
         } else if(STATE.coreSubTab==='audit'){
-          updateCountdown();
           const refresh=document.getElementById('btn-market-sweep');
           if(window.jarvisBroker||location.hostname.endsWith('github.io'))refresh.onclick=()=>location.reload();
           else refresh.textContent='執行新一輪掃描';
@@ -2631,10 +2660,6 @@
           document.querySelectorAll('.disc-stock-btn').forEach((b) => b.addEventListener('click', () => {
             openStockDossier(b.dataset.ticker, 'biz');
           }));
-          document.getElementById('btn-toggle-sched')?.addEventListener('click', () => {
-            STATE.coreSchedOpen = !STATE.coreSchedOpen;
-            renderCore();
-          });
         } else {
           if (animId) { cancelAnimationFrame(animId); animId = null; }
           document.getElementById('btn-gen-macro-brief')?.addEventListener('click', () => {
@@ -3428,6 +3453,7 @@
           mm: '先看上升趨勢與波幅收縮，再按 VCP 分數及相對強度排序。',
         };
         const warnings = [];
+        if(scanClock().late)warnings.push('呢一頁仍然係上次掃描結果，請核對更新時間。');
         if (audit?.intraday) warnings.push('盤中只作初篩，下方評分沿用收市資料。');
         if (audit?.quote_recovery) warnings.push('即時來源暫時無法使用，已重篩同日收市資料。');
         if (!auto&&!wy) {
@@ -3627,8 +3653,20 @@
       let chartLoad;
       function ensureCharts(){
         if(!META.chart_version || chartLoad) return;
-        chartLoad=fetch('/charts',{cache:'no-store'}).then(r=>r.json()).then(data=>{
-          if(data.version!==META.chart_version||!data.charts)throw new Error('snapshot');
+        const getCharts=async version=>{
+          const options={cache:'no-store'};
+          if(version)options.headers={'X-Jarvis-Chart-Version':version};
+          const response=await fetch('/charts',options);
+          if(!response.ok)throw new Error('charts');
+          return response.json();
+        };
+        chartLoad=getCharts().then(async data=>{
+          // A deployment can reach two CDN paths at different times. Only
+          // request the public batch ID, never a stock or an account.
+          if(data?.version!==META.chart_version&&/^[a-f0-9]{64}$/.test(META.chart_version)){
+            data=await getCharts(META.chart_version);
+          }
+          if(data?.version!==META.chart_version||!data?.charts)throw new Error('snapshot');
           for(const [ticker,item] of Object.entries(data.charts)){
             if(Object.hasOwn(STOCKS,ticker))Object.assign(STOCKS[ticker],{bars:item.bars,waves:item.waves,barDates:item.barDates,wyBars:item.wyBars});
           }
@@ -3961,7 +3999,7 @@
       // These pages inspect the published route. Looking at another model cannot change it.
       function observationOnly(board){
         const a=META.full_market_audit||{};
-        return !board.signal||!!board.pending||!board.items.length||!!a.quote_recovery||!!a.intraday||
+        return !board.signal||!!board.pending||!board.items.length||!!a.quote_recovery||!!a.intraday||scanClock().late||
           a.entry_ready!==true||META.risk_dashboard?.regime?.new_entries_allowed!==true;
       }
 
@@ -3987,6 +4025,7 @@
         const risk=Number.isFinite(multiplier)&&multiplier>=0&&multiplier<=1
           ?(multiplier===.5?'減半':multiplier===1?'正常':'平日嘅 '+num(multiplier*100)+'%'):'待核實';
         const tip=board.pending||!board.items.length?board.reason:
+          scanClock().late?'上次掃描已過更新時間，請先核對首頁紀錄。':
           (a.intraday?'盤中只作參考，排名沿用上次收市。':hold?'未確認新買點，先核對風險。':'開倉前仍要核對止蝕同倉位。');
         return `<section id="current-strategy" class="hud-card rule-card" data-side="${signal?.side||'UNKNOWN'}" aria-labelledby="rule-title">
           <div class="rule-label"><span>自動切換</span><span>${signal?esc(signal.day)+' · '+earlier:'未有已核實收市'}</span></div>
@@ -5469,16 +5508,8 @@
         document.querySelectorAll('.sys-open-btn').forEach((b) => b.addEventListener('click', () => openStockDossier(b.dataset.openTicker, 'plan')));
       }
 
-      function updateCountdown() {
-        const el = document.getElementById('auto-countdown');
-        if (!el) return;
-        const sc = STATE.scheduler;
-        if (!sc.enabled) { el.textContent = '已暫停'; return; }
-        const sec = Math.max(0, Math.floor((Number(sc.nextScanMs || Date.now()) - Date.now()) / 1000));
-        el.textContent = `T-${String(Math.floor(sec / 3600)).padStart(2, '0')}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
-      }
-
-      setInterval(updateCountdown,1000);
+      setInterval(refreshScanClock,60000);
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshScanClock();});
 
       function render() {
         syncHeader();

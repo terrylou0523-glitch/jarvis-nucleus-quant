@@ -537,6 +537,15 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         "macro_brief": macro_brief,
     }
 
+    context_path = os.environ.get("JARVIS_SCAN_CONTEXT")
+    if live_network and context_path:
+        from app.scan_clock import last_close, parse, receipt
+
+        context = json.loads(Path(context_path).read_text())
+        start = parse(scanner_status["latest_run"]["started_at"])
+        meta_payload["scan_health"] = receipt(
+            meta_payload, context["trigger"], context["prior"], context["attempt"], last_close(start)
+        )
     static_dir = BACKEND_DIR / "app" / "static"
     out_dir.mkdir(parents=True, exist_ok=True)
     if static_dir.resolve() != out_dir.resolve():

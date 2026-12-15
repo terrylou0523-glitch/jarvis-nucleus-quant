@@ -347,6 +347,8 @@ test('regime research separates ETF holdout and paper stocks, no broker read',as
 
 function mockClose(w, side) {
   const meta=w.__META__, day=meta.as_of_date
+  // This fixture replaces the published batch and has no live schedule.
+  delete meta.scan_health
   const signal={rule:'E',day,side,close:side==='BULL'?105:95,sma200:100}
   Object.assign(meta.risk_dashboard.regime,{
     signal,market_side:side,regime_verified:true,new_entries_allowed:true,
@@ -1464,4 +1466,101 @@ test('a close without paper history or stress matrices still opens the daily str
   assert.match(el('lab-stress').textContent,/未有壓力測試數據/)
   assert.equal(el('btn-rerun-mc'),null)
   assert.deepEqual(errors,[])
+})
+
+function setPublishedClock(w) {
+  const m=w.__META__
+  const times={started_at:'2026-12-15T22:37:00Z',completed_at:'2026-12-15T22:42:26Z'}
+  m.scanner_status.latest_run={...times,universe_scope:'US_FULL_MARKET'}
+  Object.assign(m.full_market_audit,{ranking_ready:true,quote_recovery:null,session_confirmed:true,quote_reference_session:m.as_of_date})
+  m.scan_health={...times,ready:true,trigger:'schedule',session:m.as_of_date,attempt:1,
+    last_ready_at:times.completed_at,last_scheduled_at:times.completed_at,
+    next_at:'2026-12-16T00:00:00Z',target_at:'2026-12-15T22:30:00Z',catch_up:false}
+  w.Date.now=()=>Date.parse('2026-12-15T22:48:00Z')
+  return m.scan_health
+}
+test('home scan receipt uses HK time, distinguishes publication from session and marks a delayed update without a broker call',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  const h=setPublishedClock(w)
+  el('nav-core').click()
+  const panel=el('scan-health')
+  assert.equal(panel.open,false)
+  assert.match(panel.querySelector('summary').textContent,/上次成功掃描 12\/16 06:42/)
+  assert.match(panel.textContent,/定時排程/)
+  assert.match(panel.textContent,/12\/16 08:00/)
+  assert.equal(panel.querySelector('.scan-badge').textContent,'已完成')
+  assert.equal(panel.querySelector('.scan-note').hidden,true)
+  // jsdom starts in a hidden document. Model the user returning to the app.
+  Object.defineProperty(d,'hidden',{value:false,configurable:true})
+  w.Date.now=()=>Date.parse('2026-12-16T00:17:00Z')
+  d.dispatchEvent(new w.Event('visibilitychange'))
+  assert.equal(panel.querySelector('.scan-badge').textContent,'等候更新')
+  w.Date.now=()=>Date.parse('2026-12-16T00:46:00Z')
+  d.dispatchEvent(new w.Event('visibilitychange'))
+  assert.equal(panel.querySelector('.scan-badge').textContent,'已過目標時間')
+  assert.equal(panel.querySelector('.scan-note').hidden,false)
+  panel.querySelector('summary').click()
+  el('scan-details').click()
+  assert.equal(el('core-sub-audit').getAttribute('aria-pressed'),'true')
+  assert.equal(el('scan-health').open,true)
+  assert.equal(el('auto-countdown'),null)
+  el('nav-scan').click()
+  assert.match(el('jarvis-scroll').textContent,/上次掃描結果/)
+  h.trigger='push';h.attempt=2;h.last_scheduled_at='2026-12-15T09:09:00Z'
+  el('nav-core').click()
+  assert.match(el('scan-health').textContent,/程式更新 · 第 2 次嘗試/)
+  assert.match(el('scan-health').textContent,/12\/15 17:09/)
+  assert.deepEqual(calls.map(x=>x.path),['/snapshot'])
+  assert.deepEqual(errors,[])
+})
+
+test('a partial, malformed or future receipt cannot label unverified data a successful automatic scan',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  const h=setPublishedClock(w)
+  const refresh=()=>{el('nav-core').click();return el('scan-health').querySelector('summary').textContent}
+  h.trigger='workflow_dispatch';h.ready=false;h.last_ready_at='2026-12-15T13:04:00Z'
+  assert.match(refresh(),/12\/15 21:04/)
+  assert.match(refresh(),/資料待補/)
+  assert.match(el('scan-health').textContent,/手動啟動/)
+  h.ready=true;h.catch_up=true
+  assert.match(refresh(),/已補掃/)
+  h.completed_at='2030-01-01T01:30:00Z'
+  assert.match(refresh(),/未有紀錄/)
+  assert.match(refresh(),/時間待核實/)
+  delete w.__META__.scan_health
+  assert.match(refresh(),/已記錄/)
+  w.__META__.scanner_status.latest_run.completed_at='not-a-date'
+  assert.match(refresh(),/時間待核實/)
+  assert.equal(d.querySelector('.scan-badge').dataset.caution,'true')
+  assert.deepEqual(calls.map(x=>x.path),['/snapshot'])
+  assert.deepEqual(errors,[])
+})
+
+test('a stale CDN chart triggers one digest-only recovery and a second mismatch is rejected',async()=>{
+  for(const match of [true,false]){
+    const {w,d,el,calls,errors}=await simulate()
+    try{
+      wyMock(w)
+      const wanted='1'.repeat(64),wrong='2'.repeat(64),paths=[]
+      w.__META__.chart_version=wanted
+      const mock=w.__mockCharts
+      w.fetch=async(path,opts)=>{
+        assert.equal(path,'/charts')
+        paths.push(opts)
+        return Response.json({...mock,version:match&&opts.headers?wanted:wrong})
+      }
+      el('nav-scan').click();el('eng-wy').click()
+      d.querySelector('.wy-row[data-open-ticker="AAPL"]').click()
+      await wait();await wait()
+      assert.equal(paths.length,2)
+      assert.equal(paths[0].headers,undefined)
+      assert.deepEqual({...paths[1].headers},{'X-Jarvis-Chart-Version':wanted})
+      assert.equal(!!d.querySelector('#wy-stock svg'),match)
+      assert.equal(!!d.querySelector('.wy-reload'),!match)
+      assert.deepEqual(calls.map(x=>x.path),['/snapshot'])
+      assert.deepEqual(errors,[])
+    }finally{w.close()}
+  }
 })

@@ -40,7 +40,7 @@ async function simulate(route='',scope='quote:read trade:read',offline=false,mul
   const body=opts?.body?JSON.parse(opts.body):null
   calls.push({path,body})
   if(path==='/snapshot')return offline?Response.json({},{status:502}):Response.json(initial)
-  if(path==='/charts')return Response.json({version:initial.meta.chart_version,charts:{}})
+  if(path==='/charts')return Response.json(w.__mockCharts||{version:initial.meta.chart_version,charts:{}})
   if(path==='/market')return Response.json({stocks:{},confirmed:false})
   if(path==='/status')return Response.json({scope,csrf:'protected-value',saved:true,renewable:!!scope,until:scope?Date.now()+86400000:null})
   if(path==='/read'){
@@ -1025,4 +1025,154 @@ test('strategy is selectable while loading, and shortcuts and local trials do no
   assert.equal(el('hdr-regime-pill').textContent,'熊市防守')
   assert.equal(calls.some(c=>c.path==='/read'),false)
   assert.deepEqual(errors,[])
+})
+
+function wyMock(w){
+  const a=mockClose(w,'BEAR'),day=w.__META__.as_of_date
+  const days=[]
+  for(let stamp=Date.parse(day);days.length<90;stamp-=86400000){
+    const d=new Date(stamp)
+    if(d.getUTCDay()%6)days.unshift(d.toISOString().slice(0,10))
+  }
+  assert.equal(days[89],day)
+  const shape=close=>({phase:'-',trend:'DOWN',close,ret20:-4.21,dd40:-7.3,rv:.9,spread:.7,lo20:close*.9,hi20:close*1.1,sc:[true,false,false,true]})
+  const bars=close=>days.map(()=>[close,close*1.1,close*.9,close,1])
+  const etf=close=>({...shape(close),bars:bars(close)})
+  for(const x of Object.values(w.__STOCKS__)){delete x.wyBars;delete x.wyckoff}
+  const apple=w.__STOCKS__.AAPL, c=apple.row.price
+  Object.assign(apple.row,{quote_hold:false,quote_date:day})
+  const s=c*.9, r=c*1.1
+  apple.wyckoff={...shape(c),phase:'C',age:29,s,r,unit:c*.02,rel20:1.23,
+    events:[['SC',days[60],s,1.8,1.4],['AR',days[63],r,1.18,.95,days[62]],
+            ['ST',days[67],s*1.02,.8,.9],['HL',days[84],s*1.04,.92,.75]]}
+  a.quote_recovery=false
+  a.wyckoff={version:'wyckoff-1',day,ready:true,days,checked:4,usable:2,counts:{C:1,'-':1},
+    excluded:{HOLD:1,GAP:1},market:{SPY:etf(95),QQQ:etf(89),IWM:{error:'SHORT'}},
+    history:{...JSON.parse(readFileSync('../backend/app/wyckoff_history.json','utf8')),date:day},
+    missing:{ABSENT:'GAP'},extra:{UNRANK:{...shape(55),mcap:2e9}}}
+  w.__META__.chart_version='locked-version'
+  w.__mockCharts={version:'locked-version',charts:{AAPL:{wyBars:bars(c)}}}
+  return a
+}
+test('Wyckoff observes the market and non-shortlisted stocks, navigates and returns to the same filters',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  const a=wyMock(w),days=a.wyckoff.days
+  el('nav-scan').click()
+  const baseline=priorityCodes(d)
+  el('nav-core').click()
+  const home=el('wy-market')
+  assert.equal(home.open,false)
+  assert.equal(home.querySelector('svg'),null)
+  home.open=true
+  home.dispatchEvent(new w.Event('toggle'))
+  assert.equal(home.querySelector('[data-wy-etf="SPY"]').getAttribute('aria-pressed'),'true')
+  assert.match(el('wy-market-view').textContent,/未見結構/)
+  home.querySelector('[data-wy-etf="QQQ"]').click()
+  assert.match(home.querySelector('summary').textContent,/QQQ/)
+  assert.match(el('wy-market-view').textContent,/89\.00/)
+  assert.ok(el('wy-market-view').querySelector('svg'))
+  assert.match(el('wy-market-view').querySelector('.wy-history').textContent,/QQQ 過往.*吸籌/)
+  assert.match(el('wy-market-view').textContent,/344 組/)
+  assert.match(el('wy-market-view').textContent,/120 次仍然虧損/)
+  home.querySelector('[data-wy-etf="IWM"]').click()
+  assert.match(el('wy-market-view').textContent,/未夠 126 日/)
+  assert.equal(el('wy-market-view').querySelector('svg'),null)
+  el('wy-screen').click()
+  assert.equal(el('eng-wy').getAttribute('aria-pressed'),'true')
+  assert.equal(d.querySelectorAll('.wy-row').length,2)
+  assert.match(d.querySelector('details.wy-row').textContent,/UNRANK/)
+  assert.match(el('wy-screening').textContent,/2 隻資料不足/)
+  const search=el('scr-search')
+  search.value='ABSENT'
+  search.dispatchEvent(new w.Event('input'))
+  assert.match(el('scan-lookup').textContent,/ABSENT.*日線有缺漏/)
+  assert.equal(calls.some(c=>c.path==='./scan-index.json'),false)
+  search.value=''
+  search.dispatchEvent(new w.Event('input'))
+  assert.equal(el('scan-lookup').textContent,'')
+  const choose=(id,value)=>{el(id).value=value;el(id).dispatchEvent(new w.Event('change'))}
+  choose('wy-phase','C')
+  assert.equal(d.querySelectorAll('.wy-row').length,1)
+  choose('wy-age','5')
+  assert.equal(d.querySelector('.wy-row'),null)
+  choose('wy-age','20')
+  assert.equal(calls.filter(x=>x.path==='/charts').length,0)
+  d.querySelector('.wy-row[data-open-ticker="AAPL"]').click()
+  await wait()
+  assert.equal(el('dd-sub-wy').getAttribute('aria-pressed'),'true')
+  assert.ok(d.querySelector('#wy-stock svg'))
+  assert.match(el('wy-stock').textContent,/較高低位/)
+  assert.match(el('wy-stock').textContent,/跑贏 SPY 1\.23/)
+  assert.equal(d.querySelectorAll('.wy-event').length,4)
+  assert.equal(d.querySelectorAll('svg [data-wy-day]').length,4)
+  const range=d.querySelector('#wy-stock input[type="range"]')
+  assert.match(el('wy-stock').querySelector('.wy-history').textContent,/412 次有完整/)
+  d.querySelectorAll('#wy-stock button.wy-event')[1].click()
+  assert.equal(range.value,'63')
+  range.value='61'
+  range.dispatchEvent(new w.Event('input'))
+  assert.ok(range.getAttribute('aria-valuetext').includes(days[61]))
+  assert.ok(d.querySelector('.wy-quotes').textContent.includes(days[61]))
+  assert.equal(calls.filter(x=>x.path==='/charts').length,1)
+  el('dd-back').click()
+  assert.equal(el('wy-age').value,'20')
+  assert.equal(el('wy-phase').value,'C')
+  el('clear-priority').click()
+  assert.equal(el('wy-age').value,'0')
+  assert.equal(el('wy-phase').value,'ALL')
+  el('eng-priority').click()
+  assert.deepEqual(priorityCodes(d),baseline)
+  assert.ok(!calls.some(c=>c.path==='/read'))
+  assert.deepEqual(errors,[])
+})
+
+test('Wyckoff suppresses conflicting quotes, malformed confirmations and unverified sessions',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  const a=wyMock(w),item=w.__STOCKS__.AAPL,board=a.wyckoff
+  const refresh=()=>{el('nav-scan').click();el('eng-wy').click()}
+  const hit=()=>d.querySelector('.wy-row[data-open-ticker="AAPL"]')
+  refresh();assert.ok(hit())
+  for(const [obj,key,value] of [[item.row,'quote_hold',true],[item.row,'quote_date','2010-01-01'],
+    [item.wyckoff,'close',item.row.price*2],[item.wyckoff,'s',1],[item.wyckoff,'phase','D'],
+    [item.wyckoff.events[1],5,board.days[69]],[item.wyckoff.events[3],1,'2099-01-01']]){
+    const orig=obj[key]
+    obj[key]=value;refresh()
+    assert.equal(hit(),null)
+    obj[key]=orig
+  }
+  for(const [obj,key,value] of [[board,'version','other'],[board,'ready',false],[board.days,70,board.days[71]],
+    [board,'checked',33],[a,'quote_recovery',true],[a,'session_confirmed',false],
+    [a,'intraday',{day:board.day}],[a,'quote_reference_session','2000-01-01']]){
+    const orig=obj[key]
+    obj[key]=value;refresh()
+    assert.equal(hit(),null)
+    assert.equal(el('wy-phase'),null)
+    obj[key]=orig
+  }
+  refresh();assert.ok(hit())
+  assert.ok(!calls.some(c=>['/charts','/read'].includes(c.path)))
+  assert.deepEqual(errors,[])
+})
+
+test('Wyckoff never draws a different published chart or conflicting final close',async ()=>{
+  for(const change of ['version','price','ohlc']){
+    const {w,d,el,calls,errors}=await simulate()
+    try{
+      wyMock(w)
+      const mock=w.__mockCharts
+      if(change==='version')mock.version='next'
+      if(change==='price')mock.charts.AAPL.wyBars[89][3]*=1.02
+      if(change==='ohlc')mock.charts.AAPL.wyBars[10][2]*=3
+      el('nav-scan').click();el('eng-wy').click()
+      d.querySelector('.wy-row[data-open-ticker="AAPL"]').click()
+      await wait()
+      assert.ok(el('wy-stock'))
+      assert.equal(d.querySelector('#wy-stock svg'),null)
+      assert.ok(d.querySelector('.wy-reload'))
+      assert.equal(calls.filter(c=>c.path==='/charts').length,1)
+      assert.deepEqual(errors,[])
+    }finally{w.close()}
+  }
 })

@@ -19,7 +19,7 @@ def write_snapshot(out_dir, static_dir, meta_payload, stocks_payload):
     )
     # Two fixed cross-user assets. Never send a portfolio or a ticker to the CDN.
     chart_version = hashlib.sha256(snapshot.encode()).hexdigest()
-    chart_keys = ("bars", "barDates", "waves")
+    chart_keys = ("bars", "barDates", "waves", "wyBars")
     main_rows = {
         t: {k: v for k, v in row.items() if k not in chart_keys}
         for t, row in stocks_payload.items()

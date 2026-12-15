@@ -480,6 +480,7 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
                 r["research_action"]=r["action"]
                 if r["action"] in ("STRONG_BUY","ACTIONABLE_BUY"):
                     r["action"]="HOLD_MONITOR"
+        scan_res["ingestion"]["wyckoff_extra"] = {}
         # Optional paper research uses all exchange decisions before they are archived.
         # Its independent data availability never enables or disables real entry gates.
         try:
@@ -492,6 +493,11 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
             import logging
             logging.warning("P10 observation unavailable (%s)", type(exc).__name__)
             audit["p10"] = dict(version="P10-20261214", day=as_of, ready=False, issues=["NOT_AVAILABLE"])
+        # Independently label every exchange record and every current report.
+        # This never makes a new market request or changes an admission gate.
+        from app.wyckoff_watch import attach as attach_wyckoff
+        with get_connection() as research_conn:
+            attach_wyckoff(research_conn, scan_res, stocks_payload)
         from app.risk_watch import market_fallback
         market_fallback(audit, scan_res.get("ingestion") or {}, as_of, datetime.now(UTC))
         sys_ports, bt = publish_observations(out_dir,scan_res,stocks_payload,statements,marks,macro_overview)

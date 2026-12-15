@@ -110,6 +110,7 @@ def evaluate_market_regime(
     live_network: bool = True,
     override: str | None = None,
     as_of: str | None = None,
+    *, market_bars: dict | None = None,
 ) -> dict[str, Any]:
     """
     Evaluate Layer 1 Macro Market Regime using live SPY/QQQ/IWM/^VIX (with SQLite breadth fallback).
@@ -167,6 +168,14 @@ def evaluate_market_regime(
                         "vix_close": round(vix_close, 2),
                         "dist_days_20d": dist_days_20d,
                     }
+                    # Preserve actual ETF candles from this request only. Never
+                    # infer candles from the proxy values used on a degraded feed.
+                    if isinstance(dl.columns, pd.MultiIndex):
+                        from app.wyckoff_watch import capture
+                        data["_wyckoff_market"] = {
+                            k: capture(frame) for k, frame in
+                            (("SPY", spy_df), ("QQQ", qqq_df), ("IWM", iwm_df))
+                        }
                     _REGIME_CACHE["cutoff"] = cutoff
                     _REGIME_CACHE["ts"] = now_ts
                     _REGIME_CACHE["data"] = dict(data)
@@ -211,6 +220,9 @@ def evaluate_market_regime(
             "breadth_above_200sma_pct": above_200_pct,
         }
 
+    captured = data.pop("_wyckoff_market", {})
+    if market_bars is not None and live_network:
+        market_bars.update(captured)
     signal = data.get("signal")
     verified = bool(signal and data.get("regime_verified") and (not as_of or signal["day"] == as_of))
     automatic = "BULL_CONFIRMED" if verified and signal["side"]=="BULL" else "BEAR_DEFENSIVE"
@@ -886,7 +898,9 @@ def run_full_market_scan(
 
     sec_info = fetch_sec_exchange_universe(live_network=live_network)
     full_audit = scan_all_us_exchange_equities(live_network=live_network)
-    regime = evaluate_market_regime(conn, live_network=live_network, override=override, as_of=full_audit.get("quote_reference_session"))
+    market_bars = {}
+    regime = evaluate_market_regime(conn, live_network=live_network, override=override,
+                                    as_of=full_audit.get("quote_reference_session"), market_bars=market_bars)
     full_audit["spy_total"]=regime.get("spy_total")
     from app.trader_lab import trend_signal
     regime = dict(regime)
@@ -943,6 +957,7 @@ def run_full_market_scan(
             conn,batch_limit=batch_limit,extra_discovered=[r for r in candidates if r["ticker"] not in funds],
             session=session,ciks=ciks,disclosures=disclosures,
         )
+        ingest_stats["wyckoff_market"] = market_bars
         if p10_index and session in p10_index:
             ingest_stats["p10_index"] = p10_index
         ingest_stats["batch_tickers_attempted"]+=sum(r["ticker"] in funds for r in candidates)

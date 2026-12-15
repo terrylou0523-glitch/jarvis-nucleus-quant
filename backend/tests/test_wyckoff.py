@@ -1,0 +1,378 @@
+"""Wyckoff v1 synthetic price paths and publishing boundary tests."""
+
+import math
+from datetime import date, timedelta
+
+import pytest
+from app.wyckoff import WINDOW, Bar, replay
+
+
+def path(branch="spring", count=33, offset=0):
+    """All inputs are fixed. The trend weakens before SC at index 141 + offset."""
+    start = date(2011, 6, 1)
+    bars = []
+
+    def add(o, h, l, c, v=100):
+        d = start + timedelta(days=len(bars))
+        bars.append(Bar(str(d), o, h, l, c, v))
+
+    for _ in range(126 + offset):
+        add(116, 117, 115, 116)
+    for p in range(115, 100, -1):
+        add(p + 0.5, p + 1, p - 1, p)
+    first = len(bars)
+    steps = {
+        0: (101, 102, 97, 100, 210),
+        1: (100, 103, 100, 102),
+        2: (102, 107, 101, 106),
+        3: (106, 106, 103, 104),
+        5: (101, 102, 99, 100, 85),
+        10: (103, 106, 103, 104),
+        16: (99, 100, 96, 99, 125)
+        if branch == "spring"
+        else (100, 101.5, 100, 101, 80),
+        19: (99, 100, 98.5, 99.5, 68),
+        23: (105, 110, 104, 109, 153),
+        24: (109, 110, 108, 109, 130),
+        25: (109, 109, 107, 108, 80),
+        28: (109, 112, 108, 111.5, 128),
+    }
+    if branch == "direct":
+        del steps[16], steps[19]
+    for t in range(count):
+        add(*steps.get(t, (103, 104, 102, 103) if t < 23 else (109, 110, 108, 109)))
+    return bars, first
+
+
+def state(bars):
+    stream = list(replay(bars))
+    if stream and stream[-1][0] == len(bars) - 1:
+        return stream[-1][1]
+
+
+@pytest.mark.parametrize(
+    "branch,signals",
+    [
+        ("spring", ["SC", "AR", "ST", "SPRING", "TEST", "SOS", "LPS", "MARKUP"]),
+        ("quiet", ["SC", "AR", "ST", "HL", "SOS", "LPS", "MARKUP"]),
+        ("direct", ["SC", "AR", "ST", "SOS", "LPS", "MARKUP"]),
+    ],
+)
+def test_chain_does_not_need_a_spring_and_never_backdates_ar(branch, signals):
+    bars, first = path(branch)
+    events = state(bars).events
+    assert [x.code for x in events] == signals
+    assert (
+        events[1].day == bars[first + 3].day
+        and events[1].peak_day == bars[first + 2].day
+    )
+    assert state(bars[: first + 3]).resistance is None
+    assert state(bars[: first + 4]).resistance == 107
+    assert state(bars[: first + 16]).phase == "B"
+    assert state(bars[: first + 24]).phase == "D"
+    assert state(bars[: first + 28]).phase == "D"
+    assert state(bars[: first + 29]).phase == "E"
+    assert all(x.support == 97 for i, x, _ in replay(bars) if i >= first)
+    # A later fall must not alter an earlier reading (or its evidence tuple).
+    for i, x, _ in replay(bars):
+        assert x == state(bars[: i + 1]) == state(bars[i - WINDOW + 1 : i + 1])
+
+
+def test_no_base_from_volume_alone_or_small_pullback():
+    bars, first = path()
+    no_sc = list(bars)
+    no_sc[first] = no_sc[first]._replace(volume=149)
+    assert state(no_sc).phase == "-"
+    flat = [b._replace(open=101, high=102, low=100, close=101) for b in bars[:first]]
+    assert state(flat + bars[first:]).phase == "-"
+    hit = list(bars)
+    hit[first + 23] = hit[first + 23]._replace(volume=128)
+    assert state(hit[: first + 24]).warning == "WEAK_BREAK"
+    assert state(hit).phase == "-"
+
+
+def test_close_below_floor_and_failed_breakout_are_explicit():
+    bars, first = path()
+    bars[first + 16] = bars[first + 16]._replace(close=96.5)
+    bad = state(bars[: first + 17])
+    assert bad.phase == "X" and bad.events[-1].code == "LOST"
+    assert state(bars[: first + 22]).phase == "-"
+    bars, first = path()
+    bars[first + 24] = bars[first + 24]._replace(
+        open=108, high=109, low=106, close=106.5
+    )
+    assert state(bars[: first + 25]).warning == "REENTRY"
+    bars[first + 25] = bars[first + 25]._replace(
+        open=107, high=108, low=106, close=106.75
+    )
+    bad = state(bars[: first + 26])
+    assert bad.phase == "X" and bad.events[-1].code == "FALSE"
+    bars[first + 24] = bars[first + 24]._replace(low=104, close=105)
+    assert state(bars[: first + 25]).events[-1].code == "FALSE"
+
+
+def test_spring_expires_and_weak_tests_do_not_confirm():
+    bars, first = path(count=16)
+    full, _ = path()
+    bars.append(full[first + 16])
+    for i in range(17, 28):
+        bars.append(Bar(full[first + i].day, 99, 100, 98, 99, 140))
+    result = state(bars)
+    assert result.phase == "B" and result.events[-1].code == "EXPIRED"
+
+
+def test_no_invalid_values_or_gaps_can_be_silently_spliced():
+    bars, first = path()
+    for invalid in [
+        None,
+        bars[first - 1],
+        bars[first]._replace(volume=0),
+        bars[first]._replace(high=math.nan),
+        bars[first]._replace(low=103),
+        bars[first]._replace(close=1),
+        bars[first]._replace(high=77, low=30, open=70, close=31),
+    ]:
+        test = bars.copy()
+        test[first] = invalid
+        assert state(test) is None
+    assert state(bars[-125:]) is None
+    assert state(bars[-126:]).phase == "E"
+
+
+def test_scales_preserve_evidence_and_window_expiry():
+    bars, first = path(count=90)
+    small = [
+        Bar(b.day, b.open / 16, b.high / 16, b.low / 16, b.close / 16, b.volume * 16)
+        for b in bars
+    ]
+    assert [b.phase for i, b, _ in replay(small)] == [
+        b.phase for i, b, _ in replay(bars)
+    ]
+    assert state(bars[: first + 85]).phase == "E"
+    assert state(bars[: first + 86]).phase == "-"
+
+
+def watch_inputs():
+    import sqlite3
+    from datetime import UTC, datetime
+
+    from app.p10_tracking import dates_through
+
+    day = "2026-12-14"
+    now = datetime(2026, 12, 14, 21, 10, tzinfo=UTC)
+    days = dates_through(day)[-WINDOW:]
+    bars, _ = path(count=24)
+    rows = [[d, *b[1:], b.close] for d, b in zip(days, bars[-WINDOW:])]
+    conn = sqlite3.connect(":memory:")
+    conn.execute(
+        "CREATE TABLE daily_market_data (ticker,trade_date,open_price,high_price,low_price,close_price,volume,adj_close)"
+    )
+    names = ("AAA", "BBB", "CCC", "DDD", "EEE", "ZZZ", "YYY")
+    dates = dict.fromkeys(names, day)
+    for t in names:
+        data = [list(x) for x in rows]
+        if t == "CCC":
+            data[-2][0] = "2026-12-12"
+        if t == "DDD":
+            data[-1][5] = 0
+        if t == "YYY":
+            data[-10][6] *= 0.5
+        conn.executemany(
+            "INSERT INTO daily_market_data VALUES (?,?,?,?,?,?,?,?)",
+            [(t, *row) for row in data],
+        )
+    stocks = {
+        t: {
+            "row": {
+                "ticker": t,
+                "quote_hold": t == "BBB",
+                "quote_date": day,
+                "price": 108 if t == "EEE" else 109,
+            }
+        }
+        for t in names
+    }
+    rec = {
+        "price": 109,
+        "currency": "USD",
+        "quote_time": now.timestamp(),
+        "priority": 31,
+        "stage": "BELOW_LIQUIDITY",
+    }
+    records = {t: dict(rec) for t in (*names, "NONRANK", "PARTIAL", "SHORT", "STALE")}
+    records["STALE"]["quote_time"] -= 86400
+    audit = {
+        "quote_reference_session": day,
+        "session_confirmed": True,
+        "decisions": records,
+        "strategy_candidates": {"by_mode": {"VALUE": ["BBB", "AAA"]}},
+    }
+    ingest = {
+        "quote_dates": dates,
+        "wyckoff_market": {"SPY": rows, "IWM": rows},
+        "wyckoff_extra": {"NONRANK": rows, "SHORT": rows[1:], "STALE": rows},
+    }
+    scan = {"as_of_date": day, "full_market_audit": audit, "ingestion": ingest}
+    return conn, scan, stocks, now, rows, days
+
+
+def test_watch_checks_nonranked_symbols_and_publishes_one_chart_version(tmp_path):
+    import gzip
+    import hashlib
+    import json
+    from copy import deepcopy
+    from pathlib import Path
+
+    from app.pages_snapshot import write_snapshot
+    from app.wyckoff_watch import attach
+
+    conn, scan, stocks, now, _rows, days = watch_inputs()
+    audit = scan["full_market_audit"]
+    original = deepcopy(audit)
+    attach(conn, scan, stocks, now)
+    w = audit["wyckoff"]
+    assert w["history"]["sos"]["paired"] == 344 and w["history"]["loss"] == 120
+    assert w["ready"] and w["checked"] == 11 == w["roster"]
+    assert w["usable"] == 3 and w["counts"] == {"D": 3}
+    assert w["excluded"] == {
+        "HOLD": 2,
+        "GAP": 1,
+        "INVALID": 1,
+        "SHORT": 1,
+        "ADJUSTMENT": 1,
+        "NO_BARS": 1,
+        "STALE": 1,
+    }
+    assert list(w["extra"]) == ["NONRANK"] and w["extra"]["NONRANK"]["close"] == 109
+    assert w["missing"] == {"PARTIAL": "NO_BARS", "STALE": "STALE", "SHORT": "SHORT"}
+    assert audit["decisions"]["NONRANK"]["wy_state"] == "SOS"
+    assert audit["decisions"]["CCC"]["wy_state"] == "GAP"
+    assert audit["strategy_candidates"] == original["strategy_candidates"]
+    for t, r in audit["decisions"].items():
+        assert {k: v for k, v in r.items() if k != "wy_state"} == original["decisions"][
+            t
+        ]
+    x = stocks["AAA"]["wyckoff"]
+    assert x["phase"] == "D" and x["s"] == 97 and x["r"] == 107 and x["rel20"] == 0
+    assert x["events"][-1][:3] == ["SOS", days[-1], 109]
+    assert w["market"]["QQQ"] == {"error": "SHORT"}
+    assert w["market"]["SPY"]["bars"] == stocks["AAA"]["wyBars"]
+    assert len(stocks["AAA"]["wyBars"]) == len(w["days"]) == 90
+    assert "wyBars" not in stocks["BBB"]
+    write_snapshot(
+        tmp_path,
+        Path(__file__).parents[1] / "app" / "static",
+        {"full_market_audit": audit},
+        stocks,
+    )
+
+    def read(k):
+        return gzip.decompress((tmp_path / f"jarvis-{k}.json.gz").read_bytes())
+
+    main = json.loads(read("main"))
+    chart = json.loads(read("charts"))
+    assert (
+        main["meta"]["chart_version"]
+        == chart["version"]
+        == hashlib.sha256(read("data")).hexdigest()
+    )
+    assert (
+        main["stocks"]["AAA"]["wyckoff"] == x and "wyBars" not in main["stocks"]["AAA"]
+    )
+    assert chart["charts"]["AAA"]["wyBars"] == stocks["AAA"]["wyBars"]
+    conn.close()
+
+
+def test_fail_closed_on_early_stale_recovery_or_partial_quotes():
+    from app.wyckoff_watch import attach
+
+    conn, scan, stocks, now, _rows, days = watch_inputs()
+    audit = scan["full_market_audit"]
+    attach(conn, scan, stocks, now)
+    assert audit["wyckoff"]["ready"]
+    for patch, observed in [
+        ({"quote_recovery": True}, now),
+        ({"session_confirmed": False}, now),
+        ({"quote_reference_session": days[-2]}, now),
+        ({"intraday": {"day": days[-1]}, "close_source": {"day": days[-1]}}, now),
+        ({"intraday": {"day": "2026-12-15"}}, now),
+        ({}, now.replace(hour=20)),
+        ({}, now.replace(tzinfo=None)),
+    ]:
+        before = audit.copy()
+        audit.update(patch)
+        attach(conn, scan, stocks, observed)
+        assert not audit["wyckoff"]["ready"] and audit["wyckoff"]["reason"] == "SESSION"
+        assert "wy_state" not in audit["decisions"]["AAA"]
+        assert "wyckoff" not in stocks["AAA"] and "wyBars" not in stocks["AAA"]
+        audit.clear()
+        audit.update(before)
+    audit.update(intraday={"day": "2026-12-15"}, close_source={"day": days[-1]})
+    attach(conn, scan, stocks, now + timedelta(hours=20))
+    assert audit["wyckoff"]["day"] == days[-1] and audit["wyckoff"]["ready"]
+    conn.close()
+    attach(conn, scan, stocks, now)
+    assert audit["wyckoff"]["reason"] == "DATA" and "wyckoff" not in stocks["AAA"]
+
+
+def test_adjustment_bounds_corrupt_etf_and_mismatch_do_not_break_other_names():
+    from app.wyckoff_watch import attach, candles
+
+    conn, scan, stocks, now, rows, days = watch_inputs()
+    both = [list(r) for r in rows]
+    both[0] = [days[0], 116, 116, 116, 116, 100, 113.9999]
+    for r in both[1:-5]:
+        r[-1] *= 0.983
+    adjusted, err = candles(both, days)
+    assert not err and adjusted[0].valid()
+    assert adjusted[0].close == pytest.approx(113.9999)
+    assert adjusted[-1].close == rows[-1][4]
+    assert adjusted[13].volume == rows[13][5]
+    both[0][2] -= 0.000001
+    assert candles(both, days)[1] == "INVALID"
+    assert candles(rows, days[:-1])[1] == "GAP"
+    scan["regime"] = {"spy_close": 99}
+    scan["ingestion"]["wyckoff_market"]["QQQ"] = [None] * WINDOW
+    scan["ingestion"]["quote_holds"] = {"NONRANK": True}
+    attach(conn, scan, stocks, now)
+    w = scan["full_market_audit"]["wyckoff"]
+    assert w["market"]["SPY"]["error"] == "HOLD"
+    assert w["market"]["QQQ"]["error"] == "INVALID"
+    assert w["market"]["IWM"]["phase"] == "D" and w["market"]["IWM"]["rel20"] is None
+    assert stocks["AAA"]["wyckoff"]["rel20"] is None and not w["extra"]
+    conn.close()
+
+
+def test_market_adapter_uses_existing_yahoo_bars_and_never_a_proxy(monkeypatch):
+    import pandas as pd
+    from app import market_scanner
+    from app.wyckoff_watch import capture
+
+    conn, _scan, _stocks, now, rows, days = watch_inputs()
+    frame = pd.DataFrame(
+        [r[1:] for r in rows],
+        columns=["Open", "High", "Low", "Close", "Volume", "Adj Close"],
+        index=pd.to_datetime(days),
+    )
+    assert capture(frame) == rows
+    assert not capture(frame.drop(columns=["Low"]))
+    assert not capture(frame.iloc[::-1])
+    assert not capture(pd.concat([frame, frame.iloc[-1:]]))
+    calls = []
+
+    def mock(*args, **kwargs):
+        calls.append(args)
+        return pd.concat({"SPY": frame, "IEF": frame, "IWM": frame}, axis=1)
+
+    monkeypatch.setattr(market_scanner.yf, "download", mock)
+    monkeypatch.setattr(market_scanner, "_now_utc", lambda: now)
+    monkeypatch.setattr(market_scanner, "_REGIME_CACHE", {"data": None, "ts": 0})
+    for _ in range(2):
+        out = {}
+        regime = market_scanner.evaluate_market_regime(
+            conn, True, as_of=days[-1], market_bars=out
+        )
+        assert not out["QQQ"] and out["SPY"] == rows and out["IWM"] == rows
+        assert "_wyckoff_market" not in regime
+    assert len(calls) == 1
+    conn.close()

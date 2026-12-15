@@ -534,6 +534,102 @@
       #jarvis-scroll .report-head{padding:12px}
       #jarvis-scroll #study-review .study-selectors{min-width:0}
     }
+    /* Accumulation research stays separate from strategy priorities. */
+    #jarvis-scroll .flow-tabs.priority-toolbar{grid-template-columns:1.43fr repeat(4,minmax(0,1fr))}
+    #jarvis-scroll .flow-tabs.stock-sections{grid-template-columns:1fr .7fr 1fr 1fr}
+    #jarvis-scroll .flow-tabs button[aria-pressed=true]::after{max-width:82%}
+    .wy-home,.wy-wrap,.wy-row{color:#d6e5f4;line-height:1.55;font-size:1rem;font-variant-numeric:tabular-nums;min-width:0;overflow-wrap:anywhere}
+    .wy-home{border-top:1px solid #273d54}
+    .wy-home>summary,.wy-more>summary{list-style:none;cursor:pointer;display:flex;gap:8px;align-items:center;min-height:44px;font-weight:600;color:#acbfd5;font-size:.875rem}
+    .wy-home summary::-webkit-details-marker,.wy-more>summary::-webkit-details-marker{display:none}
+    .wy-home>summary b{color:#e7f4ff}
+    .wy-home>summary>span{margin-left:auto;color:#67d9ec}
+    .wy-home>summary:after,.wy-more>summary:after{content:'';width:8px;height:8px;border:solid #9fb7d4;border-width:0 1px 1px 0;transform:translateY(-2px) rotate(45deg);margin:0 4px;flex:none}
+    .wy-more>summary:after{margin-left:auto}
+    .wy-home[open]>summary:after,.wy-more[open]>summary:after{transform:translateY(2px) rotate(225deg)}
+    .wy-home .wy-wrap{padding:2px 0 6px}
+    .hud-card.wy-wrap{padding:16px}
+    .wy-wrap,.wy-wrap #wy-market-view{display:grid;grid-template-columns:minmax(0,1fr);gap:13px}
+    .wy-wrap :is(h2,h3,h4){font-weight:700;color:#edf7ff}
+    .wy-wrap h2{font-size:1.1rem}
+    .wy-wrap h3{font-size:1.018rem}
+    .wy-small,.wy-line>span,.wy-more,.wy-note,.wy-events small,.wy-company,.wy-graphic span{color:#a9bed3;font-size:.875rem}
+    .wy-line{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px 10px}
+    .wy-story{border-left:3px solid #7c9bba;padding:0 0 0 12px}
+    .wy-story .wy-small,.wy-story p+p,.wy-story .wy-explain,.wy-more p+p{margin-top:7px}
+    .wy-story[data-phase=D],.wy-story[data-phase=E]{border-left-color:#43d6b1}
+    .wy-story[data-phase=X]{border-left-color:#ff8c82}
+    .wy-story[data-phase=C],.wy-story[data-phase=B]{border-left-color:#ebbd75}
+    .wy-story[data-phase=D] h3,.wy-story[data-phase=E] h3,.wy-row [data-phase=D],.wy-row [data-phase=E]{color:#62eaca}
+    .wy-story[data-phase=X] h3,.wy-row [data-phase=X]{color:#ff938d}
+    .wy-story[data-phase=C] h3,.wy-row [data-phase=C],.wy-invalid,.wy-support{color:#f6cb88}
+    .wy-etfs,.wy-rail,.wy-distribution{display:grid;gap:4px;grid-template-columns:repeat(5,minmax(0,1fr));text-align:center}
+    .wy-etfs{grid-template-columns:repeat(3,minmax(0,1fr));padding:4px;border-radius:12px;background:#071421}
+    .wy-etfs button{padding:5px 2px;min-height:52px;border:1px solid transparent;border-radius:9px;color:#adc1d6;line-height:1.45}
+    .wy-etfs button[aria-pressed=true]{background:#0c3846;border-color:#27758a;color:#63edff}
+    .wy-etfs small,.wy-rail b,.wy-distribution b{display:block}
+    .wy-etfs small{font-size:.8rem}
+    .wy-rail{margin-top:10px}
+    .wy-rail span,.wy-distribution div{background:#0a1828;border-radius:8px;padding:6px 0;border:1px solid #1d344c;color:#a7bad0;font-size:.8125rem}
+    .wy-rail .on{background:#0a3944;color:#69f1ff;border-color:#2295a6}
+    .wy-rail b,.wy-distribution b{font-size:1rem}
+    .wy-graphic{margin:0;background:#081523;border:1px solid #1c354c;border-radius:12px;padding:8px 10px}
+    .wy-graphic svg{width:100%;display:block;max-height:370px;margin:6px auto 0;cursor:crosshair;font-size:12px;fill:#a7bfd6;font-family:inherit}
+    .wy-graphic input[type=range]{min-height:34px;display:block;width:100%;margin:0;accent-color:#51e1ef;cursor:pointer}
+    .wy-quotes{display:grid;gap:3px;font-size:.875rem}
+    .wy-graphic .wy-support{color:#f5c56f}
+    .wy-graphic .wy-resist,.wy-more a{color:#66e7ff}
+    .wy-events h4{margin-bottom:5px}
+    .wy-event{display:grid;align-items:start;grid-template-columns:22px minmax(0,1fr) auto;gap:8px;border-top:1px solid #25394e;padding:9px 0;font-size:.875rem}
+    .wy-event b{width:21px;height:21px;border-radius:50%;color:#122335;background:#f5c56f;text-align:center}
+    .wy-event small{display:block;margin-top:2px}
+    .wy-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:#23374c;overflow:hidden;border-radius:10px;border:1px solid #23374c}
+    .wy-stats>div{padding:9px 10px;background:#0b1b2d}
+    .wy-stats>div:last-child:nth-child(odd){grid-column:1/-1}
+    .wy-stats dd{color:#e9f5ff;font-weight:600;font-size:1rem}
+    .wy-stats dt{font-size:.875rem;color:#a6bcd2}
+    .wy-more{border-top:1px solid #25394e}
+    .wy-more[open]{padding-bottom:6px}
+    .wy-more a{display:inline-block;margin-top:7px;text-decoration:underline}
+    .wy-more .wy-line{padding:4px 0}
+    .wy-breadth>.wy-line{margin-bottom:9px}
+    .wy-distribution b{color:#eef7ff}
+    .wy-distribution{margin-bottom:8px}
+    .wy-chooser{display:grid;grid-template-columns:1.15fr 1fr;gap:7px}
+    #jarvis-scroll .wy-chooser select{min-width:0;padding:8px 22px 8px 10px;border-radius:10px;min-height:44px;font-size:1rem;border:1px solid #315572;color:#d8ebff;background-color:#0d2235}
+    #wy-screen,.wy-reload{width:100%;font-weight:600;background:#0b3342;color:#5feaff;min-height:45px;padding:7px;border:1px solid #217891;border-radius:10px}
+    .wy-row{width:100%;display:block;text-align:left;background:#0b1c2e;border:1px solid #243d55;padding:12px;border-radius:12px}
+    .wy-row:hover,.wy-row:focus-visible{border-color:#3c97ac}
+    .wy-row strong{font-size:1.06rem;color:#edf6ff}
+    .wy-row .wy-line>b{font-size:.875rem;margin-right:auto;font-weight:600}
+    .wy-row .wy-line>span{color:#e6f1ff;font-size:.99rem;font-weight:600}
+    .wy-company{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:3px 0 8px}
+    .wy-rankstats{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 7px;font-size:.875rem;border-top:1px solid #233a52;padding-top:8px}
+    .wy-row>summary{cursor:pointer;list-style:none}
+    .wy-row .wy-story{margin:12px 0}
+    .wy-row>summary:after{content:'展開價量紀錄 ↓';display:block;color:#66e8f8;font-size:.875rem;padding-top:7px}
+    .wy-row[open]>summary:after{content:'收起紀錄 ↑'}
+    @media(min-width:720px){
+      #wy-stock .wy-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+      #wy-stock .wy-stats>div{grid-column:auto}
+      .wy-graphic svg{max-width:560px}
+      .wy-graphic input[type=range]{max-width:560px;margin-inline:auto}
+    }
+    @media(max-width:380px){
+      .wy-home>summary{font-size:.8125rem;gap:3px}
+      .hud-card.wy-wrap{padding:12px}
+      .wy-graphic{padding:6px}
+      .wy-chooser{grid-template-columns:1fr}
+      .wy-distribution span{font-size:.75rem}
+      .wy-story{padding-left:8px}
+      .wy-event{gap:6px}
+      #jarvis-scroll .flow-tabs.priority-toolbar button,#jarvis-scroll .flow-tabs.stock-sections button{font-size:.875rem}
+    }
+    button.wy-event{width:100%;min-height:44px;text-align:left}
+    button.wy-event>span{color:#66dff4}
+    button.wy-event:hover,button.wy-event:focus-visible{background:#112f46}
+    .wy-history>p{margin-bottom:8px}
+    .wy-history b{color:#e7f4ff}
   </style>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -817,7 +913,8 @@
         newsFilter: 'ALL',      // ALL | BEARISH | BULLISH
         macroBriefOpen: false,
         // Scan state
-        engineMode: 'priority', // priority | resonance | value | mm
+        engineMode: 'priority', // priority | resonance | value | mm | wy
+        wyPhase:'ALL',wyAge:0,
         preset: 'COMPOSITE_ALPHA',
         sector: 'ALL',
         search: '',
@@ -828,7 +925,7 @@
         // Stock deep-dive state
         selectedTicker: 'KLAC',
         lockedNodeTicker: 'KLAC',
-        stockSubTab: 'biz',     // biz | plan | chart
+        stockSubTab: 'biz',     // biz | wy | plan | chart
         showBeneish: false,
         showFScore: false,
         hurdle: null,
@@ -1132,12 +1229,14 @@
 
       function coveragePanel(a) {
         if (!a?.groups) return '';
+        const intradayReady=typeof a.intraday?.captured==='string'&&a.intraday.captured.length>=16&&
+          [a.intraday.total,a.intraday.decided].every(v=>Number.isInteger(v)&&v>=0)&&!!a.intraday.counts;
         const labels={DUAL_DISCOVERY:'雙重',STAGE2_DISCOVERY:'動能',VALUE_DISCOVERY:'價值'};
         return `<div class="hud-sub p-2 text-xs space-y-1">
           ${a.service_report && a.archive_url ? '<a class="text-[#00e5ff] underline" href="./providers.html">數據供應商狀態及補掃進度 ↗</a>' : ''}
-          ${a.intraday?`<div class="hud-sub p-3 text-sm space-y-1"><strong class="text-[#00e5ff]">盤中初篩 · 美東 ${esc(a.intraday.captured.slice(0,16).replace('T',' '))}</strong>
+          ${intradayReady?`<div class="hud-sub p-3 text-sm space-y-1"><strong class="text-[#00e5ff]">盤中初篩 · 美東 ${esc(a.intraday.captured.slice(0,16).replace('T',' '))}</strong>
             <p>逐股記錄 ${a.intraday.total.toLocaleString()} 個代號，${a.intraday.decided.toLocaleString()} 個有明確結論，${(a.intraday.counts.QUALIFIED||0).toLocaleString()} 個入圍。</p>
-            <p>報價可能延遲。下方評分、估值及模擬交易沿用 ${esc(a.quote_reference_session)} 收市資料。盤中初篩唔會觸發交易。</p></div>`:''}
+            <p>報價可能延遲。下方評分、估值及模擬交易沿用 ${esc(a.quote_reference_session)} 收市資料。盤中初篩唔會觸發交易。</p></div>`:a.intraday?'<p>盤中初篩資料唔齊，暫停顯示盤中數字。</p>':''}
           <div class="text-[#c5ddf2]">深度評分進度 · ${esc(a.quote_reference_session)} · 最長等候次數</div>
           <div class="grid grid-cols-3 gap-1">${Object.entries(a.groups).map(([k,v])=>`<div>${labels[k]} ${v.scored}/${v.count}<br>${v.fraction==null?'—':(100*v.fraction).toFixed(1)+'%'} · ${v.max_wait} 次</div>`).join('')}</div>
           ${a.service_report?.stats?.funds ? `<div>當中 <a class="text-[#00e5ff] underline" href="./funds.html">${a.service_report.stats.funds} 隻封閉式基金獨立風險評分 ↗</a> · 補充財報 ${a.service_report.stats.supplements} 隻，兩者只供研究。</div>` : ''}
@@ -1540,6 +1639,350 @@
       function taskIcon(name) {
         return `<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${taskIcons[name]}"/></svg>`;
       }
+      // Wyckoff observations. All tests and timestamps come from the same sealed close.
+      const wyStages={A:'止跌候選',B:'築底觀察',C:'測試供應',D:'突破觀察',E:'脫離區間',X:'結構失效','-':'未見吸籌結構'};
+      const wyNames={SC:'賣壓高峰',AR:'自動反彈',ST:'二次測試',SPRING:'跌穿後收復',TEST:'縮量再測',HL:'較高低位測試',EXPIRED:'未通過再測',SOS:'放量突破',LPS:'縮量回踩',MARKUP:'升勢延續',LOST:'失守支持',FALSE:'突破失敗'};
+      const wyIssues={STALE:'收市日期或報價未核實',HOLD:'收市價待核對',SHORT:'未夠 126 日資料',GAP:'日線有缺漏',INVALID:'價量資料不完整',NO_BARS:'未有完整日線',ADJUSTMENT:'價格跳變或復權待核對',SESSION:'等候已核實收市',DATA:'未有可核實嘅吸籌分析'};
+      const wyPrice=n=>Number.isFinite(n)?n.toFixed(n<5?3:2):'—';
+      const wyPct=(n,unit='%')=>Number.isFinite(n)?(n>0?'+':'')+n.toFixed(2)+unit:'—';
+      const wyLast=x=>x?.events?.[x.events.length-1];
+      const wyTrend=x=>({UP:'向上',DOWN:'偏弱',MIXED:'反覆'}[x?.trend]||'待核');
+      const wyIsoDay=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+      const wyFinal={A:['SC','AR'],B:['ST','EXPIRED'],C:['TEST','HL','SPRING'],D:['SOS','LPS'],E:['MARKUP'],X:['LOST','FALSE']};
+      function wyBoard(){
+        const a=META.full_market_audit,w=a?.wyckoff;
+        if(a?.session_confirmed!==true||a.quote_recovery||a.quote_reference_session!==META.as_of_date||
+          w?.version!=='wyckoff-1'||w.day!==META.as_of_date||w.ready!==true||
+          !Array.isArray(w.days)||w.days.length!==90||w.days[89]!==w.day||
+          !w.days.every((d,i)=>wyIsoDay(d)&&(!i||d>w.days[i-1]))||
+          !Number.isInteger(w.usable)||!Number.isInteger(w.checked)||w.usable<0||w.checked<w.usable||
+          (a.intraday&&(a.close_source?.day!==w.day||!(a.intraday.day>w.day))))return null;
+        const totals=(obj)=>Object.values(obj||{}).reduce((sum,v)=>sum+(Number.isInteger(v)&&v>=0?v:NaN),0);
+        if(totals(w.counts)!==w.usable||totals(w.excluded)!==w.checked-w.usable)return null;
+        return w;
+      }
+      function wyRead(t,etf=false,w=wyBoard()){
+        const stock=Object.hasOwn(STOCKS,t)?STOCKS[t]:null;
+        if(!w)return {error:'SESSION'};
+        const x=etf?w.market?.[t]:stock?stock.wyckoff:w.extra?.[t];
+        if(!etf&&mismatches.has(t))return {error:'HOLD'};
+        if(x?.error)return {error:Object.hasOwn(wyIssues,x.error)?x.error:'DATA'};
+        if(!x||typeof x.phase!=="string"||!Object.hasOwn(wyStages,x.phase)||![x.close,x.ret20,x.dd40,x.rv,x.spread,x.lo20,x.hi20].every(Number.isFinite)
+          ||x.lo20<=0||x.close<x.lo20||x.close>x.hi20||x.rv<0||x.spread<0||
+          !['UP','DOWN','MIXED'].includes(x.trend)||
+          (x.phase==='-'&&((x.events!=null||x.s!=null||x.r!=null)||!Array.isArray(x.sc)||x.sc.length!==4||!x.sc.every(k=>typeof k==='boolean'))))return {error:'DATA'};
+        if(!etf&&stock&&(!verifiedClose(t,stock.row)||Math.abs(stock.row.price-x.close)>.0051))return {error:'HOLD'};
+        if(x.phase!=='-'){
+          if(!Array.isArray(x.events)||x.events[0]?.[0]!=='SC'||!wyFinal[x.phase].includes(wyLast(x)?.[0])
+            ||!Number.isFinite(x.s)||!Number.isFinite(x.unit)||x.s<=0||x.unit<=0||x.events[0][2]!==x.s
+            ||x.age!==89-w.days.indexOf(x.events[0][1])||x.age>84||x.age<0
+            ||!x.events.every((e,i)=>Array.isArray(e)&&typeof e[0]==="string"&&Object.hasOwn(wyNames,e[0])&&w.days.includes(e[1])&&
+               (!i||e[1]>x.events[i-1][1])&&[e[2],e[3],e[4]].every(Number.isFinite)&&e[2]>0&&e[3]>=0&&e[4]>=0&&
+               (e[0]==='AR'?i===1&&w.days.includes(e[5])&&e[5]>x.events[0][1]&&e[5]<e[1]&&e[2]===x.r:e.length===5))
+            ||(x.r!=null&&(!Number.isFinite(x.r)||x.r<=x.s||x.events[1]?.[0]!=='AR'))
+            ||('BCDE'.includes(x.phase)&&(!(x.r>x.s)||x.events[2]?.[0]!=='ST'))
+            ||('DE'.includes(x.phase)&&!x.events.some(e=>e[0]==='SOS'))
+            ||(x.phase!=='X'&&x.close<x.s))return {error:'DATA'};
+        }
+        return x;
+      }
+      function wyLabel(x){
+        if(x.error)return wyIssues[x.error]||wyIssues.DATA;
+        if(x.phase==='-')return wyTrend(x)+' · 未見結構';
+        const tag=wyLast(x)[0],phase=x.phase==='X'?'':x.phase+' · ';
+        return phase+({SPRING:'Spring 待測',TEST:'縮量再測',HL:'較高低位',LPS:'縮量回踩',SOS:'放量突破',FALSE:'突破失敗',LOST:'失守支持'}[tag]||wyStages[x.phase]);
+      }
+      function wyNext(x){
+        const last=wyLast(x)?.[0],p=wyPrice;
+        if(x.phase==='-')return '近 85 個交易日未見仍然有效嘅吸籌結構。先等跌勢中出現放量、波幅擴大及收離低位，再觀察反彈。';
+        if(x.phase==='X')return last==='FALSE'?'收市跌返入原區間，之前嘅突破已失效。等新結構形成。':'收市已失守原先支持，今輪吸籌假設失效。等重新止跌。';
+        if(x.warning==='WEAK_BREAK')return '收市高過阻力，但未符合放量轉強條件。留意會唔會跌返入區間。';
+        if(x.warning==='REENTRY')return '收市跌返入區間。再收低於原阻力，突破就失效。';
+        if(x.warning==='REJECTED')return '盤中穿過阻力後放量回落，留意上方沽壓。';
+        if(last==='SC')return '留意有冇反彈至 $'+p(x.s+2*x.unit)+' 或以上。要等高位後回落先可以確定阻力。';
+        if(last==='AR')return '下一步睇低位會否回到 $'+p(x.s-.5*x.unit)+' 至 $'+p(x.s+.4*(x.r-x.s))+'，同時量縮、波幅收窄，收市守住支持。';
+        if(last==='SPRING')return '跌穿後已收復。等 10 個交易日內縮量再測，低位要高過 Spring 低位 $'+p(wyLast(x)[2])+'。';
+        if(x.phase==='B'||x.phase==='C')return (last==='EXPIRED'?'上次 Spring 未通過限時再測。':'')+'下一步睇收市能否突破 $'+p(x.r+.2*x.unit)+'，成交量達 1.3 倍、波幅達 1.2 倍，並強勢收高。';
+        if(last==='SOS')return '留意回落到原阻力附近，成交量同波幅有冇收窄，收市能否企穩。';
+        if(last==='LPS')return '回踩暫時守得住。下一步睇能否連續 5 日收喺原阻力之上，再突破放量日高位。';
+        return '已經離開原區間。留意回落時會否失守原突破位。';
+      }
+      function wyInvalid(x){
+        if(!x.s||x.phase==='X')return '';
+        const rule='DE'.includes(x.phase)?'收市低過 $'+wyPrice(Math.max(x.s,x.r-.5*x.unit))+'，或連續兩日收低過 $'+wyPrice(x.r)+'，突破失效。':'收市低過 $'+wyPrice(x.s)+'，結構失效。';
+        return `<p class="wy-invalid">${rule}</p>`;
+      }
+      function wyStats(x){
+        const items=[['20 日升跌',wyPct(x.ret20)],['距 40 日高收市',wyPct(x.dd40)],['20 日較 SPY',Number.isFinite(x.rel20)?wyPct(x.rel20,' 個百分點'):'—'],
+          ['收市量比',x.rv.toFixed(2)+' 倍'],['高低幅比',x.spread.toFixed(2)+' 倍'],['升日成交佔比',Number.isFinite(x.upVol)?x.upVol.toFixed(1)+'%':'—']];
+        return `<dl class="wy-stats">${items.filter((a,i)=>i!==2||x.rel20!=null).map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
+      }
+      function wyStory(x,t){
+        if(x.error)return `<p class="wy-note">${esc(wyLabel(x))}。未能判斷 ${esc(t)} 嘅吸籌階段。</p>`;
+        const last=wyLast(x),active=x.phase!=='-'&&x.phase!=='X';
+        return `<div class="wy-story" data-phase="${x.phase}">
+          <div class="wy-line"><h3>${esc(t)} · ${esc(wyLabel(x))}</h3><strong>$${wyPrice(x.close)}</strong></div>
+          ${active?`<div class="wy-rail" aria-label="目前階段 ${x.phase}">${[...('ABCDE')].map((k,i)=>`<span class="${x.phase===k?'on':''}"><b>${k}</b>${['止跌','築底','測試','轉強','延續'][i]}</span>`).join('')}</div>`:''}
+          ${last?`<p class="wy-small">${x.phase==='X'?'原有':'區間'}支持 $${wyPrice(x.s)} · 阻力 ${x.r?'$'+wyPrice(x.r):'待確認'} · ${x.age===0?'本輪開始':x.age+' 個交易日前開始'}</p>`:
+            `<p class="wy-small">20 日高低 $${wyPrice(x.lo20)} – $${wyPrice(x.hi20)}</p>`}
+          <p class="wy-explain">${wyNext(x)}</p>${wyInvalid(x)}
+        </div>`;
+      }
+      function wyEvidence(x){
+        if(x.error)return '';
+        if(x.phase==='-'){
+          if(!Array.isArray(x.sc)||x.sc.length!==4)return '';
+          return `<details class="wy-more"><summary>今個收市有冇賣壓高峰？</summary>
+            ${['前段下跌，創低及回撤達標','成交量達平時 1.5 倍','高低幅達平時 1.2 倍','收市離最低位至少全日幅度三成'].map((label,i)=>`<div class="wy-line"><span>${label}</span><b class="${x.sc[i]?'gain':'wy-small'}">${x.sc[i]?'符合':'未達'}</b></div>`).join('')}
+            <p class="wy-small">四項同時成立先標記 SC。之後仍要觀察反彈同回測。</p></details>`;
+        }
+        return `<div class="wy-events"><h4>結構紀錄</h4>${x.events.map(([code,date,price,rv,spread,peak],i)=>
+          `<div class="wy-event" data-date="${esc(date)}"><b>${i+1}</b><div><strong>${esc(date.slice(5))}　${wyNames[code]}${code.length<=3?' '+code:''}</strong>
+          <small>${peak?'反彈高位喺 '+esc(peak.slice(5))+' 出現，回落後確認':'量 '+rv.toFixed(2)+' 倍 · 幅 '+spread.toFixed(2)+' 倍'}</small></div><span>$${wyPrice(price)}</span></div>`
+        ).join('')}</div>`;
+      }
+      function wyHistory(){
+        const w=wyBoard(),h=w?.history;
+        return h?.version===w?.version&&wyIsoDay(h?.date)&&h.date<=w.day?h:null;
+      }
+      const wyCount=n=>Number.isInteger(n)&&n>=0?n.toLocaleString('en-US'):'—';
+      const wyRate=n=>Number.isFinite(n)&&n>=0&&n<=100?n.toFixed(1)+'%':'—';
+      function wyHistoryView(t,x,etf){
+        const h=wyHistory();
+        if(!h)return '';
+        if(etf){
+          const m=h.market?.[t];
+          if(!m?.SC||!m.ST||!m.SOS)return '';
+          return `<details class="wy-more wy-history"><summary>${esc(t)} 過往幾常出現吸籌訊號？</summary>
+            <p>由 ${({SPY:1993,QQQ:1999,IWM:2000})[t]} 年有足夠日線起至 ${esc(h.date)}，下表按確認日計。守住支持指之後 20 日收市都冇低過原先賣壓高峰低位。</p>
+            <div class="wy-line"><b>訊號</b><span>可追蹤 / 出現次數 · 守穩比率</span></div>
+            ${['SC','ST','SOS'].map(k=>`<div class="wy-line"><span>${wyNames[k]}</span><b>${wyCount(m[k].n)} / ${wyCount(m[k].seen)}　${m[k].n>=10?wyRate(m[k].support):'樣本少'}</b></div>`).join('')}
+            <p>同一段跌市可以有多個訊號。三隻 ETF 合計只有 3 次符合嚴格放量突破條件，唔足以確認大市見底。</p></details>`;
+        }
+        const key=wyLast(x)?.[0],stat=h.stocks?.[key];
+        if(!stat||!Number.isInteger(stat.n)||stat.n<1)return '';
+        return `<details class="wy-more wy-history"><summary>過往「${wyNames[key]}」之後點走？</summary>
+          <p>2012–2025 年歷史標普 500 成分股共出現 ${wyCount(stat.seen)} 次，當中 ${wyCount(stat.n)} 次有完整 20 日結果。由事件確認翌日開市起計，買賣各扣 0.1% 成本。</p>
+          <div class="wy-line"><span>20 日後錄得正回報</span><b>${wyRate(stat.positive)}</b></div>
+          <div class="wy-line"><span>20 日收市都守住原低位</span><b>${wyRate(stat.support)}</b></div>
+          <p>原低位指賣壓高峰低位。呢啲係歷史事件統計，唔代表 ${esc(t)} 今次獲利機會。</p></details>`;
+      }
+      function wyResearch(){
+        const h=wyHistory(),p=h?.sos,ext=h?.extension,spy=wyRead('SPY',true);
+        const comp=!spy.error&&h?.conditional?.[spy.trend];
+        if(!p||!ext)return '<p>暫未有同一規則版本嘅歷史統計。</p>';
+        return `<p>2012–2025 年歷史標普 500 成分股有 ${wyCount(p.paired)} 組完整突破配對。由翌日開市到第 20 日收市，相對同日 5 隻可比股，按訊號日平均相差 ${wyPct(p.pair,'')} 個百分點，95% 區間 ${wyPct(p.ci_lo,'')} 至 ${wyPct(p.ci_hi,'')}。未能確認有穩定優勢。</p>
+          ${comp?`<p>按 SPY 走勢分組，喺同樣「${wyTrend(spy)}」嘅市況有 ${wyCount(comp.paired)} 組突破配對，平均相差 ${wyPct(comp.pair,'')} 個百分點。呢個係事後分組，唔用嚟揀策略。</p>`:''}
+          <p>突破後首日開市離原支持嘅距離中位數有 ${wyRate(h.distance)}。${wyCount(h.held)} 次守住支持當中，有 ${wyCount(h.loss)} 次仍然虧損。</p>
+          <p>2026 年截至 12 月 11 日補充樣本得 ${wyCount(ext.paired)} 組，平均相差 ${wyPct(ext.pair,'')} 個百分點。</p>`;
+      }
+
+      function wyMethod(){
+        return `<details class="wy-more"><summary>判讀方法與歷史驗證</summary>
+            <p>按 126 個交易日嘅開高低收同成交量，研究跌後吸籌。收市先確認。支持取賣壓高峰低位，阻力取自動反彈高位。跌穿再收復（Spring）同較高低位測試都可以出現，亦可以直接放量突破。</p>
+            <p>量比同高低幅比以之前 20 日中位數作基準。升日成交佔比只計近 20 日有升跌嘅日子。方向按收市、20 日及 50 日均線排序。比較 SPY 用 20 日含息回報差。</p>
+            ${wyResearch()}
+            <p>形態只供研究，唔代表機構買入或確認最低位，唔會改變牛熊策略或自動排名。</p>
+            <a href="https://github.com/terrylou0523-glitch/jarvis-nucleus-quant/blob/main/research/wyckoff/README.md" target="_blank" rel="noopener noreferrer">查閱研究、規則同限制 ↗</a></details>`;
+      }
+      function wyGraphic(x,bars,t){
+        const dates=wyBoard()?.days;
+        if(!dates||!Array.isArray(bars)||bars.length!==90||
+           !bars.every(b=>Array.isArray(b)&&b.length===5&&b.every(Number.isFinite)&&b[2]>0&&b[4]>=0&&b[2]<=Math.min(b[0],b[3])&&b[1]>=Math.max(b[0],b[3]))||
+           Math.abs(bars[89][3]-x.close)>.0051)return '';
+        const left=5,right=304,W=360,step=(right-left)/89;
+        const low=Math.min(...bars.map(b=>b[2])),high=Math.max(...bars.map(b=>b[1]));
+        const scale=(high-low)||1,amount=Math.max(1.5,...bars.map(b=>b[4]));
+        const y=v=>167-129*(v-low)/scale,px=i=>left+i*step;
+        const yv=v=>215-v*35/amount;
+        let grid=[0,.5,1].map(k=>{
+          const v=low+scale*k;
+          return `<path d="M3,${y(v)}H307" stroke="#253d55" stroke-dasharray="3 3"/><text x="358" y="${y(v)+4}" text-anchor="end">${wyPrice(v)}</text>`;
+        }).join('');
+        const levels=[['SC',x.s,'#f1bc61'],['AR',x.r,'#61d8fb']].map(([id,v,color])=>{
+          const e=x.events?.find(a=>a[0]===id);
+          if(!e||!v)return '';
+          return `<path d="M${px(dates.indexOf(e[1]))},${y(v)}H307" stroke="${color}" stroke-width="1.3" stroke-dasharray="5 2"/>`;
+        }).join('');
+        const barsSvg=bars.map(([o,h,l,c,v],i)=>{
+          const color=c>=o?'#43d6b1':'#ff7987',cx=px(i);
+          return `<path d="M${cx},${y(h)}V${y(l)}" stroke="${color}" stroke-width="1"/>
+            <rect x="${cx-1.22}" y="${y(Math.max(o,c))}" width="2.44" height="${Math.max(.9,Math.abs(y(c)-y(o)))}" fill="${color}"/>
+            <rect x="${cx-1.22}" y="${yv(v)}" width="2.44" height="${215-yv(v)}" fill="${color}" opacity=".75"/>`;
+        }).join('');
+        let edge=0;
+        const events=(x.events||[]).map((e,k)=>{
+          const id=dates.indexOf(e[1]),xc=px(id);
+          const xc2=Math.min(305-17*(x.events.length-1-k),Math.max(xc,edge+17));
+          edge=xc2;
+          return `<path d="M${xc2},20L${xc},32V${y(bars[id][1])-2}" stroke="#8ba5c1" opacity=".65" stroke-dasharray="2 2"/>
+            <g data-wy-day="${id}"><circle cx="${xc2}" cy="13" r="8" fill="#f5c56f"/><text x="${xc2}" y="17" text-anchor="middle" fill="#142333" font-size="${k>=9?10:12}" font-weight="700">${k+1}</text></g>`;
+        }).join('');
+        const guide=`<path d="M3,${yv(1)}H307" stroke="#91b0cd" stroke-dasharray="3 2"/><text x="357" y="${yv(1)+4}" text-anchor="end">1×</text>`;
+        return `<figure class="wy-graphic">
+          <figcaption class="wy-line"><b>90 日價量</b><span>復權價 · 美元</span></figcaption>
+          <svg viewBox="0 0 360 238" role="img" aria-label="${esc(t)} 90 日復權日線，下方為成交量相對之前 20 日中位數">
+            ${grid}${barsSvg}${levels}${guide}${events}
+            <path data-cursor d="M304,30V217" stroke="#d4eaf7" stroke-opacity=".7" stroke-dasharray="2 2"/>
+            ${[0,30,60,89].map((i,k)=>`<text x="${px(i)}" y="233" text-anchor="${k===0?'start':k===3?'end':'middle'}">${esc(dates[i].slice(5))}</text>`).join('')}
+          </svg>
+          <input type="range" aria-label="查看各交易日價量" min="0" max="89" value="89" step="1">
+          <output class="wy-quotes"></output>
+          ${x.s?`<p class="wy-small"><span class="wy-support">┄ 支持</span>　${x.r?'<span class="wy-resist">┄ 反彈阻力</span>　':''}數字對應確認日</p>`:''}
+        </figure>`;
+      }
+      function bindWyGraphic(root,bars){
+        const slider=root.querySelector('.wy-graphic input'),svg=root.querySelector('.wy-graphic svg');
+        if(!slider||!svg)return;
+        const days=wyBoard().days;
+        slider.oninput=()=>{
+          const i=+slider.value,[o,h,l,c,v]=bars[i];
+          const text=days[i]+'　收 $'+wyPrice(c)+'　量 '+v.toFixed(2)+' 倍';
+          slider.setAttribute('aria-valuetext',text);
+          root.querySelector('[data-cursor]').setAttribute('d',`M${5+299*i/89},30V217`);
+          root.querySelector('.wy-quotes').innerHTML=`<b>${esc(text)}</b><span>開 ${wyPrice(o)}　高 ${wyPrice(h)}　低 ${wyPrice(l)}</span>`;
+        };
+        svg.onclick=e=>{
+          const rect=svg.getBoundingClientRect();
+          if(!rect.width)return;
+          const marker=e.target.closest('[data-wy-day]');
+          const i=marker?Number(marker.dataset.wyDay):((e.clientX-rect.left)/rect.width*360-5)*89/299;
+          slider.value=String(Math.min(89,Math.max(0,Math.round(i))));
+          slider.oninput();
+        };
+        for(const row of root.querySelectorAll('.wy-event')){
+          const index=days.indexOf(row.dataset.date);
+          if(index<0)continue;
+          const target=document.createElement('button');
+          target.type='button';
+          target.className='wy-event';
+          target.setAttribute('aria-label',row.textContent.trim()+'，在價量圖查看當日');
+          target.innerHTML=row.innerHTML;
+          target.onclick=()=>{
+            slider.value=String(index);
+            slider.oninput();
+            slider.focus({preventScroll:true});
+            svg.scrollIntoView?.({block:'center'});
+          };
+          row.replaceWith(target);
+        }
+        slider.oninput();
+      }
+      function wyPanel(t,x,bars,lazy=false,etf=false){
+        if(x.error)return wyStory(x,t)+wyMethod();
+        const chart=wyGraphic(x,bars,t);
+        return wyStory(x,t)+`<div class="wy-chart">${chart||(lazy?
+          '<p class="wy-small" role="status">載入同一收市版本嘅價量圖…</p>':'<p class="wy-small">暫無可核對嘅日線圖。</p>')}</div>`+
+          wyEvidence(x)+wyStats(x)+wyHistoryView(t,x,etf)+wyMethod();
+      }
+      function wyBreadth(w){
+        if(!w)return '<p class="wy-note">今次未有可核實嘅收市量價分析。</p>';
+        const more=w.checked-w.usable;
+        return `<div class="wy-breadth">
+          <div class="wy-line"><b>有完整日線 ${w.usable.toLocaleString()} 隻</b><span>${esc(w.day)}</span></div>
+          <div class="wy-distribution">${['A','B','C','D','E'].map((k,i)=>`<div><span>${k} ${['止跌','築底','測試','轉強','延續'][i]}</span><b>${Number(w.counts?.[k]||0).toLocaleString()}</b></div>`).join('')}</div>
+          <details class="wy-more"><summary>核對 ${w.checked.toLocaleString()} 隻 · ${more.toLocaleString()} 隻資料不足</summary>
+            <p>未見結構 ${Number(w.counts?.['-']||0).toLocaleString()} 隻 · 已失效 ${Number(w.counts?.X||0).toLocaleString()} 隻。只計今輪有連續 126 日有效量價資料嘅標的。</p>
+            ${Object.entries(w.excluded||{}).map(([k,n])=>`<div class="wy-line"><span>${esc(wyIssues[k]||'資料待核')}</span><b>${Number(n).toLocaleString()}</b></div>`).join('')}
+            <p>逐隻核對今輪市場名單同研究報告。單有最新報價無法判斷吸籌。詳情見「掃描紀錄」。</p></details>
+        </div>`;
+      }
+      let wyMarket='SPY';
+      function wyHome(){
+        const w=wyBoard(),spy=wyRead(wyMarket,true,w);
+        return `<details class="wy-home" id="wy-market">
+          <summary><b>Wyckoff 吸籌</b><span>${wyMarket}　${spy.error?'待核':esc(wyLabel(spy))}</span></summary>
+          ${w?`<div class="wy-wrap"><p class="wy-small">美股 ETF · ${esc(w.day)} 收市 · 近 20 日升跌</p>
+            <div class="wy-etfs" role="group" aria-label="市場代表 ETF">
+              ${[['SPY','標普 500'],['QQQ','納指 100'],['IWM','羅素 2000']].map(([t,label])=>`<button type="button" data-wy-etf="${t}"><b>${t}</b><small>${label}</small><small>${wyPct(wyRead(t,true,w).ret20)}</small></button>`).join('')}
+            </div><div id="wy-market-view"></div>${wyBreadth(w)}
+            <button id="wy-screen" type="button">查看個股吸籌階段　→</button>
+          </div>`:'<p class="wy-note">今次未有可核實嘅收市分析，暫停顯示吸籌階段。</p>'}
+        </details>`;
+      }
+      function bindWyHome(){
+        const area=document.getElementById('wy-market'),viewer=document.getElementById('wy-market-view');
+        if(!area||!viewer)return;
+        function pick(t){
+          wyMarket=t;
+          area.querySelectorAll('[data-wy-etf]').forEach(b=>b.setAttribute('aria-pressed',String(t===b.dataset.wyEtf)));
+          const x=wyRead(t,true);
+          area.querySelector('summary>span').textContent=t+'　'+(x.error?'待核':wyLabel(x));
+          viewer.innerHTML=wyPanel(t,x,x.bars,false,true);
+          bindWyGraphic(viewer,x.bars);
+        }
+        area.ontoggle=()=>{if(area.open&&!viewer.firstChild)pick(wyMarket)};
+        area.querySelectorAll('[data-wy-etf]').forEach(b=>b.onclick=()=>pick(b.dataset.wyEtf));
+        document.getElementById('wy-screen').onclick=()=>{
+          resetScan('wy');STATE.tab='scan';render();
+        };
+      }
+      function wyStock(t){
+        const x=wyRead(t),b=STOCKS[t].wyBars,spy=wyRead('SPY',true);
+        return `<section id="wy-stock" class="hud-card wy-wrap">
+          <div class="wy-line"><h2>Wyckoff 吸籌</h2><span>${esc(META.as_of_date)} 收市</span></div>
+          <p class="wy-small">大市 SPY · ${esc(wyLabel(spy))}${!spy.error&&Number.isFinite(x.rel20)?`<br>近 20 日${x.rel20===0?'跟大市同步':(x.rel20>0?'跑贏':'跑輸')+' SPY '+Math.abs(x.rel20).toFixed(2)+' 個百分點'}`:''}</p>
+          ${wyPanel(t,x,b,!!META.chart_version&&!b)}
+        </section>`;
+      }
+      function bindWyStock(t){
+        const root=document.getElementById('wy-stock');
+        if(!root||wyRead(t).error)return;
+        if(STOCKS[t].wyBars){bindWyGraphic(root,STOCKS[t].wyBars);return;}
+        if(!META.chart_version)return;
+        ensureCharts();
+        chartLoad.then(()=>{
+          if(!root.isConnected)return;
+          const x=wyRead(t),b=STOCKS[t].wyBars;
+          root.querySelector('.wy-chart').innerHTML=(b&&!x.error&&wyGraphic(x,b,t))||
+            '<button type="button" class="wy-reload">圖表版本未能核實，按此重新載入</button>';
+          const reload=root.querySelector('.wy-reload');
+          if(reload)reload.onclick=()=>location.reload();
+          else bindWyGraphic(root,b);
+        });
+      }
+
+      function wyScanner(){
+        const w=wyBoard();
+        if(!w)return '<p class="wy-note">目前未有可核實嘅收市分析，暫停顯示階段。</p>';
+        const groups=[['ALL','全部有效日線'],['BASE','築底及測試 B / C'],['D','D 轉強'],['C','C 測試供應'],['B','B 築底觀察'],['A','A 止跌候選'],['E','E 脫離區間'],['X','失效'],['-','未見結構']];
+        return `<section id="wy-screening" class="hud-card wy-wrap">
+          <div class="wy-line"><h2>Wyckoff 吸籌</h2><span>只供研究</span></div>
+          ${wyBreadth(w)}
+          <div class="wy-chooser">
+            <select id="wy-phase" aria-label="吸籌階段">${groups.map(([k,v])=>`<option value="${k}" ${k===STATE.wyPhase?'selected':''}>${v}</option>`).join('')}</select>
+            <select id="wy-age" aria-label="最近一個訊號">${[[0,'不限時間'],[1,'本輪收市'],[5,'近 5 日'],[20,'近 20 日']].map(([n,v])=>`<option value="${n}" ${STATE.wyAge===n?'selected':''}>${v}</option>`).join('')}</select>
+          </div>
+          <p class="wy-small">先列轉強同測試階段，再按最近確認日排列。時間篩選按確認日計，唔代表買入次序。</p>
+        </section>`;
+      }
+      function wyRows(){
+        const w=wyBoard();
+        if(!w)return [];
+        const extras=Object.entries(w.extra||{}).filter(([t])=>!Object.hasOwn(STOCKS,t)).map(([ticker,x])=>({ticker,mcap:x.mcap,name:'只有價量資料',partial:true}));
+        const list=Object.values(STOCKS).map(s=>s.row).concat(extras).filter(matchesScan);
+        let rows=[];
+        for(const row of list){
+          const x=wyRead(row.ticker,false,w),key=STATE.wyPhase,event=wyLast(x);
+          if(x.error)continue;
+          if(key!=='ALL'&&(key==='BASE'?!['B','C'].includes(x.phase):key!==x.phase))continue;
+          const n=event?w.days.indexOf(event[1]):-1;
+          if(STATE.wyAge&&n<90-STATE.wyAge)continue;
+          rows.push({...row,wy:x,wyRank:'DCBAEX-'.indexOf(x.phase),wyDay:n});
+        }
+        return rows.sort((a,b)=>a.wyRank-b.wyRank||b.wyDay-a.wyDay||a.ticker.localeCompare(b.ticker));
+      }
+      function wyRow(row){
+        const x=row.wy,e=wyLast(x);
+        const inner=`<span class="wy-line"><strong>${esc(row.ticker)}</strong><b data-phase="${x.phase}">${esc(wyLabel(x))}</b>
+          <span>$${wyPrice(x.close)}</span></span>
+          <span class="wy-company">${esc(row.name)}</span>
+          <span class="wy-rankstats"><span>${e?esc(e[1].slice(5))+' 確認':'未達條件'}</span><span>量 ${x.rv.toFixed(2)} 倍</span><span>20 日 ${wyPct(x.ret20)}</span></span>`;
+        return row.partial?`<details class="wy-row"><summary>${inner}</summary>${wyStory(x,row.ticker)}${wyEvidence(x)}${wyStats(x)}</details>`:
+          `<button type="button" class="open-stock-btn wy-row" data-open-ticker="${esc(row.ticker)}">${inner}</button>`;
+      }
+
+
       function dashboard(a,macro,rk) {
         const board=priorityList();
         const verified=board.signal;
@@ -1572,6 +2015,7 @@
               ${breadthReady?`<div class="breadth-scale" style="--up:${100*adv/(adv+dec)}%" aria-hidden="true"></div>
                 <div class="breadth-key"><span>上升 <b class="gain">${adv.toLocaleString()}</b></span><span>下跌 <b class="loss">${dec.toLocaleString()}</b></span></div>`:''}
               ${verified?regimeCard(a):'<p class="caution-line">市況未核實，暫停自動排名。</p>'}
+              ${wyHome()}
             </section>
             <section class="hud-card home-card">
               <div class="home-title"><h2>優先觀察</h2><button type="button" id="all-picks">查看選股${board.items.length?' ('+board.items.length+')':''}</button></div>
@@ -1604,6 +2048,7 @@
           <b class="${s[field]<0?'loss':s[field]>0?'gain':''}">${fmtSignedPct(s[field])}</b></div>`).join('')||'<p class="quiet">板塊資料待核實</p>';
       }
       function bindDashboard(macro) {
+        bindWyHome();
         const byId=k=>document.getElementById(k);
         byId('all-picks').onclick=()=>byId('nav-scan').click();
         if(byId('urgent-risk'))byId('urgent-risk').onclick=()=>{
@@ -2692,7 +3137,7 @@
       }
 
       function resetScan(mode='priority') {
-        Object.assign(STATE,{engineMode:mode,preset:'COMPOSITE_ALPHA',sector:'ALL',search:'',
+        Object.assign(STATE,{engineMode:mode,wyPhase:'ALL',wyAge:0,preset:'COMPOSITE_ALPHA',sector:'ALL',search:'',
           minMcap:0,onlyPass:false,onlyActionable:false,filtersOpen:false,scanPage:1});
       }
 
@@ -2788,6 +3233,14 @@
         const box = document.getElementById('scan-lookup');
         box.replaceChildren();
         const symbol = STATE.search.trim().toUpperCase();
+        if(STATE.engineMode==='wy'){
+          const w=wyBoard();
+          if(!w||!symbol)return;
+          const reason=Object.hasOwn(STOCKS,symbol)?wyRead(symbol,false,w).error:
+            Object.hasOwn(w.missing||{},symbol)?w.missing[symbol]:null;
+          if(reason)box.textContent=symbol+' · '+(Object.hasOwn(wyIssues,reason)?wyIssues[reason]:wyIssues.DATA)+'，未能判斷吸籌階段。';
+          return;
+        }
         if (/^[A-Z][A-Z0-9.-]{0,13}$/.test(symbol) && META.full_market_audit?.archive_url) {
           window.marketIndex ||= fetch('./scan-index.json').then(r => { if(!r.ok) throw Error(); return r.json(); }).catch(()=>{window.marketIndex=null;return null;});
           window.marketIndex.then(index => {
@@ -2812,7 +3265,7 @@
       }
 
       function renderScan() {
-        const auto = STATE.engineMode === 'priority';
+        const auto = STATE.engineMode === 'priority',wy=STATE.engineMode==='wy';
         const board = auto ? priorityList() : null;
         const audit = META.full_market_audit;
         const total = audit?.total_exchange_equities, evaluated = audit?.tickers_actually_evaluated;
@@ -2831,7 +3284,7 @@
         const warnings = [];
         if (audit?.intraday) warnings.push('盤中只作初篩，下方評分沿用收市資料。');
         if (audit?.quote_recovery) warnings.push('即時來源暫時無法使用，已重篩同日收市資料。');
-        if (!auto) {
+        if (!auto&&!wy) {
           if (!audit?.ranking_ready) warnings.push('排名待核實，暫停新買點。');
           else if (audit.entry_ready === false || META.risk_dashboard.regime.new_entries_allowed !== true) {
             warnings.push('只供觀察，未確認新買點。');
@@ -2840,13 +3293,13 @@
         const root = document.getElementById('jarvis-scroll');
         root.innerHTML = `
           <div class="seg-bar flow-tabs priority-toolbar" role="group" aria-label="選股方式">
-            ${[['priority','自動排名'],['resonance','共振'],['value','價值'],['mm','動能']].map(([id,title])=>
+            ${[['priority','自動排名'],['wy','吸籌'],['resonance','共振'],['value','價值'],['mm','動能']].map(([id,title])=>
               `<button id="eng-${id}" type="button" data-eng="${id}" aria-pressed="${STATE.engineMode===id}" class="eng-btn ${STATE.engineMode===id?'seg-active':'text-[#a9cde1]'}">${title}</button>`
             ).join('')}
           </div>
-          ${auto ? priorityIntro(board) : ''}
+          ${auto ? priorityIntro(board) : wy?wyScanner():''}
           <section class="hud-card p-3 space-y-2.5" aria-label="選股名單">
-            ${auto?'':`<p class="text-sm text-[#a9cde1]">${descMap[STATE.engineMode]}</p>`}
+            ${auto||wy?'':`<p class="text-sm text-[#a9cde1]">${descMap[STATE.engineMode]}</p>`}
             ${warnings.length?`<p role="status" class="text-sm text-[#ffbe54]">${warnings.join(' ')}</p>`:''}
             ${STATE.engineMode === 'value' ? `
               <label class="flex gap-2 items-center text-sm text-[#a9cde1]">估值策略
@@ -2868,7 +3321,7 @@
                   <option value="200000000" ${STATE.minMcap===200000000?'selected':''}>≥ 2 億美元</option>
                   <option value="10000000000" ${STATE.minMcap===10000000000?'selected':''}>≥ 100 億美元</option>
                 </select>
-                ${auto?'':`<label class="inline-flex items-center gap-1.5 min-h-[44px]"><input id="scr-pass" type="checkbox" ${STATE.onlyPass?'checked':''}/>只看法證過關</label>
+                ${auto||wy?'':`<label class="inline-flex items-center gap-1.5 min-h-[44px]"><input id="scr-pass" type="checkbox" ${STATE.onlyPass?'checked':''}/>只看法證過關</label>
                 <label class="inline-flex items-center gap-1.5 min-h-[44px]"><input id="scr-act" type="checkbox" ${STATE.onlyActionable?'checked':''}/>只看精選買點</label>`}
               </div>
             </div>
@@ -2910,7 +3363,7 @@
           const symbol = STATE.search.trim().toUpperCase();
           const exactOther = symbol && Object.hasOwn(STOCKS,symbol) &&
             !rows.some(item=>(auto?item.r:item).ticker===symbol);
-          const narrowed = !!(symbol || filterCount());
+          const narrowed = !!(symbol || filterCount() || (wy&&(STATE.wyPhase!=='ALL'||STATE.wyAge)));
           const count = auto ? (board.pending?'主策略排名待核':narrowed?`顯示 ${rows.length} / ${board.items.length} 隻`:`入選 ${rows.length} 隻`)
             : `共 ${format(rows.length)} 隻`;
           const empty = auto && board.reason || (narrowed ? '未有符合條件嘅股票，可清除篩選再試。' : '暫時未有符合條件嘅股票。');
@@ -2921,7 +3374,7 @@
                 :auto&&!board.pending?'<span class="text-[#a9cde1]">優先度由高至低</span>':''}
             </div>
             ${exactOther?`<button type="button" data-open-ticker="${esc(symbol)}" class="open-stock-btn w-full text-left hud-sub p-3 text-sm text-[#5ce9fa]">${esc(symbol)} 未列於目前結果 · 查看個股資料</button>`:''}
-            ${rows.length ? `<div class="priority-grid" id="${auto?'priority-list':'scan-list'}">${shown.map(auto?priorityCard:scanStockCard).join('')}</div>`
+            ${rows.length ? `<div class="priority-grid" id="${auto?'priority-list':'scan-list'}">${shown.map(auto?priorityCard:wy?wyRow:scanStockCard).join('')}</div>`
               : `<p class="text-sm text-[#c5ddf2]">${esc(empty)}</p>`}
             ${pages>1?`<div id="scan-pages" class="flex gap-2 items-center text-sm" role="group" aria-label="選股結果分頁">
               <button id="scan-prev" class="min-h-[44px] px-2 hud-sub text-[#62e9ff] disabled:opacity-40 shrink-0" type="button" ${current===1?'disabled':''}>上一頁</button>
@@ -2942,7 +3395,7 @@
           element('scan-next')?.addEventListener('click',()=>move(current+1));
           element('scan-page')?.addEventListener('change',e=>move(Number(e.target.value)));
           element('clear-priority')?.addEventListener('click',()=>{
-            Object.assign(STATE,{search:'',sector:'ALL',minMcap:0,onlyPass:false,onlyActionable:false,scanPage:1});
+            Object.assign(STATE,{search:'',sector:'ALL',minMcap:0,onlyPass:false,onlyActionable:false,scanPage:1,wyPhase:'ALL',wyAge:0});
             renderScan();
             element('scr-search').focus({preventScroll:true});
           });
@@ -2950,21 +3403,23 @@
 
         function refresh(page=1) {
           syncFilters();
-          const rows = auto ? board.items.filter(item=>matchesScan(item.r)) : getScreenerRows();
+          const rows = auto ? board.items.filter(item=>matchesScan(item.r)) : wy?wyRows():getScreenerRows();
           showPage(rows,page);
           scanLookup();
         }
 
         results.addEventListener('click',e=>{
           const card = e.target.closest('.open-stock-btn');
-          if (card) openStockDossier(card.dataset.openTicker,'biz');
+          if (card) openStockDossier(card.dataset.openTicker,wy?'wy':'biz');
         });
         root.querySelectorAll('.eng-btn').forEach(b=>b.addEventListener('click',()=>{
-          if (b.dataset.eng==='priority') resetScan();
+          if (b.dataset.eng==='priority'||b.dataset.eng==='wy'||wy) resetScan(b.dataset.eng);
           else Object.assign(STATE,{engineMode:b.dataset.eng,scanPage:1});
           renderScan();
           element('eng-'+STATE.engineMode).focus({preventScroll:true});
         }));
+        element('wy-phase')?.addEventListener('change',e=>{STATE.wyPhase=e.target.value; refresh();});
+        element('wy-age')?.addEventListener('change',e=>{STATE.wyAge=Number(e.target.value); refresh();});
         element('scr-preset')?.addEventListener('change',e=>{ STATE.preset=e.target.value; refresh(); });
         toggle.addEventListener('click',()=>{ STATE.filtersOpen=!STATE.filtersOpen; syncFilters(); });
         element('btn-open-custom').addEventListener('click',()=>element('custom-modal').classList.remove('hidden'));
@@ -2979,7 +3434,7 @@
       }
 
       // ==========================================
-      // TAB 3: 個股 (STOCK - 3 Clean Sub-Tabs: 生意護城河 / 策略倉位風控 / 估值VCP圖)
+      // TAB 3: 個股 (業務 / 吸籌 / 估值 / 倉位風控)
       // ==========================================
       function buildStockSvg(s, plan) {
         const bars = s.bars || [];
@@ -3014,7 +3469,7 @@
         chartLoad=fetch('/charts',{cache:'no-store'}).then(r=>r.json()).then(data=>{
           if(data.version!==META.chart_version||!data.charts)throw new Error('snapshot');
           for(const [ticker,item] of Object.entries(data.charts)){
-            if(Object.hasOwn(STOCKS,ticker))Object.assign(STOCKS[ticker],{bars:item.bars,waves:item.waves,barDates:item.barDates});
+            if(Object.hasOwn(STOCKS,ticker))Object.assign(STOCKS[ticker],{bars:item.bars,waves:item.waves,barDates:item.barDates,wyBars:item.wyBars});
           }
           if(STATE.tab==='stock'&&STATE.stockSubTab==='chart')renderStock();
         }).catch(()=>{
@@ -3043,7 +3498,7 @@
         return `<section id="price-drivers" class="hud-card p-3.5 space-y-3 text-sm leading-relaxed">
           <h3 class="text-base font-bold text-[#00e5ff]">股價驅動因素</h3>
           ${typeof r.defensive_ok==='boolean'?`<p>熊市 60 日防守篩選 · ${r.defensive_ok?'通過':'未通過或資料不足'}。比較同期 SPY 回報及波幅。</p>`:''}
-          ${Number.isFinite(r.intraday?.price)?`<p class="hud-sub p-2">盤中快照 US$ ${labNum(r.intraday.price)} · 美東 ${esc(META.full_market_audit.intraday.day)} ${esc(r.intraday.time_et)}。報價可能延遲，估值仍用收市價。</p>`:''}
+          ${Number.isFinite(r.intraday?.price)?`<p class="hud-sub p-2">盤中快照 US$ ${labNum(r.intraday.price)} · 美東 ${esc(META.full_market_audit.intraday?.day||'待核實')} ${esc(r.intraday.time_et)}。報價可能延遲，估值仍用收市價。</p>`:''}
           <div class="grid grid-cols-2 gap-2">
           ${[['12–2 月動量',labPct(r.mom_12_2)],['每股盈利修訂',Number.isFinite(r.revision)?labPct(r.revision):'收集中'],
             ['相對成交量',Number.isFinite(r.rel_volume)?r.rel_volume.toFixed(2)+' 倍':'待核實'],
@@ -3412,7 +3867,9 @@
 
         let subHtml = '';
 
-        if (STATE.stockSubTab === 'biz') {
+        if (STATE.stockSubTab === 'wy') {
+          subHtml=wyStock(r.ticker);
+        } else if (STATE.stockSubTab === 'biz') {
           subHtml = `
             <!-- Business Overview -->
             <section class="hud-card p-3.5 space-y-2">
@@ -3621,8 +4078,8 @@
 
           ${STATE.banner ? `<div class="p-2.5 rounded-xl text-xs badge-emerald">${esc(STATE.banner)}</div>` : ''}
 
-          <div class="seg-bar flow-tabs" role="group" aria-label="個股分析">
-            ${[['biz','公司研究'],['chart','估值圖表'],['plan','倉位風控']].map(([k,label])=>
+          <div class="seg-bar flow-tabs stock-sections" role="group" aria-label="個股分析">
+            ${[['biz','公司研究'],['wy','吸籌'],['chart','估值圖表'],['plan','倉位風控']].map(([k,label])=>
               `<button id="dd-sub-${k}" type="button" data-sub="${k}" class="stock-sub-btn" aria-pressed="${STATE.stockSubTab===k}">${label}</button>`).join('')}
           </div>
 
@@ -3631,6 +4088,7 @@
 
         document.getElementById('jarvis-scroll').innerHTML = html;
         if(document.getElementById('load-charts'))ensureCharts();
+        if(STATE.stockSubTab==='wy')bindWyStock(r.ticker);
         document.getElementById('dd-futu')?.addEventListener('click', () => showFutu(r.ticker));
         document.getElementById('dd-back').onclick=backFromReport;
         document.getElementById('dd-select').onclick=openLookup;
@@ -4347,10 +4805,13 @@
             openStock: t => openStockDossier(t, 'biz'),
             holdings: () => computeUserRisk().posList,
             mismatch: (ticker,flag) => {
+              const changed=mismatches.has(ticker)!==!!flag;
               if (flag) mismatches.add(ticker);
               else mismatches.delete(ticker);
               syncHeader();
               // A quote response can arrive after the user has left this tab.
+              if(changed&&STATE.tab==='stock'&&STATE.stockSubTab==='wy'&&STATE.selectedTicker===ticker)renderStock();
+              if(changed&&STATE.tab==='scan'&&STATE.engineMode==='wy')renderScan();
               const shield = document.getElementById('my-sub-shield');
               if (shield) shield.textContent = '風控警報 (' + computeUserRisk().activeAlerts.length + ')';
             },

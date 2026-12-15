@@ -1,0 +1,175 @@
+{
+  "version": "wyckoff-1",
+  "date": "2026-12-14",
+  "stocks": {
+    "SC": {
+      "n": 9656,
+      "seen": 10098,
+      "positive": 58.26,
+      "support": 44.82
+    },
+    "AR": {
+      "n": 5880,
+      "seen": 6129,
+      "positive": 58.15,
+      "support": 63.61
+    },
+    "ST": {
+      "n": 3022,
+      "seen": 3169,
+      "positive": 57.51,
+      "support": 50.63
+    },
+    "SPRING": {
+      "n": 239,
+      "seen": 249,
+      "positive": 55.65,
+      "support": 32.22
+    },
+    "TEST": {
+      "n": 109,
+      "seen": 114,
+      "positive": 50.46,
+      "support": 42.2
+    },
+    "HL": {
+      "n": 412,
+      "seen": 424,
+      "positive": 53.64,
+      "support": 57.52
+    },
+    "EXPIRED": {
+      "n": 12,
+      "seen": 13,
+      "positive": 58.33,
+      "support": 83.33
+    },
+    "SOS": {
+      "n": 360,
+      "seen": 372,
+      "positive": 56.11,
+      "support": 88.06
+    },
+    "LPS": {
+      "n": 70,
+      "seen": 71,
+      "positive": 52.86,
+      "support": 85.71
+    },
+    "MARKUP": {
+      "n": 214,
+      "seen": 222,
+      "positive": 54.21,
+      "support": 96.26
+    },
+    "LOST": {
+      "n": 6627,
+      "seen": 7012,
+      "positive": 59.97,
+      "support": 11.15
+    },
+    "FALSE": {
+      "n": 214,
+      "seen": 226,
+      "positive": 52.8,
+      "support": 68.69
+    }
+  },
+  "market": {
+    "SPY": {
+      "SC": {
+        "n": 71,
+        "seen": 72,
+        "positive": 54.93,
+        "support": 38.03
+      },
+      "ST": {
+        "n": 24,
+        "seen": 24,
+        "positive": 75.0,
+        "support": 70.83
+      },
+      "SOS": {
+        "n": 2,
+        "seen": 2,
+        "positive": 100.0,
+        "support": 100.0
+      }
+    },
+    "QQQ": {
+      "SC": {
+        "n": 60,
+        "seen": 60,
+        "positive": 58.33,
+        "support": 28.33
+      },
+      "ST": {
+        "n": 19,
+        "seen": 19,
+        "positive": 57.89,
+        "support": 42.11
+      },
+      "SOS": {
+        "n": 0,
+        "seen": 0,
+        "positive": null,
+        "support": null
+      }
+    },
+    "IWM": {
+      "SC": {
+        "n": 66,
+        "seen": 66,
+        "positive": 56.06,
+        "support": 33.33
+      },
+      "ST": {
+        "n": 26,
+        "seen": 26,
+        "positive": 65.38,
+        "support": 42.31
+      },
+      "SOS": {
+        "n": 1,
+        "seen": 1,
+        "positive": 100.0,
+        "support": 100.0
+      }
+    }
+  },
+  "sos": {
+    "paired": 344,
+    "pair": 0.27,
+    "ci_lo": -0.56,
+    "ci_hi": 1.17
+  },
+  "conditional": {
+    "DOWN": {
+      "paired": 19,
+      "pair": -2.25,
+      "ci_lo": -4.26,
+      "ci_hi": 0.71
+    },
+    "MIXED": {
+      "paired": 122,
+      "pair": -0.13,
+      "ci_lo": -1.63,
+      "ci_hi": 1.33
+    },
+    "UP": {
+      "paired": 203,
+      "pair": 0.75,
+      "ci_lo": -0.48,
+      "ci_hi": 2.08
+    }
+  },
+  "extension": {
+    "paired": 17,
+    "pair": -4.31,
+    "ci_lo": -6.81,
+    "ci_hi": -1.46
+  },
+  "held": 317,
+  "loss": 120,
+  "distance": 11.2
+}

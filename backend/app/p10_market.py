@@ -274,7 +274,7 @@ def db_prices(conn, names, days, ingest):
     return by
 
 
-def chart(ticker, day):
+def chart(ticker, day, *, candle_sink=None):
     import yfinance as yf
 
     # A required prior close cannot be reconstructed from intraday bars.
@@ -290,6 +290,10 @@ def chart(ticker, day):
     )
     if data.empty or "Adj Close" not in data or not data.index.is_unique:
         return {}
+    if candle_sink is not None and ticker != "^GSPC":
+        from app.wyckoff_watch import capture
+
+        candle_sink[ticker] = capture(data)
     rows = {}
     for index, raw, adj, volume in zip(
         data.index, data.Close, data["Adj Close"], data.Volume
@@ -316,6 +320,7 @@ def acquire(conn, needed, days, ingest, cache, get_chart=chart):
     throttle = bool(service.get("limited", 0))
     cutoff = time.monotonic() + 240
     rows = {}
+    candle_sink = ingest.get("wyckoff_extra")
     directory = cache / "quotes" / day if cache else None
     if directory:
         for folder in directory.parent.glob("????-??-??"):
@@ -349,6 +354,8 @@ def acquire(conn, needed, days, ingest, cache, get_chart=chart):
         data = read_cache(dest)
         if data.get("ticker") == t and day in data.get("prices", {}):
             rows[t] = data["prices"]
+            if candle_sink is not None and data.get("candles"):
+                candle_sink[t] = data["candles"]
             stats["cached"] += 1
             continue
         if throttle or time.monotonic() >= cutoff:
@@ -357,13 +364,19 @@ def acquire(conn, needed, days, ingest, cache, get_chart=chart):
         try:
             stats["requests"] += 1
             started = time.monotonic()
-            prices = get_chart(t, day)
+            if get_chart is chart and candle_sink is not None:
+                prices = get_chart(t, day, candle_sink=candle_sink)
+            else:
+                prices = get_chart(t, day)
             if day not in prices:
                 stats["absent"] += 1
                 continue
             rows[t] = prices
             if dest:
-                write_cache(dest, {"ticker": t, "prices": prices})
+                payload = {"ticker": t, "prices": prices}
+                if candle_sink is not None and candle_sink.get(t):
+                    payload["candles"] = candle_sink[t]
+                write_cache(dest, payload)
         except Exception as exc:  # noqa: BLE001 - provider-specific errors must not stop other names.
             stats["failed"] += 1
             throttle = (

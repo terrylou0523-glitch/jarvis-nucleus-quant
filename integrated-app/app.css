@@ -51,3 +51,8 @@
 #broker-panel .equityChoice{display:flex;align-items:center;gap:9px;padding:12px 0}
 #broker-panel .equityChoice input,#broker-panel .pick input{flex:0 0 19px;min-height:19px;accent-color:var(--cyan)}
 #broker-panel .equityChoice:has(input:disabled){opacity:.55}
+#broker-panel .pairMode{margin-top:14px;border-top:1px solid var(--line);padding-top:4px}
+#broker-panel .pairMode summary{padding:10px 0 5px;font-size:15px;color:var(--cyan);cursor:pointer}
+#broker-panel .pairMode img{display:block;margin:14px auto;max-width:100%;height:auto;border-radius:8px;image-rendering:pixelated}
+#broker-panel .pairMode .line{justify-content:center}
+#broker-panel #statusRetry{margin-top:10px}

@@ -5,11 +5,21 @@
     <p id="intro">經富途官方登入。只限查閱，無法下單、撤單或修改自選股。</p>
     <p class="muted" id="connectionInfo" hidden></p>
     <button id="statusRetry" type="button" hidden>重新檢查連線</button>
-    <form action="/connect" method="post" id="connect" target="_top">
+    <form action="/connect" method="post" id="connect" target="_self">
+      <input type="hidden" name="continuity" value="1">
       <input type="hidden" id="connectProof" name="csrf">
       <button class="primary" id="both" name="mode" value="portfolio" disabled>連接行情及持倉</button>
       <button name="mode" id="prices" value="quotes" disabled>只連接行情</button>
     </form>
+    <details class="pairMode" id="otherDevice" hidden>
+      <summary>留喺本頁，用另一部裝置授權</summary>
+      <p>用另一部裝置掃碼，登入同一個 Jarvis 帳戶，再喺富途官方頁面授權。呢個碼只包含 Jarvis 網址。</p>
+      <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAYgAAAGIAQAAAABzOEqLAAACo0lEQVR42u1bO3YkQQwCv73/ldlAQlWzTuygtAkTjLvtJgHrh6op/PLzhSCCCCKIIIL4AwCsa7GKCeuaIgSKgPxE2N3QAyoZ1Fr0tZXSeSLsrugBXpqwblgyVIycJ8LuJkJyaFCkRJxYCVfbCIJFvkhB6jghw9UyQuqgAAFWriLrqqp8PxGuNuqHA0DdTYmi/JP3E2H3LYL6vGPV8BYF3esqXP2P+Dj8s8VR565uhjN/7MyDM2x4CGw1ALFnEFq0sPtcD31UCFEiBOcr65V6vlY/btpdSDR/74iJHlsIAiIJEpxho67FKicSGL9kC1H//5WiHAuiBFLd8TJcreWr9nE1bqI+m64eS8LuVr/riQN2ELvXsl6aehJ2V/QQQahD4EjiRHVHSNjd6K/OMO4V1OQy9HxYA0nY3arnbE+xikg7vVXnUbGT+FhDqHz1qRI2eGshcq9BwtVCvmqf5JT2EuRaD9p3D7tPEZBUiyepvvxrp6jZnqseDrvv46OddhwzS9MHd9s7HW/Yfd/vUrg8Kvu8gDB270gUdhf6KxdsOllVBmP3viobJf7VDoK8j1jRuw5C0qzU45fs+VfHGjmn4q5zcV09mPljCcGx3E850RgpxG3wht3nCDlpOW2xTilOW6XMH9jeR0ntWXkElMOii0ifiwu7C/XDosxhn+s4bzfC6XdXEYSqw/Ww3g4jdVJYuFqMj14O/mvA206c2T3sbvgl327qNNyYiVNVwu57v4S3czWX3kaxler9SNh971+NEl4PEq4knAO8yjy4pcdYiWWV6OSs6wWQzB/riB7QSS+gKi5qDaL4iWvx4f6pz8P1/mlGkbJMkq/W9NCdoFxCnMJalrC7hiBJv4njFwx8ooGqtVTqx/77UeEqiCCCCCKIn33+AmBWgBsewjq5AAAAAElFTkSuQmCC" width="196" height="196" alt="開啟私人 Jarvis 富途連接頁" />
+      <div class="line">
+        <span id="pairStatus" role="status"></span>
+        <button type="button" id="pairRefresh">檢查連線</button>
+      </div>
+    </details>
     <form action="/disconnect" method="post" id="disconnect" hidden><input type="hidden" id="disconnectProof" name="csrf"><button>中斷連線</button></form>
   </section>
   <section class="hud-card brokerCard" id="assets">

@@ -716,3 +716,58 @@ test('only an installed full-width portrait view with a duplicated top inset nee
  assert.equal(height(),'')
  assert.equal(main.scrollTop,123)
 })
+test('the paired screen does not navigate, displays no account data and rechecks only the local grant',async t=>{
+ const {w,el,d,calls}=await simulate('#futu','')
+ t.after(()=>w.close())
+ assert.equal(el('connect').target,'_self')
+ assert.equal(el('otherDevice').hidden,false)
+ assert.match(el('otherDevice').querySelector('img').src,/^data:image\/png;base64,/)
+ Object.defineProperty(d,'hidden',{value:false})
+ const saved=w.location.href
+ const requests=[]
+ w.fetch=async path=>{
+   requests.push(path)
+   return Response.json({saved:true,scope:'quote:read trade:read',csrf:'new',renewable:true,until:Date.now()+600000})
+ }
+ el('otherDevice').open=true
+ el('pairRefresh').click()
+ await wait()
+ assert.equal(el('otherDevice').hidden,true)
+ assert.equal(el('connect').hidden,true)
+ assert.equal(el('accountActions').hidden,false)
+ assert.equal(el('disconnectProof').value,'new')
+ assert.equal(w.location.href,saved)
+ assert.ok(requests.length>0&&requests.every(p=>p==='/status'))
+ assert.ok(!calls.some(c=>c.path==='/read'))
+})
+test('returning to the app completes a split Safari consent without reloading or reading accounts',async t=>{
+ const {w,el,d}=await simulate('#futu','')
+ t.after(()=>w.close())
+ Object.defineProperty(d,'hidden',{value:false})
+ el('symbol').value='KLAC'
+ const req=[]
+ w.fetch=async (path,opt)=>{
+   req.push(path)
+   if(path==='/resume'){
+    assert.equal(opt.headers['X-Jarvis-CSRF'],'new')
+    return Response.json({result:'ok'})
+   }
+   const active=req.includes('/resume')
+   return Response.json({saved:true,scope:active?'quote:read trade:read':'',csrf:'new',pending:!active})
+ }
+ d.dispatchEvent(new w.Event('visibilitychange'))
+ await wait()
+ assert.deepEqual(req,['/status','/resume','/status'])
+ assert.equal(el('symbol').value,'KLAC')
+ assert.equal(el('accountActions').hidden,false)
+ assert.equal(el('connect').hidden,true)
+})
+test('a QR visitor opens the broker view directly and must choose what to authorize',async t=>{
+ const {w,el,calls}=await simulate('?connect=futu','')
+ t.after(()=>w.close())
+ assert.equal(w.location.search,'')
+ assert.equal(el('otherDevice').hidden,true)
+ assert.equal(el('both').disabled,false)
+ assert.equal(el('prices').hidden,false)
+ assert.deepEqual(calls.map(x=>x.path),['/status','/snapshot'])
+})

@@ -5,8 +5,24 @@ panel.remove()
 let actions=null
 const el=id=>panel.querySelector('#'+id)
 const start=location.hash.match(/^#futu(?:=([A-Z][A-Z0-9.-]{0,13}))?$/)
+const joining=new URL(location.href).searchParams.get('connect')==='futu'
+let connecting=false,checking=null,pairedUntil=0,pairTimer=0,scopeStamp=null,waiting=false
+let resumeTimer=0,resumeTries=0
 const tickerPending='jarvis.futu.pending'
-const rememberSymbol=()=>{try{sessionStorage.setItem(tickerPending,selected)}catch{}}
+const handoffTime='jarvis.futu.started'
+let returningFromLogin=false
+try{
+  const since=Date.now()-Number(sessionStorage.getItem(handoffTime))
+  returningFromLogin=since>=0&&since<600000
+  sessionStorage.removeItem(handoffTime)
+}catch{}
+const rememberSymbol=()=>{
+  connecting=true
+  resumeTries=0
+  clearTimeout(resumeTimer)
+  stopChecks()
+  try{sessionStorage.setItem(tickerPending,selected);sessionStorage.setItem(handoffTime,String(Date.now()))}catch{}
+}
 el('connect').addEventListener('submit',rememberSymbol)
 
 const create=(tag,value,cls='')=>{
@@ -25,6 +41,10 @@ const messages={
   mcpStart:'富途連線初始化失敗，請稍後重試。代碼 M01。',
   rpcReply:'未能核實富途伺服器回覆，請重試。代碼 M02。',
   stale:'Jarvis已更新，請再撳一次連接或中斷按鈕。',origin:'頁面驗證已過期，請重新開啟Jarvis。',
+  restored:'已接返同一帳戶嘅富途唯讀連線。',
+  handoff:'已收到富途回覆。請返到開始授權嗰個 Jarvis 畫面，完成連接。',
+  waiting:'等待富途確認。已完成授權嘅話，請撳「重新檢查連線」。',
+  join:'喺呢部裝置完成富途授權後，原本嘅 Jarvis 畫面會更新。',
   ok:'富途授權完成。你可以核對報價或讀取已授權賬戶。',bye:'Jarvis 已中斷連線。如要撤銷富途端授權，請到富途控制台處理。',
   storage:'暫時未能存取加密授權，請稍後重新檢查連線。',changed:'連線狀態已更新，請重新檢查連線。',
   renew:'富途暫時未能確認授權。已保留連線，請稍後再試。',
@@ -41,10 +61,11 @@ function notice(k) {
   const n=el('notice')
   n.hidden=!k
   n.textContent=k?reason(k):''
-  n.className=['ok','bye'].includes(k)?'good':'warn'
+  n.className=['ok','bye','restored','handoff','join'].includes(k)?'good':'warn'
 }
 const auth=new URL(location.href).searchParams.get('auth')
 if(auth) {history.replaceState(null,'','/');notice(auth)}
+else if(joining) {history.replaceState(null,'','/');notice('join')}
 let csrf='',market=null,quotes=false,trade=false,busy=false,selected='US.AAPL'
 const watch=['AAPL','NVDA','KLAC']
 const norm=v=>{
@@ -64,17 +85,48 @@ async function request(path,data){
   return obj
 }
 async function status(){
+ if(checking)return checking
+ checking=checkConnection().finally(()=>{checking=null})
+ return checking
+}
+async function checkConnection(){
  const retry=el('statusRetry')
  retry.disabled=true
  try {
-   const {scope,preview,csrf:proof,saved,renewable,until}=await request('/status')
+   let state=await request('/status')
+   csrf=state.csrf||''
+   const returning=connecting||waiting
+   waiting=false
+   if(state.pending&&!state.preview&&state.saved&&csrf){
+     const {result}=await request('/resume',{})
+     waiting=result==='waiting'
+     if(!waiting&&result!=='idle')state=await request('/status')
+     if(result!=='idle')notice(result)
+   }
+   clearTimeout(resumeTimer)
+   if(waiting&&resumeTries++<3)resumeTimer=setTimeout(foreground,2000)
+   if(!waiting&&returning)try{sessionStorage.removeItem(handoffTime);sessionStorage.removeItem(tickerPending)}catch{}
+   const {scope,preview,csrf:proof,saved,renewable,until}=state
+   const stamp=scope+'|'+(until||'')
+   const changed=scopeStamp!==null&&scopeStamp!==stamp
+   if(changed){
+     clearPortfolio()
+     el('account').replaceChildren()
+     el('portfolio').hidden=true
+     el('accounts').textContent='讀取賬戶列表'
+     el('result').replaceChildren()
+   }
+   if(scope&&((changed&&el('otherDevice').open)||returning&&!waiting&&changed))notice('restored')
+   if(joining&&scope&&!changed)notice('restored')
+   scopeStamp=stamp
+   connecting=false
    csrf=proof||''
    el('connectProof').value=el('disconnectProof').value=csrf
    quotes=scope.includes('quote:read');trade=scope.includes('trade:read')
    el('status').textContent=preview?'預覽模式':scope?'已授權 · 唯讀':'尚未連接'
    el('status').classList.toggle('good',!!scope)
    el('both').disabled=el('prices').disabled=preview
-   el('connect').hidden=quotes&&trade
+   el('connect').hidden=quotes&&trade||auth==='handoff'
    el('both').textContent=quotes?'加連持倉':'連接行情及持倉'
    el('prices').hidden=quotes
    el('heading').textContent='富途牛牛'
@@ -84,22 +136,57 @@ async function status(){
    const limit=Number.isFinite(until)&&until>0?new Date(until).toLocaleString('zh-HK',{dateStyle:'short',timeStyle:'short'}):''
    info.textContent=scope
      ?(saved?'同一 Jarvis 帳戶重開會自動連接。':'此瀏覽器已記住連線。')+(renewable?'查詢時自動續期。':'')+(limit?'預計有效至 '+limit+'。':'')
-     :saved?'連接後會喺私人 Jarvis 加密保存授權。同一帳戶重開可繼續使用，直至授權到期或撤銷。':'連接後會喺此瀏覽器加密保存授權。'
-   retry.hidden=true
+     :saved?'喺富途官方頁確認後，私人 Jarvis 會加密保存授權。之後重開會自動連接。':'連接後會喺此瀏覽器加密保存授權。'
+   retry.hidden=!waiting
+   el('otherDevice').hidden=!saved||!!preview||joining||auth==='handoff'||!!(quotes&&trade)
+   if(el('otherDevice').hidden||changed&&scope){
+     el('otherDevice').open=false
+     stopChecks()
+   }
    el('disconnect').querySelector('button').textContent=saved?'中斷所有裝置嘅連線':'中斷連線'
    el('disconnect').hidden=!scope
    el('accountActions').hidden=!trade
    el('accountHint').textContent=trade?'先讀取賬戶列表，再揀賬戶同結算貨幣。個別持倉按原幣顯示。':'授權後揀選賬戶，再查詢結算貨幣、持倉成本、市值及未實現盈虧。'
-
+   if(changed)reference(selected)
  } catch(e) {
    el('status').textContent='連線未確認'
    el('status').classList.remove('good')
    el('connectionInfo').hidden=true
    retry.hidden=false
    notice(e.message)
+   stopChecks()
+   if(el('otherDevice').open)el('pairStatus').textContent='暫停檢查，請重試'
  } finally {retry.disabled=false}
 }
 el('statusRetry').onclick=async()=>{notice('');await status();reference(selected)}
+function stopChecks(){
+  clearTimeout(pairTimer)
+  pairedUntil=0
+}
+const onBroker=()=>!document.hidden&&panel.isConnected&&!panel.hidden
+async function checkOtherDevice(){
+  clearTimeout(pairTimer)
+  if(!onBroker()||!el('otherDevice').open||!pairedUntil)return
+  if(Date.now()>=pairedUntil){
+    el('pairStatus').textContent='已暫停自動檢查'
+    stopChecks()
+    return
+  }
+  if(!busy)await status()
+  if(pairedUntil&&el('otherDevice').open)pairTimer=setTimeout(checkOtherDevice,5000)
+}
+function startChecks(){
+  pairedUntil=Date.now()+300000
+  el('pairStatus').textContent='等候另一部裝置 · 最長 5 分鐘'
+  checkOtherDevice()
+}
+el('otherDevice').ontoggle=()=>el('otherDevice').open?startChecks():stopChecks()
+el('pairRefresh').onclick=startChecks
+function foreground(){
+  if(!onBroker()||busy)return
+  if(pairedUntil)checkOtherDevice()
+  else status()
+}
 function renderMarket(){
  const day=market?.session
  el('session').textContent=market?.confirmed?'美東 '+day+' · 美元 · 非即時報價':'未能取得已確認收市資料'
@@ -185,7 +272,12 @@ async function read(body,root,render){
  buttons.forEach(n=>n.disabled=true)
  try{render(await request('/read',body))}
  catch(e){
-   if(e.message==='reauth'||e.message==='changed'){location.replace('/?auth='+e.message);return}
+   if(e.message==='reauth'||e.message==='changed'){
+    notice(e.message)
+    await status()
+    if(onBroker())el('notice').scrollIntoView({block:'nearest'})
+    return
+   }
    const message=body.action==='accounts'&&e.message==='permission'
     ?'富途未授予此賬戶嘅查閱權限。請核對富途授權頁嘅賬戶選擇。代碼 F04。'
     :body.action==='accounts'&&e.message==='broker'
@@ -351,10 +443,16 @@ el('portfolio').onsubmit=e=>{
  if(!el('account').value)return
  read({action:'portfolio',key:el('account').value,currency:el('currency').value},el('portfolioData'),renderPortfolio)
 }
-window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
-window.addEventListener('pagehide',()=>{clearPortfolio();el('account').replaceChildren();el('result').replaceChildren()})
+window.addEventListener('pageshow',e=>{if(e.persisted)foreground()})
+window.addEventListener('focus',()=>{if(connecting||waiting||pairedUntil)foreground()})
+document.addEventListener('visibilitychange',foreground)
+window.addEventListener('pagehide',()=>{
+  clearTimeout(pairTimer)
+  clearTimeout(resumeTimer)
+  clearPortfolio();el('account').replaceChildren();el('portfolio').hidden=true;el('result').replaceChildren()
+})
 if(start?.[1])selected='US.'+start[1]
-if(auth){
+if(auth||returningFromLogin){
  try{
    const pending=sessionStorage.getItem(tickerPending)
    if(/^US\.[A-Z][A-Z0-9.-]{0,13}$|^HK\.\d{5}$/.test(pending))selected=pending
@@ -364,7 +462,7 @@ if(auth){
 el('symbol').value=selected.replace(/^US\./,'')
 let ready
 window.jarvisBroker={
- startInFutu:!!(auth||start),
+ startInFutu:!!(auth||start||joining||returningFromLogin),
  startSymbol:'',
  mount(slot,bridge,early=false){
    actions=bridge
@@ -391,7 +489,7 @@ window.jarvisBroker={
        reference(selected)
      })
      if(start)history.replaceState(null,'','/')
-   }
+   } else if(pairedUntil||connecting||waiting)foreground()
    if(!meta&&!early)request('/market').then(data=>{market=data;renderMarket();reference(selected)}).catch(()=>{})
    if(lastPortfolio)renderPortfolio(lastPortfolio)
    dossier(selected)

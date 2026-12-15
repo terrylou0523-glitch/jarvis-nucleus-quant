@@ -105,12 +105,48 @@ async function vault(request, env, headers) {
     const seconds=name==='login'?600:Math.max(0,Math.ceil((obj.until-Date.now())/1000))
     write(name,value,'; Max-Age='+seconds)
   }
+  // iOS may return the official consent page to Safari, which can have a
+  // different cookie jar. Keep the verifier exclusively with the initiator.
+  // The owner-bound handoff stores at most one encrypted short-lived reply.
+  const bridgeKey=slot+'/callback'
+  const purposeReturn='consent-response-v1'
+  async function putReturn(obj,prior) {
+    const data=await seal(purposeReturn,obj)
+    const opts=prior?{onlyIf:{etagMatches:prior}}:{}
+    check(await storage(()=>bucket.put(bridgeKey,data,opts)),'changed',409)
+  }
+  async function reply(state,stage,code) {
+    if(!bucket||!/^[a-zA-Z0-9_-]{43}$/.test(state))return null
+    const file=await storage(()=>bucket.get(bridgeKey))
+    if(!file)return null
+    const r=await open(purposeReturn,await storage(()=>file.text()))
+    if(!r?.until)return null
+    if(r.until<=Date.now()){
+      await putReturn({},file.etag)
+      return null
+    }
+    if(r.digest!==await hash(state))return null
+    if(stage==='return'){
+      if(r.ready||typeof code!=='string'||code.length>4096)return null
+      await putReturn({...r,ready:true,code},file.etag)
+      return 'handoff'
+    }
+    if(stage==='claim'&&!r.ready)return 'waiting'
+    // Claim once, before any exchange. Stale states and replayed callbacks
+    // cannot replace either a newer request or a disconnected grant.
+    await putReturn({},file.etag)
+    return r
+  }
   return {
-    get,set,clear,durable:!!bucket,
+    get,set,clear,durable:!!bucket,reply,
+    async begin(grant){
+      await putReturn({digest:await hash(grant.state),until:grant.until})
+    },
     async revision(){return bucket?(await storage(()=>bucket.head(slot)))?.etag??null:undefined},
     async forget(disconnect=false) {
       if(bucket&&!await save({},disconnect?undefined:etag))throw new Problem('changed',409)
       clear('session')
+      if(bucket&&disconnect)await putReturn({})
     }
   }
 }
@@ -140,24 +176,39 @@ async function issue(params,grant) {
   check(until>now,'reauth',401)
   return {access:t.access_token,refresh,scope,expiry,until,nonce:grant.nonce||random()}
 }
-async function login(store,accounts) {
+async function login(store,accounts,bridge=false) {
   const state=random(),verifier=random()
   const scope=accounts?'quote:read trade:read':'quote:read'
-  await store.set('login',{state,verifier,scope,revision:await store.revision(),until:Date.now()+600000})
+  const grant={state,verifier,scope,bridge:store.durable&&bridge,revision:await store.revision(),until:Date.now()+600000}
+  if(grant.bridge)await store.begin(grant)
+  await store.set('login',grant)
   return AUTHORIZE+'?'+new URLSearchParams({response_type:'code',client_id:CLIENT,redirect_uri:CALLBACK,
     resource:ISSUER,scope,state,code_challenge_method:'S256',code_challenge:await hash(verifier)})
 }
-async function callback(store,p) {
-  const grant=await store.get('login')
-  if (!grant || !p.get('state') || p.get('state')!==grant.state || (p.has('iss')&&p.get('iss')!==ISSUER)) return 'state'
+async function complete(store,grant,code) {
   store.clear('login')
   if(store.durable!==Object.hasOwn(grant,'revision'))return 'changed'
-  if (!p.get('code')||p.get('error')) return 'cancel'
+  if(!code)return 'cancel'
   try {
-    const token=await issue({grant_type:'authorization_code',code:p.get('code'),redirect_uri:CALLBACK,code_verifier:grant.verifier},grant)
+    if(store.durable&&await store.revision()!==grant.revision)return 'changed'
+    const token=await issue({grant_type:'authorization_code',code,redirect_uri:CALLBACK,code_verifier:grant.verifier},grant)
     await store.set('session',token,grant.revision)
     return 'ok'
   } catch(e) {return ['scope','cookie','network','storage','changed'].includes(e.message)?e.message:'oauth'}
+}
+async function callback(store,p) {
+  if(p.getAll('state').length!==1||p.getAll('code').length>1||p.getAll('iss').length>1||
+     (p.has('iss')&&p.get('iss')!==ISSUER))return 'state'
+  const grant=await store.get('login')
+  const state=p.get('state')
+  const code=p.has('error')?'':p.get('code')||''
+  if(!grant||grant.state!==state){
+    // A response from a second window is never itself a login. It must
+    // match this owner's opt-in pending request and return to the first.
+    return await store.reply(state,'return',code)||'state'
+  }
+  if(grant.bridge&&!await store.reply(state,'direct'))return 'state'
+  return complete(store,grant,code)
 }
 // Preserve the exact integer lexeme before a long broker ID can be rounded.
 // Match complete JSON strings first, so encoded inner text is left untouched
@@ -507,6 +558,7 @@ export default {
      const store=await vault(request,env,headers)
      if(get&&path==='/status') {
        const t=await store.get('session')
+       const pending=store.durable&&!!(await store.get('login'))?.bridge
        if(t&&!store.durable)await store.set('session',t)
        // This is a separate random CSRF value, never an OAuth credential.
        let proof=await store.get('csrf')
@@ -515,7 +567,7 @@ export default {
          await store.set('csrf',proof)
        }
        return json({csrf:proof.value,scope:t?.scope||'',until:t?.until??null,renewable:!!t?.refresh,
-         saved:store.durable,preview:!!env.PREVIEW_ONLY})
+         pending,saved:store.durable,preview:!!env.PREVIEW_ONLY})
      }
      check(!env.PREVIEW_ONLY && url.origin===ORIGIN,'preview',403)
      if(get&&path==='/futu/return') return redirect('/?auth='+await callback(store,url.searchParams))
@@ -527,7 +579,7 @@ export default {
      check(request.method==='POST' && (!site||site==='same-origin') &&
        (origin===ORIGIN||opaque),'origin',403)
      const form=isForm?await request.formData():null
-     if(opaque) {
+     if(opaque||path==='/resume') {
        // Privacy-preserving webviews may still omit Origin. Require a proof
        // from authenticated /status matching this browser's sealed cookie.
        const sent=isForm?form.get('csrf'):request.headers.get('X-Jarvis-CSRF')
@@ -538,6 +590,15 @@ export default {
          throw new Problem('origin',403)
        }
      }
+     if(path==='/resume') {
+       check(request.headers.get('content-type')==='application/json','unsupported',400)
+       const grant=await store.get('login')
+       if(!store.durable||!grant?.bridge)return json({result:'idle'})
+       const r=await store.reply(grant.state,'claim')
+       if(!r){store.clear('login');return json({result:'changed'})}
+       if(r==='waiting')return json({result:r})
+       return json({result:await complete(store,grant,r.code)})
+     }
      if(path==='/disconnect') {
        await store.forget(true)
        store.clear('login');store.clear('csrf')
@@ -545,7 +606,12 @@ export default {
      }
      if(path==='/connect') {
        check(['quotes','portfolio'].includes(form.get('mode')),'unsupported',400)
-       return redirect(await login(store,form.get('mode')==='portfolio'))
+       const both=form.get('mode')==='portfolio'
+       if(form.get('continuity')==='1'){
+         const existing=await store.get('session')
+         if(existing?.scope.includes('quote:read')&&(!both||existing.scope.includes('trade:read')))return redirect('/?auth=restored')
+       }
+       return redirect(await login(store,both,form.get('continuity')==='1'))
      }
      check(path==='/read' && request.headers.get('content-type')==='application/json','unsupported',400)
      const body=await request.json()

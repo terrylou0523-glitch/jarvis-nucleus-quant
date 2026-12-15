@@ -656,3 +656,78 @@ test('mobile approval once followed by new WebView on each launch for two weeks'
  assert.equal(logins,1)
  assert.equal(renewals,41)
 })
+async function connectFromApp(){
+ const ctx=await mobileContext()
+ const r=await run('/connect',new URLSearchParams({mode:'portfolio',continuity:'1',csrf:ctx.csrf}),ctx.jar)
+ const uri=new URL(r.headers.get('location'))
+ const login=cookie(r,'login')
+ return {ctx,login,uri,path:'/futu/return?code=test-code&state='+uri.searchParams.get('state')}
+}
+function resumeFrom({ctx,login},overrides={}){
+ const headers={'Content-Type':'application/json','Sec-Fetch-Site':'same-origin',Origin:'null',
+ 'oai-authenticated-user-id':'owner',cookie:ctx.jar+'; '+login,'X-Jarvis-CSRF':ctx.csrf,...overrides}
+ return app.fetch(new Request(origin+'/resume',{method:'POST',headers,body:'{}'}),env)
+}
+test('iOS split cookie jars require same Site identity plus original browser proof and PKCE, only once',async t=>{
+ const rows=storeFor(t)
+ const flow=await connectFromApp()
+ let issued=0
+ globalThis.fetch=async (url,init)=>{
+   assert.equal(createHash('sha256').update(init.body.get('code_verifier')).digest('base64url'),flow.uri.searchParams.get('code_challenge'))
+   assert.equal(init.body.get('code'),'test-code')
+   issued++
+   return Response.json(token)
+ }
+ assert.equal((await statusOf(flow.login)).pending,true)
+ assert.equal((await resumeFrom(flow)).status,200)
+ assert.equal((await (await resumeFrom(flow)).json()).result,'waiting')
+ assert.equal((await run(flow.path,null,'','someone-else')).headers.get('location'),'/?auth=state')
+ assert.equal((await run(flow.path+'&iss=https://example.org')).headers.get('location'),'/?auth=state')
+ assert.equal((await run(flow.path+'&code=duplicate')).headers.get('location'),'/?auth=state')
+ const response=await run(flow.path)
+ assert.equal(response.headers.get('location'),'/?auth=handoff')
+ assert.equal((await run(flow.path)).headers.get('location'),'/?auth=state')
+ assert.equal(issued,0)
+ assert.equal((await statusOf()).scope,'')
+ assert.equal((await resumeFrom(flow,{'X-Jarvis-CSRF':'other'})).status,403)
+ assert.equal((await resumeFrom(flow,{'oai-authenticated-user-id':'other'})).status,403)
+ assert.equal((await resumeFrom(flow,{Origin:'https://other.example'})).status,403)
+ assert.equal((await (await resumeFrom({...flow,login:''})).json()).result,'idle')
+ for(const entry of rows.values())assert.doesNotMatch(await entry.text(),/test-code|mock-only|refresh|code_verifier/)
+ const result=await (await resumeFrom(flow)).json()
+ assert.deepEqual(result,{result:'ok'})
+ assert.equal((await statusOf()).scope,'quote:read trade:read')
+ assert.equal((await (await resumeFrom(flow)).json()).result,'changed')
+ assert.equal(issued,1)
+ const reconnect=await run('/connect',new URLSearchParams({mode:'portfolio',continuity:'1'}))
+ assert.equal(reconnect.headers.get('location'),'/?auth=restored')
+})
+test('owner handoff expires, cannot overwrite a disconnect or supersede newer intent',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:Date.now()})
+ storeFor(t)
+ globalThis.fetch=async()=>{throw Error('no token exchange allowed')}
+ const first=await connectFromApp()
+ const second=await connectFromApp()
+ assert.equal((await run(first.path)).headers.get('location'),'/?auth=state')
+ assert.equal((await run(second.path)).headers.get('location'),'/?auth=handoff')
+ await run('/disconnect',new URLSearchParams())
+ assert.equal((await (await resumeFrom(second)).json()).result,'changed')
+ const third=await connectFromApp()
+ t.mock.timers.tick(600001)
+ assert.equal((await run(third.path)).headers.get('location'),'/?auth=state')
+ assert.equal((await (await resumeFrom(third)).json()).result,'idle')
+ assert.equal((await statusOf()).scope,'')
+})
+test('same-tab PKCE still completes directly; cancellation does not grant access',async t=>{
+ storeFor(t)
+ const first=await connectFromApp()
+ assert.equal((await run(first.path+'&error=access_denied',null,first.login)).headers.get('location'),'/?auth=cancel')
+ assert.equal((await statusOf()).scope,'')
+ const second=await connectFromApp()
+ let n=0
+ globalThis.fetch=async()=>{n++;return Response.json(token)}
+ assert.equal((await run(second.path,null,second.login)).headers.get('location'),'/?auth=ok')
+ assert.equal((await run(second.path,null,second.login)).headers.get('location'),'/?auth=state')
+ assert.equal((await statusOf()).scope,'quote:read trade:read')
+ assert.equal(n,1)
+})

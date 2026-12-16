@@ -1,15 +1,17 @@
 """Issuer-level filing dates. Never infer publication from a statement's period end."""
 
 import gzip
-from functools import lru_cache
-from pathlib import Path
 import json
-import time
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
-from app.public_sources import download
+from functools import lru_cache
+from pathlib import Path
+
+from app.edgar_daily import confirm_unchanged
 from app.market_policy import history_dir
+from app.public_sources import download
 
 _lock = threading.Lock()
 _next_request = 0.0
@@ -78,23 +80,40 @@ def refresh_index(tickers, ciks, day):
 
     stop = threading.Event()
 
+    def paced_get(url, limit):
+        pace()
+        return download(url, limit)
+
+    if root and todo:
+        try:
+            confirm_unchanged(root, day, todo, data, ciks, paced_get)
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+            if getattr(exc, "code", None) == 429:
+                stop.set()
+        todo = [t for t in todo if data.get(t, {}).get("checked") != day]
+
     def update(t):
         if stop.is_set():
             return False
         cik = ciks.get(t) or data[t]["cik"]
         events = []
-        entries = filing_dates(cik, None if t in ciks else t, stop, events)
+        entries = [
+            record
+            for record in filing_dates(cik, None if t in ciks else t, stop, events)
+            if record[0] <= record[1] <= day
+        ]
         if entries:
-            data[t] = dict(
-                checked=day,
-                cik=cik,
-                reports=entries,
-                events=[e for e in events if e[0] <= day][:16],
-            )
+            data[t] = {
+                "checked": day,
+                "cik": cik,
+                "reports": entries,
+                "events": [e for e in events if e[0] <= day][:16],
+            }
         return bool(entries)
 
     # Avoid repeated requests if the SEC endpoint is unavailable on the runner.
-    if any([update(t) for t in todo[:4]]):
+    probes = [update(t) for t in todo[:4]]
+    if any(probes):
         with ThreadPoolExecutor(max_workers=4) as pool:
             for start in range(4, len(todo), 24):
                 successes = list(pool.map(update, todo[start : start + 24]))

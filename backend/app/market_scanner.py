@@ -796,6 +796,10 @@ def _ingest_live_market_batch(
         request_order={t:i for i,t in enumerate(uncached,1)}
     services.stats["verified_statements"]=len(getattr(provider,"verified_statements",{}))
     services.stats["filing_checks"]=sum(filings.get(t,{}).get("checked")==session for t in tickers) if session else 0
+    services.stats["filing_index_checks"] = sum(
+        filings.get(t, {}).get("checked") == session and bool(filings[t].get("index_sha256"))
+        for t in tickers if t in filings
+    )
     collect(uncached,6)
     limited=[t for t,reason in failures.items() if reason=="RATE_LIMITED_RETRY"]
     for delay in (60,120):

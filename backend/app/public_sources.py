@@ -1,12 +1,14 @@
 """Independent closing quotes and issuer filing evidence for the published research."""
 
-from datetime import date, timedelta
-from html.parser import HTMLParser
+import hashlib
 import json
+import math
 import re
+from datetime import UTC, date, datetime, timedelta
+from html.parser import HTMLParser
 from pathlib import Path
-from urllib.request import Request, urlopen
 from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 AGENT = (
     "Jarvis Equity Research contact github.com/terrylou0523-glitch/jarvis-nucleus-quant"
@@ -23,45 +25,146 @@ def download(url, limit):
         return data
 
 
+def _dollar(value):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"\$?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]+)?", value
+    ):
+        raise ValueError("Invalid Nasdaq quote")
+    parsed = float(value.replace("$", "").replace(",", ""))
+    if not math.isfinite(parsed) or parsed <= 0:
+        raise ValueError("Invalid Nasdaq price")
+    return parsed
+
+
+def _daily_price(row, session):
+    if not isinstance(row, dict) or row.get("date") != session.strftime("%m/%d/%Y"):
+        return None
+    low, high, opening, close = (
+        _dollar(row[k]) for k in ("low", "high", "open", "close")
+    )
+    if low <= min(opening, close) <= max(opening, close) <= high:
+        return close
+    return None
+
+
+def _published_day(raw, symbol, session):
+    data = json.loads(raw)["data"]
+    if not isinstance(data, dict) or data.get("symbol") != symbol:
+        return None
+    matches = [
+        row
+        for row in data["tradesTable"]["rows"]
+        if isinstance(row, dict) and row.get("date") == session.strftime("%m/%d/%Y")
+    ]
+    if len(matches) != 1 or not _daily_price(matches[0], session):
+        return None
+    return {k: matches[0][k] for k in ("date", "low", "open", "high", "close")}
+
+
+def _capture_hash(record):
+    raw = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
 def exchange_close(symbol, day, *, report_throttle=False):
+    """Prefer Nasdaq's dated daily bar once published, even after an early capture."""
+    from app.market_policy import history_dir
+    from app.screen_metadata import session_close
+
+    if not isinstance(symbol, str) or not re.fullmatch(
+        r"[A-Z0-9][A-Z0-9.-]{0,22}", symbol
+    ):
+        return None
     session = date.fromisoformat(day)
+    try:
+        close_time = session_close(day)
+        if close_time > datetime.now(UTC):
+            return None
+    except ValueError:
+        return None
+    root = history_dir()
     capture = Path(__file__).parent / "reference" / f"nasdaq-{session:%Y%m%d}.json"
+    fallback = None
     if capture.is_file():
         seed = json.loads(capture.read_text())
-        if symbol in seed:
-            close = _official_close(seed[symbol], day)
-            if close:
-                return close
+        fallback = _official_close(seed.get(symbol), day)
+        if fallback and not root:
+            # Offline replays retain the evidence available at that time.
+            return fallback
     start = (session - timedelta(days=4)).isoformat()
     asset_class = "etf" if symbol == "SPY" else "stocks"
-    url = f"https://api.nasdaq.com/api/quote/{quote(symbol, safe='')}/historical?assetclass={asset_class}&fromdate={start}&todate={day}"
+    base = f"https://api.nasdaq.com/api/quote/{quote(symbol, safe='')}"
+    url = f"{base}/historical?assetclass={asset_class}&fromdate={start}&todate={day}"
+    dest = (
+        root / "sources" / "nasdaq" / session.isoformat() / f"{symbol}.json"
+        if root
+        else None
+    )
+    if dest and dest.is_file():
+        try:
+            saved = json.loads(dest.read_text())
+            if (
+                isinstance(saved, dict)
+                and saved.pop("record_sha256") == _capture_hash(saved)
+                and saved["url"] == url
+                and saved["symbol"] == symbol
+                and close_time
+                <= datetime.fromisoformat(saved["observed"])
+                <= datetime.now(UTC)
+                and re.fullmatch("[a-f0-9]{64}", saved["sha256"])
+            ):
+                cached = _daily_price(saved["row"], session)
+                if cached:
+                    return cached
+        except (KeyError, TypeError, ValueError, OSError):
+            pass
     try:
-        rows = json.loads(download(url, 150000))["data"]["tradesTable"]["rows"]
-        target = date.fromisoformat(day).strftime("%m/%d/%Y")
-        return next(
-            float(r["close"].replace("$", "").replace(",", ""))
-            for r in rows
-            if r["date"] == target
-        )
-    except (OSError, ValueError, KeyError, TypeError, StopIteration) as exc:
+        raw = download(url, 150000)
+        row = _published_day(raw, symbol, session)
+        if row:
+            if dest:
+                evidence = {
+                    "url": url,
+                    "symbol": symbol,
+                    "row": row,
+                    "observed": datetime.now(UTC).isoformat(),
+                    "sha256": hashlib.sha256(raw).hexdigest(),
+                }
+                evidence["record_sha256"] = _capture_hash(evidence)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(json.dumps(evidence, sort_keys=True))
+            return _daily_price(row, session)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         if getattr(exc, "code", None) in (403, 429):
-            if report_throttle:
+            if report_throttle and not fallback:
                 raise
-            return None
+            return fallback
+    if fallback:
+        return fallback
     try:
-        info=json.loads(download(f"https://api.nasdaq.com/api/quote/{quote(symbol,safe='')}/info?assetclass={asset_class}",150000))
-        return _official_close(info["data"]["secondaryData"],day)
+        data = json.loads(download(f"{base}/info?assetclass={asset_class}", 150000))[
+            "data"
+        ]
+        if isinstance(data, dict) and data.get("symbol") == symbol:
+            return _official_close(data["secondaryData"], day)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         if report_throttle and getattr(exc, "code", None) in (403, 429):
             raise
+    return None
+
+
+def _official_close(data, day):
+    from app.screen_metadata import ET, session_close
+
+    if not isinstance(data, dict):
         return None
-
-
-def _official_close(data,day):
-    stamp=date.fromisoformat(day).strftime("Closed at %b %-d, %Y ")
-    if data and data.get("lastTradeTimestamp","").startswith(stamp):
-        value=float(data["lastSalePrice"].replace("$","").replace(",",""))
-        if value>0:return value
+    try:
+        local = session_close(day).astimezone(ET)
+        expected = local.strftime("Closed at %b %-d, %Y %-I:%M %p ET")
+        if data.get("lastTradeTimestamp") == expected:
+            return _dollar(data["lastSalePrice"])
+    except (ValueError, KeyError, TypeError):
+        pass
     return None
 
 

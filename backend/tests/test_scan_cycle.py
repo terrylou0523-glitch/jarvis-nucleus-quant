@@ -146,9 +146,18 @@ def bundle(dest, ticker="AAPL", expected="2026-12-14"):
     )
     (dest / "history").mkdir(parents=True, exist_ok=True)
     (dest / "scan-index.json").write_text(
-        json.dumps({ticker: ["QUALIFIED"], "OLD": ["STALE_QUOTE"]})
+        json.dumps(
+            {
+                ticker: ["QUALIFIED", "SCORED", "2026-12-14", 1797282000, None],
+                "OLD": ["STALE_QUOTE", None, None, None, None],
+            }
+        )
     )
     m = meta()
+    m["full_market_audit"]["scan_lookup"] = [
+        ["QUALIFIED", "SCORED", None, [ticker]],
+        ["STALE_QUOTE", None, None, ["OLD"]],
+    ]
     m["scan_health"] = receipt(m, "push", {}, 1, expected)
     write_snapshot(
         dest, template, m, {ticker: {"row": {"ticker": ticker}, "bars": [[100]]}}
@@ -500,3 +509,21 @@ def test_later_incomplete_repeat_cannot_displace_same_session_success(tmp_path):
     valid["session"] = "2026-12-11"
     (old / cycle.RECEIPT).write_text(json.dumps({"format": 1, "scan": valid}))
     assert cycle.seal_release(new, old)["scan"]["ready"] is False
+
+
+def test_snapshot_lookup_cannot_mix_releases_or_shadow_a_real_symbol():
+    index = {"XX-UN": ["QUALIFIED", "DATA_PENDING", "2026-12-14", 1797282000, 3]}
+    row = ["QUALIFIED", "DATA_PENDING", 3, ["XX-UN"]]
+    good = {"scan_lookup": [row], "listing_aliases": {"XX.U": "XX-UN"}}
+    cycle.check_lookup(good, index)
+    for bad in (
+        {"scan_lookup": None},
+        {"scan_lookup": []},
+        {"scan_lookup": [row, row]},
+        {"scan_lookup": [["QUALIFIED", "DATA_PENDING", 4, ["XX-UN"]]]},
+        {"scan_lookup": [["QUALIFIED", "SCORED", 3, ["XX-UN"]]]},
+        {"listing_aliases": {"XX.U": "XX-MISSING"}},
+        {"listing_aliases": {"XX-UN": "XX-UN"}},
+    ):
+        with pytest.raises(ValueError):
+            cycle.check_lookup({**good, **bad}, index)

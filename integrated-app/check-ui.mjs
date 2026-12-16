@@ -1440,7 +1440,7 @@ test('Wyckoff stays one tap away and advanced analysis can be dismissed without 
   assert.equal(el('scr-search').value,'')
   assert.equal(el('scan-more').getAttribute('aria-pressed'),'false')
   assert.deepEqual(priorityCodes(d),before)
-  assert.deepEqual(calls.map(c=>c.path),w.__META__.full_market_audit.archive_url?['/snapshot','./scan-index.json']:['/snapshot'])
+  assert.deepEqual(calls.map(c=>c.path),w.__META__.full_market_audit.archive_url&&!w.__META__.full_market_audit.scan_lookup?['/snapshot','./scan-index.json']:['/snapshot'])
   assert.deepEqual(errors,[])
 })
 
@@ -1627,6 +1627,42 @@ test('a deadline reached on an open tab switches every ranking notice to observa
   selectTime('00:01:01')
   assert.match(stage.textContent,/只供觀察/)
   assert.match(stage.textContent,/未能核對掃描時間/)
-  assert.deepEqual(calls.map(x=>x.path),audit.archive_url?['/snapshot','./scan-index.json']:['/snapshot'])
+  assert.deepEqual(calls.map(x=>x.path),audit.archive_url&&!audit.scan_lookup?['/snapshot','./scan-index.json']:['/snapshot'])
+  assert.deepEqual(errors,[])
+})
+
+test('the scan lookup accepts only published listing aliases and keeps different share classes distinct',async t=>{
+  const {w,d,el,errors,calls}=await simulate()
+  t.after(()=>w.close())
+  const a=mockClose(w,'BULL')
+  setPublishedClock(w)
+  Object.assign(a,{directory_count:7395,total_exchange_equities:7545,archive_url:'history/scans/2026-12-16T044713Z.json.gz',
+    listing_aliases:{'ABC.U':'ABC-UN','ABC-U':'ABC-UN','ABC.W':'ABC-WT','XYZ.B':'MED','WRONG.W':'<html>','HIGH':'MED'}})
+  a.scan_lookup=[['STALE_QUOTE',null,null,['ABC-UN']],['MISSING_QUOTE',null,null,['ABC-WT']],
+    ['QUALIFIED','SCORED',null,['MED']],['QUALIFIED','DATA_PENDING',3,['HIGH']]]
+  // An older CDN response would disagree. The local snapshot must win.
+  w.marketIndex=Promise.resolve({'ABC-UN':['QUALIFIED'],'HIGH':['NO_SIGNAL']})
+  el('nav-core').click()
+  assert.match(el('scan-health').textContent,/7,395 項/)
+  assert.match(el('scan-health').textContent,/150 項/)
+  el('nav-scan').click()
+  const input=el('scr-search')
+  const lookup=async value=>{
+    input.value=value
+    input.dispatchEvent(new w.Event('input'))
+    await wait()
+    return el('scan-lookup').textContent
+  }
+  assert.match(await lookup(' abc.u '),/ABC\.U → ABC-UN · 行情日期過舊/)
+  assert.match(await lookup('ABC-U'),/ABC-U → ABC-UN · 行情日期過舊/)
+  assert.match(await lookup('abc-un'),/^ABC-UN · 行情日期過舊/)
+  assert.match(await lookup('ABC.W'),/ABC\.W → ABC-WT · 缺報價/)
+  assert.match(await lookup('ABC.A'),/沒有完全相符/)
+  assert.match(await lookup('WRONG.W'),/沒有完全相符/)
+  assert.match(await lookup('XYZ.B'),/XYZ\.B → MED/)
+  assert.deepEqual(priorityCodes(d),['MED'])
+  assert.match(await lookup('HIGH'),/^HIGH · 符合初篩.*已等候 3 輪/)
+  assert.deepEqual(priorityCodes(d),['HIGH'])
+  assert.deepEqual(calls.map(x=>x.path),['/snapshot'])
   assert.deepEqual(errors,[])
 })

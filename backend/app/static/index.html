@@ -2147,7 +2147,10 @@
               <div><dt>觸發方式</dt><dd>${type}</dd></div>
               <div><dt>上次定時掃描成功</dt><dd>${scanHK(c.auto)}</dd></div>
               <div><dt>美股收市日</dt><dd>${esc(META.as_of_date||'待核實')}</dd></div>
-              <div><dt>全市場檢查</dt><dd>${count(a.total_exchange_equities)} 隻</dd></div>
+              <div><dt>全市場檢查</dt><dd>${count(a.total_exchange_equities)} 個代號</dd></div>
+              ${Number.isSafeInteger(a.directory_count)&&a.directory_count>0&&Number.isSafeInteger(a.total_exchange_equities)&&a.total_exchange_equities>=a.directory_count?
+                `<div><dt>交易所名冊</dt><dd>${count(a.directory_count)} 項</dd></div>
+                <div><dt>報價源另外提供</dt><dd>${count(a.total_exchange_equities-a.directory_count)} 項</dd></div>`:''}
               <div><dt>有效報價</dt><dd>${count(a.tickers_actually_evaluated)} 隻</dd></div>
               <div><dt class="scan-next">${c.pending?'待更新時段':'下次目標'}</dt><dd>${scanHK(c.next)}</dd></div>
             </dl>
@@ -3342,8 +3345,17 @@
           minMcap:0,onlyPass:false,onlyActionable:false,filtersOpen:false,scanPage:1});
       }
 
+      // Only the current exchange directory can supply alternative spellings.
+      // Never rewrite an account position, a report identifier or an order.
+      function scanSymbol(input=STATE.search.trim().toUpperCase()){
+        const aliases=META.full_market_audit?.listing_aliases;
+        if(!aliases||!Object.hasOwn(aliases,input)||Object.hasOwn(STOCKS,input))return input;
+        const target=aliases[input];
+        return typeof target==='string'&&/^[A-Z][A-Z0-9.-]{0,13}$/.test(target)?target:input;
+      }
+
       function matchesScan(r) {
-        const query = STATE.search.trim().toUpperCase();
+        const query = scanSymbol();
         return (STATE.sector === 'ALL' || r.sector === STATE.sector) &&
           (!query || r.ticker.includes(query) || String(r.name || '').toUpperCase().includes(query)) &&
           (r.mcap || 0) >= STATE.minMcap;
@@ -3433,34 +3445,45 @@
       function scanLookup() {
         const box = document.getElementById('scan-lookup');
         box.replaceChildren();
-        const symbol = STATE.search.trim().toUpperCase();
+        const input=STATE.search.trim().toUpperCase(),symbol=scanSymbol(input);
+        const label=symbol===input?symbol:input+' → '+symbol;
         if(STATE.engineMode==='wy'){
           const w=wyBoard();
           if(!w||!symbol)return;
           const reason=Object.hasOwn(STOCKS,symbol)?wyRead(symbol,false,w).error:
             Object.hasOwn(w.missing||{},symbol)?w.missing[symbol]:null;
-          if(reason)box.textContent=symbol+' · '+(Object.hasOwn(wyIssues,reason)?wyIssues[reason]:wyIssues.DATA)+'，未能判斷吸籌階段。';
+          if(reason)box.textContent=label+' · '+(Object.hasOwn(wyIssues,reason)?wyIssues[reason]:wyIssues.DATA)+'，未能判斷吸籌階段。';
           return;
         }
         if (/^[A-Z][A-Z0-9.-]{0,13}$/.test(symbol) && META.full_market_audit?.archive_url) {
-          window.marketIndex ||= fetch('./scan-index.json').then(r => { if(!r.ok) throw Error(); return r.json(); }).catch(()=>{window.marketIndex=null;return null;});
-          window.marketIndex.then(index => {
-            if (symbol !== STATE.search.trim().toUpperCase()) return;
+          const show=(hit,available=true)=>{
+            if (input !== STATE.search.trim().toUpperCase()) return;
             if (!box.isConnected) return;
             const labels = {QUALIFIED:'符合初篩', MISSING_QUOTE:'缺報價', MISSING_LIQUIDITY_DATA:'缺市值或成交量',
               BELOW_LIQUIDITY:'低於市值或流動性門檻',INCOMPLETE_FACTORS:'缺部分初篩數據',NO_SIGNAL:'未達價值或動能門檻',
               SCORED:'已完成評分',PROVIDER_FAILED:'數據供應商未能提供資料',RATE_LIMITED_RETRY:'供應商限流，待重試',MISSING_FINANCIALS:'缺財報',
               DATA_PENDING:'財報或披露日期待核實',NO_CURRENT_SCORE:'缺同一交易日評分',STALE_QUOTE:'行情日期過舊'};
-            const hit = index?.[symbol];
             if (META.full_market_audit?.fund_scores?.[symbol]) {
                 const link=document.createElement('a');
                 link.href='./funds.html?symbol='+encodeURIComponent(symbol);
-                link.textContent=symbol+' · 查看 SEC 基金風險評分 ↗';
+                link.textContent=label+' · 查看 SEC 基金風險評分 ↗';
                 link.className='text-[#00e5ff] underline';
                 box.replaceChildren(link);
                 return;
             }
-            box.textContent = !index ? '逐股紀錄暫時未能載入' : hit ? symbol+' · '+[hit[0],hit[1]].filter(Boolean).map(k=>labels[k]||k).join(' · ')+(hit[4]?' · 已等候 '+hit[4]+' 輪':'') : '本輪名冊沒有完全相符的代號';
+            box.textContent = !available ? '逐股紀錄暫時未能載入' : hit ? label+' · '+[hit[0],hit[1]].filter(Boolean).map(k=>labels[k]||k).join(' · ')+(hit[2]?' · 已等候 '+hit[2]+' 輪':'') : '本輪名冊沒有完全相符的代號';
+          };
+          const groups=META.full_market_audit.scan_lookup;
+          if(Array.isArray(groups)){
+            const row=groups.find(g=>Array.isArray(g?.[3])&&g[3].includes(symbol));
+            show(row);
+            return;
+          }
+          // Pre-upgrade snapshots have only the original five-column index.
+          window.marketIndex ||= fetch('./scan-index.json').then(r => { if(!r.ok) throw Error(); return r.json(); }).catch(()=>{window.marketIndex=null;return null;});
+          window.marketIndex.then(index=>{
+            const row=index?.[symbol];
+            show(row&&[row[0],row[1],row[4]],!!index);
           });
         }
       }
@@ -3568,7 +3591,7 @@
           STATE.scanPage = current;
           const offset = (current-1)*pageSize;
           const shown = rows.slice(offset, offset+pageSize);
-          const symbol = STATE.search.trim().toUpperCase();
+          const symbol = scanSymbol();
           const exactOther = symbol && Object.hasOwn(STOCKS,symbol) &&
             !rows.some(item=>(auto?item.r:item).ticker===symbol);
           const narrowed = !!(symbol || filterCount() || (wy&&(STATE.wyPhase!=='ALL'||STATE.wyAge)));

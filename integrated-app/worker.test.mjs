@@ -264,6 +264,7 @@ test('snapshot only requests the fixed initial public data file and never forwar
  const {gzipSync}=await import('node:zlib')
  globalThis.fetch=async(url,options)=>{
   assert.equal(url,'https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/jarvis-main.json.gz')
+  assert.equal(options.cache,'no-store')
   assert.deepEqual(options.headers,{'Accept-Encoding':'identity'})
   assert.equal(options.redirect,'manual')
   return new Response(gzipSync(JSON.stringify(data)))
@@ -756,4 +757,25 @@ test('only allow-listed public chart versions may recover a mixed release',async
  assert.equal((await (await chart(good)).json()).version,good)
  assert.deepEqual(calls,[root+'scan-status.json',root+'scan-status.json',
    root+'chart-revisions/'+good+'.json.gz'])
+})
+
+test('fresh market reads bypass the upstream cache and send no caller metadata',async()=>{
+ const root='https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/'
+ const trace=[]
+ const {gzipSync}=await import('node:zlib')
+ globalThis.fetch=async(url,options)=>{
+   trace.push(url)
+   assert.equal(options.cache,'no-store')
+   assert.equal(options.redirect,'manual')
+   assert.deepEqual(options.headers||{},url.endsWith('scan-index.json')?{}:{'Accept-Encoding':'identity'})
+   if(url.endsWith('jarvis-main.json.gz'))return new Response(null,{status:404})
+   if(url.endsWith('scan-index.json'))return Response.json({ABC:['STALE_QUOTE']})
+   return new Response(gzipSync(JSON.stringify({version:'verified'})))
+ }
+ for(const path of ['/snapshot','/charts','/scan-index.json']){
+   const r=await run(path+'?private=yes',undefined,'private=yes')
+   assert.equal(r.status,200)
+   assert.deepEqual(await r.json(),path==='/scan-index.json'?{ABC:['STALE_QUOTE']}:{version:'verified'})
+ }
+ assert.deepEqual(trace,['jarvis-main.json.gz','jarvis-data.json.gz','jarvis-charts.json.gz','scan-index.json'].map(x=>root+x))
 })

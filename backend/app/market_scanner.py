@@ -24,7 +24,7 @@ from app.filing_index import reconcile_dates, refresh_index, supplement_filing
 from app.market_input_cache import MarketInputCache
 from app.screen_metadata import closing_extreme, snapshot as quote_snapshot
 from app.disclosures import eligible, load_pack, replace_statements, evidence as disclosure_evidence, fund_score
-from app.listing_directory import listed_equities
+from app.listing_directory import listed_equities, listing_aliases
 from app.providers.yfinance_provider import YFinanceProvider
 from app.resonance_engine import classify_resonance, run_scoring_pipeline
 
@@ -637,6 +637,7 @@ def _screen_panel(roster,quotes,reference_day,repair,elapsed,pages,total_reporte
         "pages_fetched": pages,
         "duration_sec": elapsed,
         "directory_count": len(roster),
+        "listing_aliases": listing_aliases(roster, decisions),
         "quote_reference_session": reference_day,
         "provider_reported": total_reported,
         "total_exchange_equities": len(decisions),

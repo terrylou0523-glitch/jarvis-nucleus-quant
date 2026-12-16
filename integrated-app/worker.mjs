@@ -512,7 +512,9 @@ export default {
      // Fixed, public, data-only URLs. Never forward a query, browser cookie,
      // identity header, or brokerage credential to the publication service.
      if(get && (path==='/snapshot'||path==='/charts')){
-       const options={headers:{'Accept-Encoding':'identity'}}
+       // Browser no-store alone does not bypass the Worker's upstream cache.
+       // The list, charts and the version catalog can change in the same release.
+       const options={cache:'no-store',headers:{'Accept-Encoding':'identity'}}
        let object=path==='/snapshot'?'jarvis-main.json.gz':'jarvis-charts.json.gz'
        const wanted=path==='/charts'?request.headers.get('X-Jarvis-Chart-Version'):null
        if(wanted!==null){
@@ -539,7 +541,7 @@ export default {
        '/funds.json','/history/providers.json','/history/benchmarks.json','/history/strategy-review.json','/history/screen-retry.json',
        '/research/prior-momentum-ledger.csv'].includes(path) ||
        /^\/history\/(?:scans|observations|market)\/[0-9T:Z+.-]+\.(?:sqlite|json)\.gz$/.test(path))){
-       const r=await checkedFetch(RESEARCH_ROOT+path.slice(1))
+       const r=await checkedFetch(RESEARCH_ROOT+path.slice(1),path==='/scan-index.json'?{cache:'no-store'}:undefined)
        const type={png:'image/png',json:'application/json',csv:'text/csv',gz:'application/gzip'}[path.split('.').pop()]
        headers.set('Content-Type',type)
        if(type==='application/gzip'||type==='text/csv')headers.set('Content-Disposition','attachment')

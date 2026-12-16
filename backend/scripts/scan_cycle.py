@@ -126,6 +126,38 @@ def site_downloads(candidate, previous, audit, prior):
     return downloads
 
 
+def check_lookup(audit, index):
+    """Search and downloads must account for each published symbol exactly once."""
+    groups = audit.get("scan_lookup")
+    aliases = audit.get("listing_aliases", {})
+    if not groups or not isinstance(groups, list) or not isinstance(aliases, dict):
+        raise ValueError("Missing snapshot lookup")
+    seen = set()
+    for group in groups:
+        if (
+            not isinstance(group, list)
+            or len(group) != 4
+            or not isinstance(group[3], list)
+            or not group[3]
+        ):
+            raise ValueError("Invalid snapshot group")
+        for ticker in group[3]:
+            row = index.get(ticker) if isinstance(ticker, str) else None
+            if (
+                not isinstance(row, list)
+                or len(row) != 5
+                or ticker in seen
+                or [row[0], row[1], row[4]] != group[:3]
+            ):
+                raise ValueError("Mismatched snapshot lookup")
+            seen.add(ticker)
+    if seen != index.keys() or any(
+        alias in seen or not isinstance(target, str) or target not in seen
+        for alias, target in aliases.items()
+    ):
+        raise ValueError("Incomplete or ambiguous snapshot lookup")
+
+
 def seal_release(candidate, previous):
     """Keep the main list, all charts and the actual roster tied to one scan."""
     raw = gzip.decompress((candidate / "jarvis-data.json.gz").read_bytes())
@@ -159,6 +191,7 @@ def seal_release(candidate, previous):
         )
     ):
         raise ValueError("Partial market decision index")
+    check_lookup(audit, index)
     if (
         scan["session"] != meta["as_of_date"]
         or scan["session"] != scan["expected_session"]

@@ -181,7 +181,9 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     (out / "history" / "wait-runs.json").write_text(
         json.dumps({t: records[t].get("wait_runs", 1) for t in pending})
     )
-    # Small per-ticker index is loaded only when someone searches outside the deep pool.
+    # Keep the exact dated audit available for downloads. A compact grouping
+    # in the same snapshot lets the UI find all outcomes without a second
+    # unversioned fetch at the boundary between two Pages publications.
     lookup = {
         t: [
             r["status"],
@@ -193,6 +195,10 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
         for t, r in records.items()
     }
     (out / "scan-index.json").write_text(json.dumps(lookup, separators=(",", ":")))
+    grouped = {}
+    for ticker, (screen, deep, _, _, wait) in lookup.items():
+        grouped.setdefault((screen, deep, wait), []).append(ticker)
+    audit["scan_lookup"] = [[*key, tickers] for key, tickers in grouped.items()]
     day = scan["as_of_date"]
     for sym, r in records.items():
         if sym in bars or not r.get("quote_time") or not r.get("price"):

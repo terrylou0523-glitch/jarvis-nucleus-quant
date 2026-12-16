@@ -779,3 +779,36 @@ test('fresh market reads bypass the upstream cache and send no caller metadata',
  }
  assert.deepEqual(trace,['jarvis-main.json.gz','jarvis-data.json.gz','jarvis-charts.json.gz','scan-index.json'].map(x=>root+x))
 })
+
+test('a cached compact list is replaced only by a newer, independently verified Pages release',async()=>{
+ const {gzipSync}=await import('node:zlib')
+ const root='https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/'
+ const current='{"data":"cached"}',next='{"data":"published"}'
+ const digest=createHash('sha256').update(next).digest('hex')
+ const older=new Date(Date.now()-600000).toUTCString()
+ const newer=new Date(Date.now()-120000).toUTCString()
+ const body=(text,stamp)=>new Response(gzipSync(text),{headers:{'Last-Modified':stamp}})
+ for(const mode of ['new','unchanged','older','wrong-digest','network','429','bad-gzip','invalid-date','future','redirect']){
+   const calls=[]
+   globalThis.fetch=async(url,opts)=>{
+     calls.push([url,opts.headers,opts.redirect])
+     if(url===root+'jarvis-main.json.gz')return body(current,older)
+     if(url===root+'scan-status.json')return Response.json({format:1,revisions:[mode==='wrong-digest'?'a'.repeat(64):digest]})
+     if(mode==='network')throw Error('unavailable')
+     if(mode==='unchanged')return new Response(null,{status:304})
+     if(mode==='429')return new Response(null,{status:429})
+     if(mode==='redirect')return Response.redirect('https://example.invalid/')
+     if(mode==='bad-gzip')return new Response('invalid',{headers:{'Last-Modified':newer}})
+     return body(next,mode==='older'?older:mode==='invalid-date'?'bad':mode==='future'?new Date(Date.now()+3600000).toUTCString():newer)
+   }
+   const res=await run('/snapshot?private=yes',undefined,'private=yes')
+   assert.equal(res.status,200)
+   assert.equal(await res.text(),mode==='new'?next:current,mode)
+   assert.equal(res.headers.get('x-jarvis-snapshot'),mode==='new'?'verified-full':null)
+   const opts={'Accept-Encoding':'identity'}
+   const expected=[[root+'jarvis-main.json.gz',opts,'manual'],
+      [root+'jarvis-data.json.gz',{...opts,'If-Modified-Since':older},'manual']]
+   if(['new','wrong-digest','bad-gzip'].includes(mode))expected.push([root+'scan-status.json',opts,'manual'])
+   assert.deepEqual(calls,expected,mode)
+ }
+})

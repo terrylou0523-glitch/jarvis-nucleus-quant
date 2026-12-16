@@ -32,6 +32,41 @@ async function checkedFetch(url,opts) {
   check(r.ok,'upstream')
   return r
 }
+// Pages can return a cached compact list after publishing a newer close.
+// An unchanged full snapshot answers the conditional request with 304.
+// Only a complete body matching the release digest can replace the first list.
+async function newerSnapshot(current,options) {
+  const modified=Date.parse(current.headers.get('Last-Modified')||'')
+  if(!Number.isFinite(modified)||Date.now()-modified<60000)return null
+  const controller=new AbortController()
+  let timer=setTimeout(()=>controller.abort(),1500)
+  let other
+  try {
+    const headers={...options.headers,'If-Modified-Since':new Date(modified).toUTCString()}
+    other=await fetch(RESEARCH_ROOT+'jarvis-data.json.gz',{
+      ...options,headers,redirect:'manual',signal:controller.signal
+    })
+    const stamp=Date.parse(other.headers.get('Last-Modified')||'')
+    if(other.status!==200||!other.body||!(stamp>modified&&stamp<=Date.now()+60000))return null
+    clearTimeout(timer)
+    timer=setTimeout(()=>controller.abort(),10000)
+    const check=await fetch(RESEARCH_ROOT+'scan-status.json',{
+      ...options,redirect:'manual',signal:controller.signal
+    })
+    if(check.status!==200)return null
+    const catalog=await check.json()
+    const digest=catalog?.format===1&&Array.isArray(catalog.revisions)&&catalog.revisions[0]
+    if(typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest))return null
+    const data=await new Response(other.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+    const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',data))
+    if(Array.from(hash,n=>n.toString(16).padStart(2,'0')).join('')!==digest)return null
+    return data
+  } catch {return null}
+  finally {
+    clearTimeout(timer)
+    if(other?.body&&!other.bodyUsed)other.body.cancel().catch(()=>{})
+  }
+}
 // The trusted Site identity, app origin and purpose are authenticated with
 // every envelope. Only the short PKCE handshake and CSRF proof need a browser.
 async function vault(request, env, headers) {
@@ -528,13 +563,22 @@ export default {
          check(version,'version',409)
          object='chart-revisions/'+version+'.json.gz'
        }
-       let r
+       let r,primary=true
        try{r=await checkedFetch(RESEARCH_ROOT+object,options)}
        catch(e){
          if(path!=='/snapshot'||e.message!=='upstream')throw e
+         primary=false
          r=await checkedFetch(RESEARCH_ROOT+'jarvis-data.json.gz',options)
        }
        headers.set('Content-Type','application/json; charset=utf-8')
+       if(path==='/snapshot'&&primary){
+         const latest=await newerSnapshot(r,options)
+         if(latest){
+           r.body?.cancel().catch(()=>{})
+           headers.set('X-Jarvis-Snapshot','verified-full')
+           return new Response(latest,{headers})
+         }
+       }
        return new Response(r.body.pipeThrough(new DecompressionStream('gzip')),{headers})
      }
      if(get && (['/apple-touch-icon.png','/icon-192.png','/icon-512.png','/scan-index.json',

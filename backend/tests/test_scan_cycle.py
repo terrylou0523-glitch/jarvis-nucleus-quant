@@ -482,3 +482,21 @@ def test_real_packaging_and_preflight_guard_dont_need_secrets(tmp_path, monkeypa
     )
     assert outputs.read_text().splitlines() == ["run=false", "ai=false", "built=false"]
     assert not (tmp_path / "out").exists()
+
+
+def test_later_incomplete_repeat_cannot_displace_same_session_success(tmp_path):
+    old, new = tmp_path / "old", tmp_path / "new"
+    bundle(old, "OLD")
+    bundle(new)
+    valid = receipt(meta(), "push", {}, 1, "2026-12-14")
+    (old / cycle.RECEIPT).write_text(json.dumps({"format": 1, "scan": valid}))
+    payload = cycle.read_gz(new / "jarvis-data.json.gz")
+    payload["meta"]["scan_health"]["ready"] = False
+    payload["meta"]["full_market_audit"]["ranking_ready"] = False
+    write_snapshot(new, tmp_path / "template", payload["meta"], payload["stocks"])
+    with pytest.raises(cycle.MarketUnavailable, match="Incomplete repeat"):
+        cycle.seal_release(new, old)
+    assert not (new / cycle.RECEIPT).exists()
+    valid["session"] = "2026-12-11"
+    (old / cycle.RECEIPT).write_text(json.dumps({"format": 1, "scan": valid}))
+    assert cycle.seal_release(new, old)["scan"]["ready"] is False

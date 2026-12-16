@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
+from app.daily_close import complete_close
 from app.db import compute_available_date
 from app.providers.base import MarketDataProvider, ProviderFetchResult
 from app.providers.external_api_provider import _map_sector
@@ -127,6 +128,10 @@ class YFinanceProvider(MarketDataProvider):
                     message=f"No daily price history returned from Yahoo Finance for {t}",
                 )
 
+            complete = complete_close(hist, getattr(self, "session", None), lambda **kw: yf_t.history(**kw), t)
+            close_repaired = complete is not hist
+            opening_extreme = complete.attrs.get("opening_extreme")
+            hist = complete
             # Daily history can include the current, unfinished US session.
             now_et = pd.Timestamp.now(tz="America/New_York")
             if now_et.hour < 16:
@@ -174,6 +179,8 @@ class YFinanceProvider(MarketDataProvider):
 
             sec = {
                 "incremental": incremental,
+                "close_repaired": close_repaired,
+                "opening_extreme": opening_extreme,
                 "screen_metadata": bool(screen_info),
                 "ticker": t,
                 "company_name": info.get("shortName") or info.get("longName") or t,

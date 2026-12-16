@@ -137,6 +137,14 @@ def seal_release(candidate, previous):
     meta, rows = full["meta"], full["stocks"]
     scan = meta["scan_health"]
     audit = meta["full_market_audit"]
+    prior = read_prior(previous / RECEIPT)
+    previous_scan = prior.get("scan", {})
+    if (
+        previous_scan.get("session") == scan["session"]
+        and previous_scan.get("ready") is True
+        and scan["ready"] is not True
+    ):
+        raise MarketUnavailable("Incomplete repeat of a verified market close")
     total, checked = (
         audit["total_exchange_equities"],
         audit["tickers_actually_evaluated"],
@@ -177,7 +185,6 @@ def seal_release(candidate, previous):
     archive.mkdir()
     shutil.copyfile(candidate / CHARTS, archive / f"{digest}.json.gz")
     versions = [digest]
-    prior = read_prior(previous / RECEIPT)
     older = prior.get("revisions", [])
     if not older and (previous / CHARTS).is_file():
         older = [read_gz(previous / CHARTS).get("version")]

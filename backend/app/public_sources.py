@@ -67,7 +67,19 @@ def _capture_hash(record):
 
 
 def exchange_close(symbol, day, *, report_throttle=False):
-    """Prefer Nasdaq's dated daily bar once published, even after an early capture."""
+    """Prefer the dated daily bar and allow an identified same-session close."""
+    return _exchange_observation(symbol, day, report_throttle, False)
+
+
+def exchange_candle(symbol, day):
+    """Only a published session with all four prices can confirm an extreme."""
+    raw = _exchange_observation(symbol, day, False, True)
+    if raw:
+        return {k: _dollar(raw[k]) for k in ("open", "high", "low", "close")}
+    return None
+
+
+def _exchange_observation(symbol, day, report_throttle, daily_only):
     from app.market_policy import history_dir
     from app.screen_metadata import session_close
 
@@ -85,7 +97,7 @@ def exchange_close(symbol, day, *, report_throttle=False):
     root = history_dir()
     capture = Path(__file__).parent / "reference" / f"nasdaq-{session:%Y%m%d}.json"
     fallback = None
-    if capture.is_file():
+    if not daily_only and capture.is_file():
         seed = json.loads(capture.read_text())
         fallback = _official_close(seed.get(symbol), day)
         if fallback and not root:
@@ -115,7 +127,7 @@ def exchange_close(symbol, day, *, report_throttle=False):
             ):
                 cached = _daily_price(saved["row"], session)
                 if cached:
-                    return cached
+                    return saved["row"] if daily_only else cached
         except (KeyError, TypeError, ValueError, OSError):
             pass
     try:
@@ -133,13 +145,13 @@ def exchange_close(symbol, day, *, report_throttle=False):
                 evidence["record_sha256"] = _capture_hash(evidence)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(json.dumps(evidence, sort_keys=True))
-            return _daily_price(row, session)
+            return row if daily_only else _daily_price(row, session)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         if getattr(exc, "code", None) in (403, 429):
             if report_throttle and not fallback:
                 raise
             return fallback
-    if fallback:
+    if fallback or daily_only:
         return fallback
     try:
         data = json.loads(download(f"{base}/info?assetclass={asset_class}", 150000))[

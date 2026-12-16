@@ -280,7 +280,8 @@ def chart(ticker, day, *, candle_sink=None):
     # A required prior close cannot be reconstructed from intraday bars.
     end = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
     start = (date.fromisoformat(day) - timedelta(days=775)).isoformat()
-    data = yf.Ticker(ticker).history(
+    handle = yf.Ticker(ticker)
+    data = handle.history(
         start=start,
         end=end,
         auto_adjust=False,
@@ -290,6 +291,8 @@ def chart(ticker, day, *, candle_sink=None):
     )
     if data.empty or "Adj Close" not in data or not data.index.is_unique:
         return {}
+    from app.daily_close import complete_close
+    data = complete_close(data, day, handle.history, ticker)
     if candle_sink is not None and ticker != "^GSPC":
         from app.wyckoff_watch import capture
 

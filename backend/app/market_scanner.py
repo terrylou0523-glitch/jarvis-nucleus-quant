@@ -130,6 +130,8 @@ def evaluate_market_regime(
             try:
                 dl = yf.download(["SPY", "QQQ", "IWM", "IEF", "^VIX", "^SOX", "^IRX", "^GSPC"], period="2y", auto_adjust=False, group_by="ticker", progress=False, threads=False)
                 dl = dl.loc[:cutoff]
+                from app.daily_close import complete_panel
+                dl, repaired = complete_panel(dl, cutoff, yf.Ticker)
                 spy_df = _extract_ticker_df(dl, "SPY")
                 qqq_df = _extract_ticker_df(dl, "QQQ")
                 vix_df = _extract_ticker_df(dl, "^VIX")
@@ -158,6 +160,7 @@ def evaluate_market_regime(
                         "p10_index": price_map(_extract_ticker_df(dl, "^GSPC"), "Close") if isinstance(dl.columns, pd.MultiIndex) else {},
                         "bill_rates":{i.date().isoformat():float(v) for i,v in _extract_ticker_df(dl,"^IRX").get("Close",{}).items() if np.isfinite(v) and -5<=v<30},
                         "macro_day":spy_df.index[-1].date().isoformat(),
+                        "close_repairs":repaired,
                         "regime_verified":bool(signal and (not as_of or signal["day"]==as_of)),
                         "source": "YAHOO_FINANCE_LIVE",
                         "spy_close": round(spy_close, 2),
@@ -845,6 +848,10 @@ def _ingest_live_market_batch(
     from app.sec_facts import enrich
     evidence=enrich(accepted,filings,session,history_dir(),services) if session else {}
     services.stats["incremental"]=sum(bool((getattr(r,"security",None) or {}).get("incremental")) for t,r in accepted.items() if t not in reused)
+    services.stats["close_repairs"] = sum(
+        bool((getattr(r, "security", None) or {}).get("close_repaired"))
+        for t, r in accepted.items() if t not in reused
+    )
     services.stats["screen_metadata"] = sum(
         bool((getattr(r, "security", None) or {}).get("screen_metadata"))
         for t, r in accepted.items() if t not in reused
@@ -901,6 +908,8 @@ def _ingest_live_market_batch(
         sector_file.write_text(json.dumps(sectors))
     return {
         "request_order":request_order,"restored":restored,
+        "opening_extremes":{t:r.security["opening_extreme"] for t,r in accepted.items()
+                             if (getattr(r, "security", None) or {}).get("opening_extreme")},
         "supplements":supplements,
         "service_report":services.summary(),"sec_fields":evidence,"comparisons":comparisons,
         "official":official,"quote_holds":quote_holds,"provider_prices":provider_prices,
@@ -1133,11 +1142,13 @@ def run_full_market_scan(
                 r["wait_runs"]=waiting.get(t,0)+1
         full_audit["quote_holds"]=sorted(ingest_stats["quote_holds"])
         full_audit["close_range_repairs"]=ingest_stats["close_range_repairs"]
+        full_audit["opening_extremes"]=ingest_stats["opening_extremes"]
         full_audit["provider_prices"]=ingest_stats["provider_prices"]
         full_audit["official"]=ingest_stats["official"]
         full_audit["groups"]=coverage(full_audit)
         full_audit["deep_scored"] = sum(r.get("deep_status") == "SCORED" for r in full_audit["decisions"].values())
-        full_audit["ranking_ready"]=not full_audit.get("quote_recovery") and full_audit["session_confirmed"] and all(
+        full_audit["macro_close_repairs"] = regime.get("close_repairs", [])
+        full_audit["ranking_ready"]=bool(regime.get("regime_verified")) and not full_audit.get("quote_recovery") and full_audit["session_confirmed"] and all(
             r["fraction"] is not None and r["fraction"]>=MIN_COVERAGE and (r["company_fraction"] or 0)>=MIN_COVERAGE for r in full_audit["groups"].values())
         approved=[t for t,rec in full_audit["decisions"].items() if rec.get("deep_status")=="SCORED"
                   and not rec.get("model") and t not in ingest_stats["quote_holds"]]

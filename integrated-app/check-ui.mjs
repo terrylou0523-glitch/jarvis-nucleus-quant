@@ -1564,3 +1564,69 @@ test('a stale CDN chart triggers one digest-only recovery and a second mismatch 
     }finally{w.close()}
   }
 })
+
+test('a deadline reached on an open tab switches every ranking notice to observation without losing state',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  const audit=mockClose(w,'BULL')
+  audit.entry_ready=true
+  const health=setPublishedClock(w)
+  Object.defineProperty(d,'hidden',{value:false,configurable:true})
+  const selectTime=(time,viaCache=false)=>{
+    w.Date.now=()=>Date.parse('2026-12-16T'+time+'Z')
+    const before=calls.length
+    if(viaCache)w.dispatchEvent(new w.Event('pageshow'))
+    else d.dispatchEvent(new w.Event('visibilitychange'))
+    assert.equal(calls.length,before)
+  }
+  el('nav-core').click()
+  const panel=el('scan-health'),details=el('scan-details')
+  panel.open=true
+  assert.match(el('home-pick-mode').textContent,/按主策略排序/)
+  selectTime('00:44:59')
+  assert.match(el('home-pick-mode').textContent,/按主策略排序/)
+  selectTime('00:45:00')
+  assert.match(el('home-pick-mode').textContent,/只供觀察/)
+  assert.equal(panel.open,true)
+  assert.equal(el('scan-details'),details)
+  assert.equal(panel.querySelectorAll('dl').length,1)
+  selectTime('00:44:59')
+  el('nav-scan').click()
+  const q=el('scr-search'),why=d.querySelector('.priority-method')
+  q.value='MED'
+  q.dispatchEvent(new w.Event('input'))
+  why.open=true
+  q.focus()
+  el('jarvis-scroll').scrollTop=172
+  const picks=priorityCodes(d)
+  assert.deepEqual(picks,['MED'])
+  assert.equal(el('scan-age').hidden,true)
+  assert.match(d.querySelector('.priority-mode').textContent,/須另核對/)
+  selectTime('00:45:00',true)
+  assert.match(d.querySelector('.priority-mode').textContent,/只供觀察/)
+  assert.match(el('scan-age').textContent,/上次掃描結果/)
+  assert.equal(el('scan-age').hidden,false)
+  assert.equal(el('scr-search'),q)
+  assert.equal(q.value,'MED')
+  assert.equal(d.activeElement,q)
+  assert.equal(why.open,true)
+  assert.equal(el('jarvis-scroll').scrollTop,172)
+  assert.deepEqual(priorityCodes(d),picks)
+  selectTime('00:44:59')
+  assert.equal(el('scan-age').hidden,true)
+  strategyPage(d)
+  const stage=d.querySelector('.rule-stage')
+  assert.match(stage.textContent,/排名已更新/)
+  selectTime('00:45:01')
+  assert.match(stage.textContent,/只供觀察/)
+  assert.match(stage.textContent,/上次掃描結果/)
+  assert.equal(stage.classList.contains('is-wait'),true)
+  selectTime('00:01:00',true)
+  assert.equal(stage.classList.contains('is-wait'),false)
+  health.completed_at='invalid'
+  selectTime('00:01:01')
+  assert.match(stage.textContent,/只供觀察/)
+  assert.match(stage.textContent,/未能核對掃描時間/)
+  assert.deepEqual(calls.map(x=>x.path),audit.archive_url?['/snapshot','./scan-index.json']:['/snapshot'])
+  assert.deepEqual(errors,[])
+})

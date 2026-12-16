@@ -2132,11 +2132,11 @@
         return t.slice(long?0:5,10).replaceAll('-','/')+' '+t.slice(11,16);
       }
 
-      function scanPanel(audit=false){
-        const c=scanClock(),a=META.full_market_audit||{};
+      function scanPanel(audit=false,c=scanClock()){
+        const a=META.full_market_audit||{};
         const count=n=>Number.isSafeInteger(n)&&n>=0?n.toLocaleString('en-US'):'—';
         const type=c.source+(c.attempt>1?' · 第 '+c.attempt+' 次嘗試':'');
-        return `<details class="scan-health" id="scan-health"${audit?' open':''}>
+        return `<details class="scan-health" id="scan-health" data-scan-status="${c.status}"${audit?' open':''}>
           <summary><span>上次成功掃描 <b>${scanHK(c.last)}</b></span>
             <strong class="scan-badge" data-caution="${!c.ready||c.pending}">${c.status}</strong></summary>
           <div class="scan-info">
@@ -2157,15 +2157,47 @@
         </details>`;
       }
 
+      function scanWarning(c){
+        if(!c.valid)return '未能核對掃描時間，請先查看首頁紀錄。';
+        if(c.late)return '呢一頁仍然係上次掃描結果，請核對更新時間。';
+        return c.ready?'':'今輪收市或資料覆蓋未核實，只供觀察。';
+      }
+
+      // A tab may be left open across a deadline or restored from iOS's page cache.
+      // Update just the notices on a state change. Keep searches, focus and scroll.
       function refreshScanClock(){
+        const marker=document.querySelector('[data-scan-status]');
+        if(!marker)return;
+        const c=scanClock();
+        if(marker.dataset.scanStatus===c.status)return;
         const panel=document.getElementById('scan-health');
-        if(!panel)return;
-        const c=scanClock(),badge=panel.querySelector('.scan-badge'),note=panel.querySelector('.scan-note');
-        badge.textContent=c.status;
-        badge.dataset.caution=String(!c.ready||c.pending);
-        panel.querySelector('.scan-next').textContent=c.pending?'待更新時段':'下次目標';
-        note.hidden=!c.pending;
-        note.textContent=c.late?'呢一頁未收到新結果。可重新載入，核對有冇新一輪發佈。':'已到目標時段，等候新一輪發佈。';
+        if(panel){
+          const next=document.createElement('template');
+          next.innerHTML=scanPanel(!panel.querySelector('#scan-details'),c);
+          panel.querySelector('summary').replaceChildren(...next.content.querySelector('summary').childNodes);
+          const info=panel.querySelector('.scan-info');
+          info.querySelectorAll('.scan-note,dl').forEach(el=>el.remove());
+          info.prepend(...next.content.querySelectorAll('.scan-note,dl'));
+        }
+        const warning=document.getElementById('scan-age');
+        if(warning){
+          warning.textContent=scanWarning(c);
+          warning.hidden=!warning.textContent;
+        }
+        const home=document.getElementById('home-pick-mode');
+        const mode=document.querySelector('#priority-route .priority-mode');
+        const stage=document.querySelector('#current-strategy .rule-stage');
+        if(home||mode||stage){
+          const g=entryGuidance(priorityList(),c);
+          if(home)home.textContent=g.home;
+          if(mode)mode.textContent=g.mode;
+          if(stage){
+            stage.classList.toggle('is-wait',g.hold);
+            stage.querySelector('b').textContent=g.title;
+            stage.querySelector('span').textContent=g.tip;
+          }
+        }
+        marker.dataset.scanStatus=c.status;
       }
 
       function dashboard(a,macro,rk) {
@@ -2177,7 +2209,7 @@
         const quotes=Array.isArray(macro.indices)?macro.indices:[];
         const symbols=['SPY','QQQ','IWM'].map(s=>quotes.find(x=>x.symbol===s));
         const hasPrices=symbols.some(q=>Number.isFinite(q?.price)&&q.price>0);
-        const watch=observationOnly(board);
+        const guidance=entryGuidance(board);
         const priceStrip=symbols.map((q,i)=>{
           const change=q?.chg_1d_pct,valid=Number.isFinite(q?.price)&&q.price>0;
           return `<div><span>${['SPY','QQQ','IWM'][i]}</span>
@@ -2205,7 +2237,7 @@
             </section>
             <section class="hud-card home-card">
               <div class="home-title"><h2>優先名單</h2><button type="button" id="all-picks">查看選股${board.items.length?' ('+board.items.length+')':''}</button></div>
-              ${picks?`<p class="quiet">${watch?'未確認新買點，只供觀察':'按主策略排序，唔代表買入指示'}</p>${picks}`:`<p class="quiet" role="status">${esc(board.reason)}</p>`}
+              ${picks?`<p class="quiet" id="home-pick-mode">${guidance.home}</p>${picks}`:`<p class="quiet" role="status">${esc(board.reason)}</p>`}
             </section>
           </div>
           <div class="daily-column">
@@ -3277,11 +3309,11 @@
       function priorityIntro(board) {
         const s=board.signal;
         const side=!s?'市況待核實':s.side==='BEAR'?'熊市防守':'牛市進取';
-        const watch=observationOnly(board);
+        const guidance=entryGuidance(board);
         const gap=s?(s.close/s.sma200-1)*100:0;
         return `<div id="priority-route" class="priority-route" data-side="${s?.side||'UNKNOWN'}">
           <div class="priority-line"><strong>${side} <span>· SPY</span></strong><span>${s?esc(s.day)+' 收市':'等候收市'}</span></div>
-          <div class="priority-line flow-root"><span class="priority-mode">${watch?'只供觀察 · 未確認新買點':'優先名單 · 須另核對倉位風險'}</span>
+          <div class="priority-line flow-root"><span class="priority-mode">${guidance.mode}</span>
           <details class="priority-method"><summary>排名依據</summary>
           ${s ? `<p>SPY $${s.close.toFixed(2)} · 200 日線 $${s.sma200.toFixed(2)} <b>${gap>0?'+':''}${gap.toFixed(2)}%</b></p>`:''}
           <p>按 SPY 含息收市價自動切換。比 200 日線高超過 1% 轉牛市，低 1% 或以上轉熊市。區間內沿用上次訊號。</p>
@@ -3453,7 +3485,7 @@
           mm: '先看上升趨勢與波幅收縮，再按 VCP 分數及相對強度排序。',
         };
         const warnings = [];
-        if(scanClock().late)warnings.push('呢一頁仍然係上次掃描結果，請核對更新時間。');
+        const clock=scanClock(),age=scanWarning(clock);
         if (audit?.intraday) warnings.push('盤中只作初篩，下方評分沿用收市資料。');
         if (audit?.quote_recovery) warnings.push('即時來源暫時無法使用，已重篩同日收市資料。');
         if (!auto&&!wy) {
@@ -3479,6 +3511,7 @@
           ${auto ? priorityIntro(board) : wy?wyScanner():''}
           <section class="hud-card p-3 space-y-2.5" aria-label="選股名單">
             ${auto||wy?'':`<p class="text-sm text-[#a9cde1]">只供研究 · ${descMap[STATE.engineMode]}</p>`}
+            <p id="scan-age" data-scan-status="${clock.status}" role="status" class="text-sm text-[#ffbe54]"${age?'':' hidden'}>${age}</p>
             ${warnings.length?`<p role="status" class="text-sm text-[#ffbe54]">${warnings.join(' ')}</p>`:''}
             ${STATE.engineMode === 'value' ? `
               <label class="flex gap-2 items-center text-sm text-[#a9cde1]">估值排序
@@ -3997,10 +4030,15 @@
       }
 
       // These pages inspect the published route. Looking at another model cannot change it.
-      function observationOnly(board){
-        const a=META.full_market_audit||{};
-        return !board.signal||!!board.pending||!board.items.length||!!a.quote_recovery||!!a.intraday||scanClock().late||
+      function entryGuidance(board,c=scanClock()){
+        const a=META.full_market_audit||{},warning=scanWarning(c);
+        const hold=!board.signal||!!board.pending||!board.items.length||!!a.quote_recovery||!!a.intraday||!!warning||
           a.entry_ready!==true||META.risk_dashboard?.regime?.new_entries_allowed!==true;
+        const tip=board.pending||!board.items.length?board.reason:
+          warning||(a.intraday?'盤中只作參考，排名沿用上次收市。':hold?'未確認新買點，先核對風險。':'開倉前仍要核對止蝕同倉位。');
+        return {hold,tip,status:c.status,title:board.pending?'排名暫停':hold?'只供觀察':'排名已更新',
+          home:hold?'未確認新買點，只供觀察':'按主策略排序，唔代表買入指示',
+          mode:hold?'只供觀察 · 未確認新買點':'優先名單 · 須另核對倉位風險'};
       }
 
       function strategyNav(){
@@ -4013,7 +4051,7 @@
 
       function activeStrategy(){
         const board=priorityList(), signal=board.signal, a=META.full_market_audit||{};
-        const bear=signal?.side==='BEAR', hold=observationOnly(board);
+        const bear=signal?.side==='BEAR', guidance=entryGuidance(board);
         const side=signal?(bear?'熊市防守':'牛市進取'):'等候核實';
         const earlier=a.intraday?'沿用上次收市':'收市確認';
         const gap=signal?(signal.close/signal.sma200-1)*100:0;
@@ -4024,9 +4062,6 @@
         const num=n=>Number(n.toFixed(2)).toString();
         const risk=Number.isFinite(multiplier)&&multiplier>=0&&multiplier<=1
           ?(multiplier===.5?'減半':multiplier===1?'正常':'平日嘅 '+num(multiplier*100)+'%'):'待核實';
-        const tip=board.pending||!board.items.length?board.reason:
-          scanClock().late?'上次掃描已過更新時間，請先核對首頁紀錄。':
-          (a.intraday?'盤中只作參考，排名沿用上次收市。':hold?'未確認新買點，先核對風險。':'開倉前仍要核對止蝕同倉位。');
         return `<section id="current-strategy" class="hud-card rule-card" data-side="${signal?.side||'UNKNOWN'}" aria-labelledby="rule-title">
           <div class="rule-label"><span>自動切換</span><span>${signal?esc(signal.day)+' · '+earlier:'未有已核實收市'}</span></div>
           <h2 id="rule-title">${side}</h2>
@@ -4036,7 +4071,7 @@
             <div><dt>每筆風險預算</dt><dd>${risk}</dd></div>
           </dl>
           <p class="rule-copy">${bear?'只保留過去 60 個共同交易日跑贏 SPY、波幅亦唔高過 SPY 嘅候選股。':'按價值、趨勢同盈利等訊號排優先次序，保留原有風控限制。'}</p>`:''}
-          <div class="rule-stage${hold?' is-wait':''}" role="status"><b>${board.pending?'排名暫停':hold?'只供觀察':'排名已更新'}</b><span>${esc(tip)}</span></div>
+          <div class="rule-stage${guidance.hold?' is-wait':''}" data-scan-status="${guidance.status}" role="status"><b>${guidance.title}</b><span>${esc(guidance.tip)}</span></div>
           <button class="rule-go" id="rule-picks" type="button">${board.items.length?'查看優先名單（'+board.items.length+' 隻）':'查看選股狀態'}</button>
           ${signal?`<details class="compact-rule rule-why" id="rule-switch">
             <summary>幾時轉換牛熊？</summary>
@@ -5509,6 +5544,7 @@
       }
 
       setInterval(refreshScanClock,60000);
+      window.addEventListener('pageshow',refreshScanClock);
       document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshScanClock();});
 
       function render() {

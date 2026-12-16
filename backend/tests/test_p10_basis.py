@@ -4,7 +4,6 @@ import sqlite3
 from datetime import UTC, datetime
 
 import pytest
-
 from app import (
     filing_index,
     market_policy,
@@ -21,7 +20,10 @@ DAY = "2026-12-14"
 OBSERVED = datetime(2026, 12, 14, 22, 0, tzinfo=UTC)
 
 
-def test_cached_raw_and_primary_quoted_prices_remain_distinct(monkeypatch, tmp_path):
+@pytest.mark.parametrize("auction", [False, True])
+def test_cached_raw_and_primary_quoted_prices_remain_distinct(
+    monkeypatch, tmp_path, auction
+):
     calls = []
     received = []
 
@@ -36,10 +38,12 @@ def test_cached_raw_and_primary_quoted_prices_remain_distinct(monkeypatch, tmp_p
             [
                 {
                     "trade_date": DAY,
+                    "ticker": symbol,
+                    "open_price": 99,
                     "close_price": 100.0,
                     "adj_close": 90.0,
                     "low_price": 98,
-                    "high_price": 103,
+                    "high_price": 100 if auction else 103,
                     "market_cap": 50000.0,
                 }
             ],
@@ -65,15 +69,32 @@ def test_cached_raw_and_primary_quoted_prices_remain_distinct(monkeypatch, tmp_p
         lambda conn, x: received.append(x.daily_bars[-1]),
     )
     for i in (0, 1):
-        scan = scanner._ingest_live_market_batch(None, 100, [], session=DAY)
+        screen = {
+            "listing": {"listing_symbol": "AAPL"},
+            "price": 100,
+            "open": 99,
+            "low": 98,
+            "high": 100.04,
+            "currency": "USD",
+            "quote_time": OBSERVED.timestamp() - 3600,
+        }
+        scan = scanner._ingest_live_market_batch(
+            None, 100, [], session=DAY, screen_rows={"AAPL": screen}
+        )
+        if auction:
+            assert scan["close_range_repairs"]["AAPL"]["original"] == 100
+            assert scan["quote_holds"] == {"KLAC": True, "NVDA": True}
+        else:
+            assert not scan["close_range_repairs"] and not scan["quote_holds"]
         assert len(scan["cached_inputs"]) == 3 * i
         assert scan["provider_prices"]["AAPL"] == 100
         assert scan["provider_closes"]["AAPL"] == [100, 90]
         assert scan["official"]["AAPL"] == 100.04
-        assert received[-1]["close_price"] == 100.04 and received[-1][
-            "adj_close"
-        ] == pytest.approx(90.036)
-        assert received[-1]["market_cap"] == pytest.approx(50020)
+        bar = next(b for b in received[-3:] if b["ticker"] == "AAPL")
+        assert bar["close_price"] == 100.04
+        assert bar["high_price"] == (100.04 if auction else 103)
+        assert bar["adj_close"] == pytest.approx(90.036)
+        assert bar["market_cap"] == pytest.approx(50020)
         raw = (
             MarketInputCache(tmp_path, OBSERVED, DAY)
             .load("AAPL", DAY)[0]
@@ -81,6 +102,7 @@ def test_cached_raw_and_primary_quoted_prices_remain_distinct(monkeypatch, tmp_p
         )
         assert (
             raw["close_price"] == 100
+            and raw["high_price"] == (100 if auction else 103)
             and raw["adj_close"] == 90
             and raw["market_cap"] == 50000
         )

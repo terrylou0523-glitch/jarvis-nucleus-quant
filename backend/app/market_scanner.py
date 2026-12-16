@@ -22,7 +22,7 @@ from app.providers.external_api_provider import FMPProvider
 from app.market_policy import fair_queue, history_dir, coverage, waiting_counts, reference_for_day, MIN_COVERAGE
 from app.filing_index import reconcile_dates, refresh_index, supplement_filing
 from app.market_input_cache import MarketInputCache
-from app.screen_metadata import snapshot as quote_snapshot
+from app.screen_metadata import closing_extreme, snapshot as quote_snapshot
 from app.disclosures import eligible, load_pack, replace_statements, evidence as disclosure_evidence, fund_score
 from app.listing_directory import listed_equities
 from app.providers.yfinance_provider import YFinanceProvider
@@ -625,6 +625,7 @@ def _screen_panel(roster,quotes,reference_day,repair,elapsed,pages,total_reporte
                              "low52": q.get("fiftyTwoWeekLow"), "high52": q.get("fiftyTwoWeekHigh"),
                              "pe": q.get("trailingPE"), "eps": q.get("epsTrailingTwelveMonths"),
                              "open": q.get("regularMarketOpen"), "low": q.get("regularMarketDayLow"),
+                             "high": q.get("regularMarketDayHigh") if q.get("symbol")==ticker else None,
                              "currency": q.get("currency"), "prev_close": q.get("regularMarketPreviousClose")}
     return {
         "mode": "FULL_MARKET_DIRECTORY_RECONCILED",
@@ -673,7 +674,7 @@ def _ingest_live_market_batch(
     conn: sqlite3.Connection,
     batch_limit: int,
     extra_discovered: list[dict[str, Any]] | None = None,
-    session=None, ciks=None, disclosures=None,
+    session=None, ciks=None, disclosures=None, screen_rows=None,
 ) -> dict[str, Any]:
     """Pass 2: Download up to 5y OHLCV + PIT financials for dynamic full-market discoveries + core leaders."""
     core = ["KLAC", "AAPL", "NVDA"]
@@ -697,6 +698,7 @@ def _ingest_live_market_batch(
     sources,latest_periods={},{}
     official,quote_holds,provider_prices={},{},{}
     provider_closes = {}
+    close_range_repairs = {}
     filings={}
     annual_repairs,restored={},{}
     accepted={}
@@ -866,6 +868,14 @@ def _ingest_live_market_batch(
                 if independent:comparisons[t]=name
                 provider_prices[t]=price
                 if independent:official[t]=independent
+                if (independent and name == "Nasdaq" and sources[t] == "yfinance"
+                        and not last["low_price"] <= independent <= last["high_price"]):
+                    proof = closing_extreme(
+                        t, last, (screen_rows or {}).get(t), session, independent, observed_at
+                    )
+                    if proof:
+                        close_range_repairs[t] = proof
+                        last[proof["field"]] = independent
                 if not independent or abs(independent-price)/independent>.01:
                     quote_holds[t]=True
                 elif last["low_price"]<=independent<=last["high_price"]:
@@ -890,7 +900,7 @@ def _ingest_live_market_batch(
         "supplements":supplements,
         "service_report":services.summary(),"sec_fields":evidence,"comparisons":comparisons,
         "official":official,"quote_holds":quote_holds,"provider_prices":provider_prices,
-        "provider_closes":provider_closes,
+        "provider_closes":provider_closes,"close_range_repairs":close_range_repairs,
         "research_fields":{t:{k:(getattr(r,"security",None) or {}).get(k) for k in ("spread_bps","bid_time","ask_time","eps_forward","eps_period","next_consensus","event","event_info","split_ratio","dividend")} for t,r in accepted.items()},
         "cached_inputs": reused,
         "latest_periods":latest_periods,"sources":sources,
@@ -989,6 +999,8 @@ def run_full_market_scan(
         ingest_stats = _ingest_live_market_batch(
             conn,batch_limit=batch_limit,extra_discovered=[r for r in candidates if r["ticker"] not in funds],
             session=session,ciks=ciks,disclosures=disclosures,
+            screen_rows=None if full_audit.get("intraday") or full_audit.get("quote_recovery")
+                        else full_audit["decisions"],
         )
         ingest_stats["wyckoff_market"] = market_bars
         if p10_index and session in p10_index:
@@ -1116,6 +1128,7 @@ def run_full_market_scan(
             if r["status"]=="QUALIFIED" and r.get("deep_status")!="SCORED":
                 r["wait_runs"]=waiting.get(t,0)+1
         full_audit["quote_holds"]=sorted(ingest_stats["quote_holds"])
+        full_audit["close_range_repairs"]=ingest_stats["close_range_repairs"]
         full_audit["provider_prices"]=ingest_stats["provider_prices"]
         full_audit["official"]=ingest_stats["official"]
         full_audit["groups"]=coverage(full_audit)

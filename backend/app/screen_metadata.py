@@ -1,6 +1,7 @@
 """Use fields already returned by the full-market quote page for repeat issuers."""
 
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from math import isfinite
 from zoneinfo import ZoneInfo
 
@@ -37,6 +38,76 @@ def number(value):
     return type(value) in (int, float) and isfinite(value)
 
 
+@lru_cache(maxsize=32)
+def session_close(day):
+    import exchange_calendars
+
+    return exchange_calendars.get_calendar("XNYS").session_close(day).to_pydatetime()
+
+
+def at_close(stamp, session, now):
+    close = session_close(session)
+    return close <= stamp <= min(now, close + timedelta(minutes=5))
+
+
+def closing_extreme(ticker, bar, quote, session, official, now):
+    """An auction print may also be the session high or low.
+
+    Require the exchange close to equal that exact extreme in a separate
+    regular-session quote. No intraday or recovered candles qualify. Keep
+    the provider candle unchanged until the caller commits both fields.
+    """
+    if not quote or quote.get("chart_attempted") or quote.get("restored_fields"):
+        return None
+    try:
+        if (
+            bar["ticker"] != ticker
+            or bar["trade_date"] != session
+            or quote["listing"]["listing_symbol"] != ticker
+            or quote["currency"] != "USD"
+            or not at_close(
+                datetime.fromtimestamp(quote["quote_time"], UTC), session, now
+            )
+        ):
+            return None
+        op, lo, hi, raw = (
+            bar[k] for k in ("open_price", "low_price", "high_price", "close_price")
+        )
+        opening, low, high, screen = (
+            quote[k] for k in ("open", "low", "high", "price")
+        )
+        if not all(
+            number(x) and x > 0
+            for x in (op, lo, hi, raw, opening, low, high, screen, official)
+        ):
+            return None
+        # The provider stores candles to four decimals. Only permit binary
+        # rounding error on the other prints, never on the auction price.
+        if (
+            not lo <= min(op, raw) <= max(op, raw) <= hi
+            or not low <= min(opening, screen) <= max(opening, screen) <= high
+            or abs(screen - raw) > 0.0001
+            or abs(opening - op) > 0.0001
+            or abs(raw - official) > official * 0.001
+        ):
+            return None
+        if official == low < lo and abs(high - hi) <= 0.0001:
+            key = "low_price"
+        elif official == high > hi and abs(low - lo) <= 0.0001:
+            key = "high_price"
+        else:
+            return None
+        return {
+            "field": key,
+            "original": bar[key],
+            "corrected": official,
+            "quote_time": quote["quote_time"],
+            "source": "NASDAQ_CLOSE_AND_YAHOO_SCREEN",
+        }
+    except (KeyError, ValueError, TypeError, OSError, OverflowError):
+        return None
+
+
 def same_session_info(quote, previous, session, close, now):
     """Return None on a disagreement, so the provider makes its usual full query.
 
@@ -64,9 +135,7 @@ def same_session_info(quote, previous, session, close, now):
         stamp = datetime.fromtimestamp(quote["regularMarketTime"], ET)
         if (
             stamp.date().isoformat() != session
-            or stamp > now
-            or stamp.hour != 16
-            or stamp.minute > 5
+            or not at_close(stamp, session, now)
             or not 0
             < (
                 stamp.date()

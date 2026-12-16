@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
-
 from app.market_policy import reusable_statements
 from app.providers import yfinance_provider as yahoo
 from app.scan_archive import can_finish_observation
@@ -194,3 +193,92 @@ def test_only_incomplete_observation_can_be_replaced_before_next_nyse_open():
         completed_at="2026-11-30T14:29:59Z",
     )
     assert can_finish_observation(prior, scan, True)
+
+
+def test_auction_uses_actual_half_day_close_and_rejects_holidays():
+    quote, previous = inputs()
+    previous.daily_bars[-1]["trade_date"] = "2026-12-23"
+    now = datetime.fromisoformat("2026-12-24T23:00:00Z")
+    quote["regularMarketTime"] = stamp("2026-12-24T18:00:01Z")
+    assert same_session_info(quote, previous, "2026-12-24", 100, now)
+    quote["regularMarketTime"] = stamp("2026-12-24T21:00:00Z")
+    assert same_session_info(quote, previous, "2026-12-24", 100, now) is None
+    quote["regularMarketTime"] = stamp("2026-12-25T21:00:00Z")
+    assert (
+        same_session_info(
+            quote,
+            previous,
+            "2026-12-25",
+            100,
+            datetime.fromisoformat("2026-12-25T23:00:00Z"),
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {},
+        {"low": 99.96},
+        {"high": 100.8},
+        {"open": 100.09},
+        {"price": 100.04},
+        {"price": float("nan")},
+        {"listing": None},
+        {"listing": {"listing_symbol": "OTHER"}},
+        {"currency": "EUR"},
+        {"quote_time": stamp("2026-12-14T21:00:00Z")},
+        {"quote_time": stamp("2026-12-15T20:59:59Z")},
+        {"quote_time": stamp("2026-12-15T21:05:01Z")},
+        {"chart_attempted": True},
+        {"restored_fields": {"price": "chart"}},
+    ],
+)
+def test_out_of_range_close_requires_a_separate_matching_extreme(change):
+    from app.screen_metadata import closing_extreme
+
+    now = datetime.fromisoformat("2026-12-15T22:00:00Z")
+    bar = {
+        "ticker": "COMP",
+        "trade_date": "2026-12-15",
+        "open_price": 100.1,
+        "close_price": 100,
+        "low_price": 99.98,
+        "high_price": 101,
+    }
+    quote = {
+        "listing": {"listing_symbol": "COMP"},
+        "price": 100,
+        "currency": "USD",
+        "open": 100.1,
+        "low": 99.95,
+        "high": 101,
+        "quote_time": stamp("2026-12-15T21:00:01Z"),
+    }
+    quote.update(change)
+    original = dict(bar)
+    proof = closing_extreme("COMP", bar, quote, "2026-12-15", 99.95, now)
+    assert original == bar
+    if change:
+        assert proof is None
+    else:
+        assert proof["field"] == "low_price" and proof["corrected"] == 99.95
+        assert proof["original"] == 99.98
+        assert (
+            closing_extreme("COMP", bar, dict(quote, low=99), "2026-12-15", 99, now)
+            is None
+        )
+        assert closing_extreme("COMP", bar, quote, "2026-12-14", 99.95, now) is None
+        assert closing_extreme("COMP", bar, quote, "2026-12-15", 99.94, now) is None
+        assert (
+            closing_extreme(
+                "COMP",
+                bar,
+                quote,
+                "2026-12-15",
+                99.95,
+                datetime.fromisoformat("2026-12-15T21:00:00Z"),
+            )
+            is None
+        )

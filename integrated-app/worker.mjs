@@ -535,6 +535,9 @@ export default {
    const json=(obj,status=200)=>{headers.set('Content-Type','application/json; charset=utf-8');return new Response(JSON.stringify(obj),{headers,status})}
    const redirect=to=>{headers.set('Location',to);return new Response(null,{status:303,headers})}
    try {
+     if(path==='/api/v6')return await v6Route(request,env,headers,json)
+     if(get && path==='/v6')return redirect('/v6.html')
+     if(get && path==='/v6.html')headers.set('Referrer-Policy','same-origin')
      if(get && Object.hasOwn(PAGES,path)) {
        // A no-referrer document can turn the Origin of a same-site form POST
        // into "null". Send no referrer to external sites or from OAuth redirects.

@@ -8,7 +8,7 @@
     "build": "node sync-main.mjs && node build.mjs",
     "build:preview": "node sync-main.mjs && node build.mjs --preview",
     "dev": "npm run build:preview && node dev.mjs",
-    "test": "npm run build:preview && node --test worker.test.mjs check-ui.mjs"
+    "test": "npm run build:preview && node --test worker.test.mjs v6.test.mjs check-ui.mjs"
   },
   "devDependencies": {
     "jsdom": "26.1.0",

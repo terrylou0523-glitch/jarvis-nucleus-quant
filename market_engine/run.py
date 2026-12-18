@@ -43,6 +43,34 @@ def read(fn,key):
     try:return fn(key)
     except FileNotFoundError:return pd.Series(index=pd.DatetimeIndex([]),dtype=float)
 
+def fill_last(symbol,t,day):
+    """Add only a missing final session, after checking the adjacent prices."""
+    import re
+    from urllib.request import urlopen, Request
+    url='https://stockanalysis.com/etf/'+symbol.lower()+'/history/'
+    with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0 (V6 public research)'}),timeout=18) as response:
+        html=response.read(3000000).decode()
+    rows=re.findall(r'<tr\b.*?</tr>',html,re.S)
+    if not rows or 'Date Open High Low Close Adj. Close' not in ' '.join(re.sub('<[^>]+>',' ',rows[0]).split()):
+        raise ValueError('unrecognized columns')
+    prices={}
+    for row in rows[1:]:
+        cols=' '.join(re.sub('<[^>]+>',' ',row).split()).split()
+        if len(cols)!=10:continue
+        stamp=pd.Timestamp(dt.datetime.strptime(' '.join(cols[:3]),'%b %d, %Y'))
+        if stamp>day:continue
+        op,hi,lo,c=map(float,cols[3:7])
+        if not 0<lo<=min(op,c)<=max(op,c)<=hi<100000:raise ValueError('invalid bar')
+        prices[stamp]=[op,hi,lo,c]
+    if t.empty or t.index[-1]!=cal.previous_session(day) or day not in prices:
+        raise ValueError('missing session')
+    for date in t.index[-3:]:
+        if date not in prices or abs(t.loc[date,'close']/prices[date][-1]-1)>.002:
+            raise ValueError('inconsistent sources')
+    t=t.copy()
+    t.loc[day,['open','high','low','close']]=prices[day]
+    return t
+
 def compute(day):
     nxt=cal.next_session(day)
     weekly=day.isocalendar()[:2]!=nxt.isocalendar()[:2]
@@ -72,6 +100,9 @@ def compute(day):
     for symbol in ('SPYM','QQQM'):
         try:
             t=m.quote(symbol).loc[:day]
+            if not t.empty and t.index[-1]<day:
+                t=fill_last(symbol,t,day)
+                result[symbol+'_last_source']='Stock Analysis'
             if len(t)<200 or t.index[-1]!=day:raise ValueError('stale')
             tech=m.tech(t)
             result[symbol]={k:tech[k] for k in ('MA20/50/200','價格行為','Fibo 38.2/50/61.8')}

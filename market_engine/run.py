@@ -1,0 +1,105 @@
+"""Read-only market calculations. No broker, account or journal access."""
+import datetime as dt
+import concurrent.futures, json, sys, tempfile, os, time
+from pathlib import Path
+import exchange_calendars as xc
+import pandas as pd
+import model as m
+
+cal=xc.get_calendar('XNYS')
+
+def plan(now,slot):
+    day=pd.Timestamp(now.astimezone(m.ET).date())
+    if not cal.is_session(day):return None
+    end=cal.session_close(day).tz_convert(m.ET)
+    if slot=='OPEN':
+        if not cal.session_open(day)<=now<end:return None
+        return cal.previous_session(day)
+    if slot not in ('EARLY','CLOSE'):raise ValueError('session')
+    if (end.hour==13)!=(slot=='EARLY') or now<end:return None
+    return day
+
+def check():
+    for date,hour,slot,expected in [
+      ('2026-12-17',10,'OPEN','2026-12-16'),
+      ('2026-12-17',13,'EARLY',None),
+      ('2026-12-17',16,'CLOSE','2026-12-17'),
+      ('2026-12-24',13,'EARLY','2026-12-24'),
+      ('2026-12-24',16,'CLOSE',None),
+      ('2026-12-25',10,'OPEN',None),
+      ('2026-03-09',10,'OPEN','2026-03-06'),
+      ('2026-12-18',9,'OPEN',None)]:
+        v=plan(dt.datetime.fromisoformat(date).replace(hour=hour,tzinfo=m.ET),slot)
+        assert (str(v.date()) if v is not None else None)==expected
+    print('Calendar tests passed')
+
+def download(k):
+    for attempt in range(3):
+        if not m.download(k):return
+        if attempt<2:time.sleep(8*(attempt+1))
+    print('Source unavailable:',k)
+
+def read(fn,key):
+    try:return fn(key)
+    except FileNotFoundError:return pd.Series(index=pd.DatetimeIndex([]),dtype=float)
+
+def compute(day):
+    nxt=cal.next_session(day)
+    weekly=day.isocalendar()[:2]!=nxt.isocalendar()[:2]
+    g=read(m.fred,'SP500').loc[:day]
+    q=read(lambda k:m.quote(k).close,'%5EGSPC').loc[:day]
+    if (g-q).abs().dropna().tail(60).max()>.1:raise ValueError('index mismatch')
+    g=g.combine_first(q)
+    hist=m.quote('history').close
+    diff=(hist-q).abs().dropna()
+    if len(diff)<200 or diff.max()>.11:raise ValueError('index overlap')
+    g=g.combine_first(hist).loc[:day]
+    v=read(m.fred,'VIXCLS').combine_first(read(lambda k:m.quote(k).close,'VIX')).loc[:day]
+    o,n=m.merge_credit(m.fred('BAMLH0A0HYM2'),Path('cache/archive.csv').read_bytes())
+    o=o.loc[:day]
+    r=m.fred('DGS10').loc[:day]
+    if any(day not in s.index for s in (g,v)):raise ValueError('stale index or VIX')
+    if min(o.index[-1],r.index[-1])<cal.session_offset(day,-3):raise ValueError('stale macro')
+    if len(cal.sessions_in_range(cal.session_offset(day,-252),day).difference(g.index)):raise ValueError('missing recent session')
+    week=m.model(g,v,o,r,weekly)
+    target=day
+    while cal.next_session(target).isocalendar()[:2]==target.isocalendar()[:2]:
+        target=cal.previous_session(target)
+    if week['狀態']!='長樣本研究' or week['週末']!=str(target.date()):raise ValueError('invalid weekly model')
+    result=dict(asof=str(day.date()),weekly=week,month=m.regime(g,nxt.month!=day.month),
+                drawdown_pct=round(100*(1-g.iloc[-1]/g.max()),2),oas_overlap=n,
+                oas_date=str(o.index[-1].date()),yield_date=str(r.index[-1].date()),missing=[])
+    for symbol in ('SPYM','QQQM'):
+        try:
+            t=m.quote(symbol).loc[:day]
+            if len(t)<200 or t.index[-1]!=day:raise ValueError('stale')
+            tech=m.tech(t)
+            result[symbol]={k:tech[k] for k in ('MA20/50/200','價格行為','Fibo 38.2/50/61.8')}
+        except (OSError,ValueError,KeyError,IndexError):result['missing'].append(symbol)
+    try:
+        t=pd.read_csv('cache/breadth_detail.csv',index_col=0,parse_dates=True)
+        result['breadth_pct']=[round(float(t.loc[day,k])*100,2) for k in ('Breadth_Index_Raw','Breadth_50_Index_Raw')]
+    except (OSError,ValueError,KeyError):result['missing'].append('breadth')
+    return result
+
+if __name__=='__main__':
+    check()
+    slot=sys.argv[1]
+    if slot=='CHECK':sys.exit()
+    now=dt.datetime.now(m.ET)
+    day=plan(now,slot)
+    if day is None:
+        print('Outside matching NYSE session. No signal.')
+        sys.exit()
+    with tempfile.TemporaryDirectory() as work:
+        os.chdir(work)
+        Path('cache').mkdir()
+        with concurrent.futures.ThreadPoolExecutor(4) as pool:list(pool.map(download,m.SOURCES))
+        row=compute(day)
+        row['id']=str(now.date())+'-'+('OPEN' if slot=='OPEN' else 'CLOSE')
+        row['status']='partial' if row['missing'] else 'complete'
+        line=json.dumps(row,ensure_ascii=False,allow_nan=False)
+        print('V62_RESULT '+line)
+        if os.getenv('GITHUB_STEP_SUMMARY'):
+            with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write('~~~json\n'+line+'\n~~~\n')
+        if row['missing']:sys.exit('Incomplete inputs. Retry required.')

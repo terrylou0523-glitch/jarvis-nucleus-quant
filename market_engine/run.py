@@ -85,9 +85,12 @@ def compute(day):
 if __name__=='__main__':
     check()
     slot=sys.argv[1]
-    if slot=='CHECK':sys.exit()
     now=dt.datetime.now(m.ET)
-    day=plan(now,slot)
+    if slot=='CHECK':
+        day=cal.date_to_session(pd.Timestamp(now.date()),direction='previous')
+        if now < cal.session_close(day):day=cal.previous_session(day)
+    else:
+        day=plan(now,slot)
     if day is None:
         print('Outside matching NYSE session. No signal.')
         sys.exit()
@@ -96,7 +99,7 @@ if __name__=='__main__':
         Path('cache').mkdir()
         with concurrent.futures.ThreadPoolExecutor(4) as pool:list(pool.map(download,m.SOURCES))
         row=compute(day)
-        row['id']=str(now.date())+'-'+('OPEN' if slot=='OPEN' else 'CLOSE')
+        row['id']=str(day.date())+'-CHECK' if slot=='CHECK' else str(now.date())+'-'+('OPEN' if slot=='OPEN' else 'CLOSE')
         row['status']='partial' if row['missing'] else 'complete'
         line=json.dumps(row,ensure_ascii=False,allow_nan=False)
         print('V62_RESULT '+line)

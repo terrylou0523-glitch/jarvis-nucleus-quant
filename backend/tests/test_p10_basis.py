@@ -47,7 +47,10 @@ def test_cached_raw_and_primary_quoted_prices_remain_distinct(
                     "market_cap": 50000.0,
                 }
             ],
-            [{"period_end_date": "2026-09-30"}],
+            # Test price-cache reuse with a complete statement. Missing filing
+            # dates intentionally trigger the separate financial refresh.
+            [{"period_end_date": "2026-09-30", "filing_date": "2026-11-10",
+              "available_date": "2026-11-10", "period_type": "TTM"}],
         )
 
     monkeypatch.setenv("SCAN_INPUT_CACHE", str(tmp_path))

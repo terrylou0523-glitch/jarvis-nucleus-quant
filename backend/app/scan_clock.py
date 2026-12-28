@@ -69,11 +69,14 @@ def plan(now, trigger, prior):
             reason = "covered"
         elif repeated:
             reason = "partial_limit"
-    last_ok = parse(clock.get("last_ready_start")) if valid else None
-    if last_ok and last_ok > started:
-        last_ok = None
-    missed = sum(last_ok < t < due for t in targets) if last_ok else 0
-    late = now - due >= timedelta(minutes=30)
+    # Measure a missing attempt separately from a run with incomplete inputs.
+    # Only gaps after a real baseline are known. Never fabricate past scans.
+    gaps = [iso(t) for t in targets if valid and started < t < due]
+    if valid and not covered and started >= due and not repeated and trigger == "schedule":
+        # A delayed duplicate cron must not hammer a throttled provider.
+        if now - completed < timedelta(minutes=5):
+            reason = "cooldown"
+    late = now - due >= timedelta(minutes=19)
     retry = bool(valid and started >= due and not covered)
     current = bool(valid and started >= due)
     return {
@@ -82,11 +85,49 @@ def plan(now, trigger, prior):
         "trigger": trigger,
         "target_at": None if outside else iso(due),
         "next_at": iso(following),
-        "catch_up": not outside and not covered and (missed > 0 or late or retry),
+        "missed": gaps,
+        "catch_up": not outside and not covered and (bool(gaps) or late or retry),
         "slot_attempt": clock.get("slot_attempt", 1) + 1 if current else 1,
         "ai": trigger != "schedule"
         or (not outside and (due.hour, due.minute) == (6, 30) and not current),
     }
+
+
+def window_log(old, decision, start, end, trigger, ready):
+    """One row per deadline. A late replacement cannot hide the first result."""
+    log = {}
+    for row in old.get("windows", [])[-25:]:
+        target = parse(row.get("target_at"))
+        if target and target <= start:
+            log[iso(target)] = row.copy()
+    for missing in decision["missed"]:
+        log.setdefault(missing, {"target_at": missing, "state": "missed"})
+    key = decision["target_at"]
+    if key:
+        row = log.setdefault(key, {"target_at": key})
+        row.setdefault("first_started", iso(start))
+        row.setdefault("first_completed", iso(end))
+        row.update(state="ready" if ready else "partial", trigger=trigger,
+                   attempts=decision["slot_attempt"])
+        if trigger == "schedule":
+            row.setdefault("scheduled_at", iso(end))
+            if ready:
+                row.setdefault("scheduled_ready_at", iso(end))
+    return [log[k] for k in sorted(log)[-25:]]
+
+
+def model_receipt(meta):
+    """Report only responses actually present in this snapshot, never key presence."""
+    brief = meta.get("macro_brief") or {}
+    source = str(brief.get("ai_source", "")).split(":")[0]
+    model = {"GEMINI_LIVE": "Gemini", "OPENAI_LIVE": "OpenAI",
+             "ANTHROPIC_LIVE": "Anthropic", "XAI_LIVE": "xAI"}.get(source)
+    at = parse(brief.get("generated_at"))
+    live = bool(brief.get("status") == "LIVE_RESPONSE" and model and at
+                and str(brief.get("brief_markdown") or "").strip())
+    return {"provider": model if live else None, "live_response": live,
+            "generated_at": iso(at) if live else None,
+            "cited_reports": (meta["full_market_audit"].get("research_coverage") or {}).get("with_citations")}
 
 
 def receipt(meta, trigger, prior, attempt, expected_close):
@@ -119,6 +160,9 @@ def receipt(meta, trigger, prior, attempt, expected_close):
         "session": meta["as_of_date"],
         "expected_session": expected_close,
         "ready": bool(ready),
+        "entry_ready": bool(ready and a.get("entry_ready") is True),
+        "models": model_receipt(meta),
+        "windows": window_log(old, p, start, end, trigger, ready),
         "coverage": {name:{k: g[k] for k in ("companies", "company_scored", "count", "scored", "remaining") if k in g}
                      for name, g in a.get("groups", {}).items()},
         "unscored": {k:v for k,v in a.get("qualified_outcomes", {}).items() if k != "SCORED"},

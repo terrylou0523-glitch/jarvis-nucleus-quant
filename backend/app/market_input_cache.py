@@ -10,12 +10,13 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from app.providers.base import ProviderFetchResult
+from app.scan_clock import last_close
 
 
 class MarketInputCache:
     def __init__(self, root, observed_at, session=None):
         eastern = observed_at.astimezone(ZoneInfo("America/New_York"))
-        phase = "after-close" if eastern.hour >= 16 else "before-close"
+        phase = "after-close" if last_close(eastern) == eastern.date().isoformat() else "before-close"
         self.root = Path(root) / f"{eastern.date()}-{phase}" if root else None
 
         self.prior = []

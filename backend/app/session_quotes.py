@@ -6,6 +6,8 @@ import json
 from zoneinfo import ZoneInfo
 
 from app.market_policy import history_dir
+from app.scan_clock import last_close
+from app.screen_metadata import regular_session, session_close
 
 ET = ZoneInfo("America/New_York")
 
@@ -22,6 +24,7 @@ FIELDS = {
     "eps": "epsTrailingTwelveMonths",
     "open": "regularMarketOpen",
     "low": "regularMarketDayLow",
+    "high": "regularMarketDayHigh",
     "currency": "currency",
     "prev_close": "regularMarketPreviousClose",
     "change_pct": "regularMarketChangePercent",
@@ -32,14 +35,12 @@ FIELDS = {
 def recover_quotes(roster, now, *, for_closing_model=False):
     root = history_dir()
     local = now.astimezone(ET)
-    if not root or not roster or (not for_closing_model and 570 <= local.hour * 60 + local.minute < 960):
+    if not root or not roster or (not for_closing_model and regular_session(now)):
         return None
-    closed = local.date()
-    if local.hour < 16:
-        closed -= timedelta(days=1)
-        while closed.weekday() >= 5:
-            closed -= timedelta(days=1)
-    day = closed.isoformat()
+    day = last_close(now)
+    # Permit overnight Friday retries, not a fresh weekend sweep of stale quotes.
+    if local.weekday() >= 5 and now - session_close(day) >= timedelta(days=1):
+        return None
     for archive in sorted((root / "scans").glob("*.json.gz"), reverse=True)[:12]:
         with gzip.open(archive, "rt") as stream:
             panel = json.load(stream)

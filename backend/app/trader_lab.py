@@ -172,12 +172,13 @@ def stock_inputs(history, annual, fields):
         earnings_event=fields.get("event_info"),
         spread_verified=False,
     )
+    from app.screen_metadata import regular_session
     bid, ask = fields.get("bid_time"), fields.get("ask_time")
     if number(bid) and number(ask) and abs(bid - ask) <= 30:
         try:
             stamps = [datetime.fromtimestamp(t, ET) for t in (bid, ask)]
             result["spread_verified"] = all(
-                t.date().isoformat() == end and 570 <= t.hour * 60 + t.minute < 960
+                t.date().isoformat() == end and regular_session(t)
                 for t in stamps
             )
         except (ValueError, OverflowError, OSError):

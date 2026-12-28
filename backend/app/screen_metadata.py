@@ -45,6 +45,21 @@ def session_close(day):
     return exchange_calendars.get_calendar("XNYS").session_close(day).to_pydatetime()
 
 
+@lru_cache(maxsize=32)
+def session_open(day):
+    import exchange_calendars
+
+    return exchange_calendars.get_calendar("XNYS").session_open(day).to_pydatetime()
+
+
+def regular_session(stamp):
+    day = stamp.astimezone(ET).date().isoformat()
+    try:
+        return session_open(day) <= stamp < session_close(day)
+    except ValueError:
+        return False  # Not a trading day.
+
+
 def at_close(stamp, session, now):
     close = session_close(session)
     return close <= stamp <= min(now, close + timedelta(minutes=5))

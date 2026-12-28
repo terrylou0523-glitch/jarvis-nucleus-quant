@@ -1,0 +1,25 @@
+{
+  "2026-12-23": {
+    "day": "2026-12-23",
+    "archive": "history/scans/2026-12-24T025448Z.json.gz",
+    "original": "history/scans/2026-12-24T001134Z.json.gz",
+    "captured_at": "2026-12-24T03:06:31Z",
+    "archive_sha256": "c21a9571f034fbd3970cd4c423055a659c4c811f3afa0b91655f8f13a2f59cb6",
+    "commit": "2f116f488c7abc31645aa4e0485a112583fdbf6d",
+    "blob": "74f09aa41060c7b7962236cf1595664293038980",
+    "source_path": "jarvis-main.json.gz#meta.scanner_status.latest_run.regime_snapshot.etf_factors",
+    "etf_factors": {
+      "previous": "2026-12-22",
+      "overnight": [
+        0.9997392583529252,
+        0.9982217271073017,
+        0.9996694713685458
+      ],
+      "intraday": [
+        1.008139891828925,
+        1.013862290068301,
+        1.000220397248171
+      ]
+    }
+  }
+}

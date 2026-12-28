@@ -147,8 +147,8 @@ def _defensive_trims(holdings, bars, frozen, execution, sales, cash, limit, cost
     return blocked
 
 
-def replay(observations, mode, cost_bps=10, capital=100000.0):
-    cash = peak = equity = capital
+def replay(observations, mode, cost_bps=10, capital=100000.0, *, marks=None):
+    cash = peak = equity = reporting_peak = capital
     holdings, ledger, closed, curve, rejected = {}, [], [], [], []
     pending = None
     tier = 0.01
@@ -574,20 +574,28 @@ def replay(observations, mode, cost_bps=10, capital=100000.0):
                 del holdings[sym]
             elif b.get("close"):
                 h.update(mark=b["close"], mark_date=day)
-        # Preserve a gap even if the position is repriced or sold later.
-        missing_marks.extend(
-            [day, sym]
-            for sym, h in holdings.items()
-            if h["mark_date"] != day
-            or not bars.get(sym, {}).get("close")
-            or bars.get(sym, {}).get("hold")
-        )
+        # Preserve the original execution NAV and all frozen inputs. A valuation
+        # repair must not become a stop, a fill, or change later position sizing.
         invested = sum(h["qty"] * h["mark"] for h in holdings.values())
         equity = cash + invested
         peak = max(peak, equity)
-        max_dd = max(max_dd, 100 * (1 - equity / peak))
-        curve.append([day, round(equity, 2)])
+        reported = holdings.copy()
+        for sym, h in holdings.items():
+            bar = bars.get(sym, {})
+            if h["mark_date"] == day and bar.get("close") and not bar.get("hold"):
+                continue
+            price = marks(obs, sym) if marks and sym not in frozen and sym not in bars else None
+            if price is None:
+                missing_marks.append([day, sym])
+            else:
+                reported[sym] = dict(h, mark=price, mark_date=day)
+        reported_value = sum(h["qty"] * h["mark"] for h in reported.values())
+        nav = cash + reported_value
+        reporting_peak = max(reporting_peak, nav)
+        max_dd = max(max_dd, 100 * (1 - nav / reporting_peak))
+        curve.append([day, round(nav, 2)])
         pending = obs
+    holdings, invested, equity = reported, reported_value, nav
     wins = sum(x for x in closed if x > 0)
     losses = -sum(x for x in closed if x < 0)
     positions = [

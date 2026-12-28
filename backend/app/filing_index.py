@@ -40,8 +40,9 @@ def filing_dates(cik, ticker=None, stop=None, events=None):
         rows = payload["filings"]["recent"]
         if events is not None:
             events.extend(
-                [day, form]
-                for day, form in zip(rows["filingDate"], rows["form"])
+                [day, form, accession]
+                for day, form, accession in zip(rows["filingDate"], rows["form"],
+                                                rows["accessionNumber"], strict=True)
                 if day and form in EVENTS
             )
         return [
@@ -76,7 +77,7 @@ def refresh_index(tickers, ciks, day):
     merge_snapshot(data, tickers, ciks, day)
     todo = [
         t
-        for t in sorted(tickers)
+        for t in dict.fromkeys(tickers)
         if (t in ciks or t in data) and data.get(t, {}).get("checked") != day
     ]
 
@@ -105,11 +106,13 @@ def refresh_index(tickers, ciks, day):
             if record[0] <= record[1] <= day
         ]
         if entries:
+            recent = [e for e in events if e[0] <= day][:16]
             data[t] = {
                 "checked": day,
                 "cik": cik,
                 "reports": entries,
-                "events": [e for e in events if e[0] <= day][:16],
+                "events": [e[:2] for e in recent],
+                "event_accessions": [e[2] if len(e) == 3 else None for e in recent],
             }
         return bool(entries)
 

@@ -6,8 +6,11 @@ on:
     # owns the five HK targets. A covered slot only checks the receipt and Pages.
     - cron: '7 0-12 * * 2-6'
     - cron: '7 13-23 * * 1-5'
-    - cron: '37 0,4,9 * * 2-6'
-    - cron: '37 13,22 * * 1-5'
+    # Two independent opportunities within ~20 min of each target, even
+    # if the first cron is dropped. The hourly :07 checks cover long stalls.
+    - cron: '19,37 0,4,9 * * 2-6'
+    - cron: '19,37 13 * * 1-5'
+    - cron: '37,49 22 * * 1-5'
   push:
     branches: [main]
     paths: ['backend/**', '.github/workflows/daily-scan-and-deploy.yml']

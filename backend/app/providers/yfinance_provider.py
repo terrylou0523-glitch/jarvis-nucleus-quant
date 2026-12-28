@@ -15,6 +15,7 @@ from app.db import compute_available_date
 from app.providers.base import MarketDataProvider, ProviderFetchResult
 from app.providers.external_api_provider import _map_sector
 from app.screen_metadata import same_session_info
+from app.scan_clock import last_close
 
 
 def _pick(df: pd.DataFrame | None, col: Any, candidates: list[str], default: float = 0.0) -> float:
@@ -149,8 +150,8 @@ class YFinanceProvider(MarketDataProvider):
             hist = complete
             # Daily history can include the current, unfinished US session.
             now_et = pd.Timestamp.now(tz="America/New_York")
-            if now_et.hour < 16:
-                hist = hist[hist.index.date < now_et.date()]
+            cutoff = last_close(now_et.to_pydatetime())
+            hist = hist.loc[:min(getattr(self, "session", None) or cutoff, cutoff)]
             hist = hist.dropna(subset=["Open", "High", "Low", "Close"])
             if hist.empty:
                 return ProviderFetchResult(t, False, self.name, "No completed daily bars")

@@ -6,6 +6,8 @@ from zoneinfo import ZoneInfo
 import gzip, hashlib, json, math
 import xml.etree.ElementTree as ET
 
+from app.interim_review import attach_review, matches_review
+
 DAY = date.fromisoformat
 FORMS = {"10-Q", "10-K", "20-F", "40-F", "6-K"}
 SEED = Path(__file__).parent / "reference/disclosures.json.gz"
@@ -165,6 +167,7 @@ def load_pack(session, ciks, root=None):
             ):
                 continue
             results[t] = dict(info, observed=data["session"])
+    attach_review(results, session)
     for ticker, reviewed in reviewed_statements(session, ciks).items():
         if ticker not in results or results[ticker]["observed"] < reviewed["observed"]:
             results[ticker] = reviewed
@@ -206,6 +209,8 @@ def eligible(item, issuer, session):
         return False
     if int(issuer.get("cik") or item["cik"]) != item["cik"]:
         return False
+    if item.get("interim_review"):
+        return matches_review(item, issuer, session)
     if item.get("reviewed_through"):
         # Observed before the open. Require a second issuer check at the close,
         # including amendments and other events on the observation date itself.

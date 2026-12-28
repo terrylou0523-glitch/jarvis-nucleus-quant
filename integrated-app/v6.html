@@ -5,7 +5,8 @@
 <h1 id="action">讀取最新紀錄…</h1><p id="reason"></p><div class="next"><small>下次行動條件</small><p id="next">—</p></div><div class="line"><span id="time"></span><span id="status"></span></div></section>
 <section class="card"><div class="line"><h2>我的倉位</h2><button class="cta" disabled id="add">＋ 記成交</button></div><div id="stocks"></div>
 <details><summary>查看成交紀錄</summary><div id="fills"></div></details><p class="note">每分鐘同步一次。只計 V6 已確認成交。記帳不會向富途下單，亦不會重複合併本機觀察倉。</p></section>
-<section class="card" id="plan"><h2>新資金分配</h2><div class="bar"><i></i><i></i><i></i><i></i></div><div class="legend"><span>SPYM 48%</span><span>QQQM 32%</span><span>動態 10%</span><span>儲備 10%</span></div><p id="allocation"></p></section>
+<section class="card" id="connection"><h2>來源核對</h2><p id="delivery" role="status">核對市場快照及日誌…</p><p id="models"></p></section>
+<section class="card" id="plan"><h2>當時報告嘅資金分配</h2><p id="allocation"></p></section>
 <section class="card" id="context"><h2>市場與風險</h2></section>
 <section class="card"><h2>開市與收市紀錄</h2><div id="history"></div></section></main>
 <footer>僅供個人研究</footer></div>
@@ -16,6 +17,6 @@
 <label>美東成交日<input name="date" type="date" required></label>
 <label>成交股數<input name="qty" min="1" max="1000000" required type="number" inputmode="numeric"></label>
 <label>每股成交價（美元）<input name="price" type="number" step="any" min="0.0001" required inputmode="decimal"></label>
-<label>總費用（美元）<input name="fee" type="number" step="any" min="0" value="0" required inputmode="decimal"></label>
+<label>總費用（美元）<input name="fee" type="number" step="any" min="0" placeholder="按成交單填寫" required inputmode="decimal"></label>
 <p id="estimate"></p><label class="check"><input name="ok" type="checkbox" required> 已確認成交，並核對日期、分賬和金額</label><div role="alert" id="problem"></div><button class="cta" id="submit">儲存成交</button></form></dialog>
 <div id="toast" role="status" hidden></div><script src="/v6.js"></script></body></html>

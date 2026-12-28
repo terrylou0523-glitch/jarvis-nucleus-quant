@@ -255,3 +255,22 @@ def test_refresh_uses_verified_same_source_only(monkeypatch, tmp_path, state):
     else:
         with pytest.raises(ValueError):
             engine.breadth(date)
+
+
+@pytest.mark.parametrize('partial',[False,True])
+def test_bounded_source_recovery_never_joins_partial_sessions(monkeypatch,partial):
+    day=engine.pd.Timestamp('2026-12-24')
+    seen=[]
+    def attempt(stamp):
+        seen.append(stamp)
+        if len(seen)==1:
+            if not partial:
+                raise TimeoutError()
+            return {'missing':['SPYM'],'stale':True}
+        return sample(stamp)
+    monkeypatch.setattr(engine,'research',attempt)
+    delays=[]
+    assert engine.retry_research(day,delays.append)==sample(day)
+    assert delays==[35] and seen==[day,day]
+    assert engine.retry_research(day,delays.append)==sample(day)
+    assert delays==[35] and seen==[day]*3

@@ -812,3 +812,34 @@ test('a cached compact list is replaced only by a newer, independently verified 
    assert.deepEqual(calls,expected,mode)
  }
 })
+
+test('spread needs independent same-session timestamps, with no inferred times',async()=>{
+ const c=await login('quotes')
+ const stamp=Date.parse('2025-12-11T19:20:00Z')
+ const s={code:'US.AAPL',last_price:100,data_date:'2025-12-11',update_time:stamp/1000,bid_price:99,ask_price:101}
+ mcp({quote_market_snapshot:id=>Response.json({id,result:{structuredContent:{snapshot_list:[s]}}})})
+ const quote=async()=>(await (await run('/read',{action:'quote',symbol:s.code},c)).json()).snapshot
+ assert.equal((await quote()).time,stamp)
+ assert.equal((await quote()).book,null)
+ s.bid_time=stamp/1000;s.ask_time=stamp+30000
+ assert.deepEqual((await quote()).book,{bid:99,ask:101,bidAt:stamp,askAt:stamp+30000})
+ s.ask_time++
+ assert.equal((await quote()).book,null)
+ s.ask_time=stamp;s.ask_price=98
+ assert.equal((await quote()).book,null)
+ s.ask_price=101;s.data_date='2025-12-10'
+ assert.equal((await quote()).book,null)
+})
+test('public scan status is fixed and never forwarded identity',async()=>{
+ const received=[]
+ globalThis.fetch=async(url,opt)=>{
+   received.push([url,opt])
+   return Response.json({format:1,scan:{ready:false}})
+ }
+ const res=await run('/scan-status.json?position=AAPL',null,'private')
+ assert.equal(res.status,200)
+ assert.equal(received.length,1)
+ assert.equal(received[0][0],'https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/scan-status.json')
+ assert.equal(received[0][1].cache,'no-store')
+ assert.doesNotMatch(JSON.stringify(received),/AAPL|private|owner|cookie|authorization/i)
+})

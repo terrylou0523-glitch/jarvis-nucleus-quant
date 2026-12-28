@@ -418,6 +418,21 @@ const safe = v=>typeof v==='string'?v.slice(0,100):Number.isSafeInteger(v)?Strin
 const num=v=>(typeof v==='number'||(typeof v==='string'&&v.trim()))&&Number.isFinite(+v)?+v:null
 const pick=(row,keys)=>Object.fromEntries(keys.map(k=>[k,num(row[k])]))
 const ymd=d=>safe(d).replace(/^(\d{4})(\d\d)(\d\d)$/,'$1-$2-$3').slice(0,10)
+// Require distinct timestamps from the feed. A last trade is not a book update.
+function feedTime(value){
+  const n=num(value)
+  const ms=n>=1e12?n:n*1000
+  return Number.isSafeInteger(ms)&&ms>=946684800000&&ms<=Date.now()?ms:null
+}
+function bookSnapshot(s,symbol){
+  const bid=num(s.bid_price), ask=num(s.ask_price)
+  const bt=feedTime(s.bid_time), at=feedTime(s.ask_time)
+  if(!(bid>0&&ask>=bid&&bt&&at&&Math.abs(bt-at)<=30000))return null
+  const zone=symbol.startsWith('US.')?'America/New_York':'Asia/Hong_Kong'
+  const date=new Intl.DateTimeFormat('sv-SE',{timeZone:zone})
+  if(date.format(bt)!==ymd(s.data_date)||date.format(at)!==ymd(s.data_date))return null
+  return {bid,ask,bidAt:bt,askAt:at}
+}
 async function dispatch(body,token,env,owner) {
   const {action}=body
   const quotes=action==='quote'
@@ -432,7 +447,7 @@ async function dispatch(body,token,env,owner) {
       const rows=await call('snapshot',{code_list:[symbol]},'snapshot_list')
       const s=rows.find(r=>r.code===symbol)
       check(s&&num(s.last_price)>0,'unavailable')
-      result.snapshot={name:safe(s.name),date:ymd(s.data_date),time:num(s.update_time),
+      result.snapshot={name:safe(s.name),date:ymd(s.data_date),time:feedTime(s.update_time),book:bookSnapshot(s,symbol),
         ...pick(s,['last_price','prev_close_price','high_price','low_price','volume'])}
     } catch(e) {
       if(e.status===401||e.status===429) throw e
@@ -481,7 +496,7 @@ async function dispatch(body,token,env,owner) {
     const rows=await call('positions',{acc_id},'positions')
     out.positions=rows.map(p=>({code:safe(p.code),name:safe(p.stock_name),side:safe(p.position_side),currency:safe(p.currency),
       ...pick(p,['qty','nominal_price','market_val','unrealized_pl']),
-      cost_price:p.cost_price_valid===false?null:num(p.cost_price)}))
+      cost_price:[false,0,'0','false'].includes(p.cost_price_valid)?null:num(p.cost_price)}))
   } catch(e) {
     if(e.status===401) throw e
     out.positionsError=e instanceof Problem?e.message:'format'
@@ -584,11 +599,11 @@ export default {
        }
        return new Response(r.body.pipeThrough(new DecompressionStream('gzip')),{headers})
      }
-     if(get && (['/apple-touch-icon.png','/icon-192.png','/icon-512.png','/scan-index.json',
+     if(get && (['/scan-status.json','/apple-touch-icon.png','/icon-192.png','/icon-512.png','/scan-index.json',
        '/funds.json','/history/providers.json','/history/benchmarks.json','/history/strategy-review.json','/history/screen-retry.json',
        '/research/prior-momentum-ledger.csv'].includes(path) ||
        /^\/history\/(?:scans|observations|market)\/[0-9T:Z+.-]+\.(?:sqlite|json)\.gz$/.test(path))){
-       const r=await checkedFetch(RESEARCH_ROOT+path.slice(1),path==='/scan-index.json'?{cache:'no-store'}:undefined)
+       const r=await checkedFetch(RESEARCH_ROOT+path.slice(1),['/scan-index.json','/scan-status.json'].includes(path)?{cache:'no-store'}:undefined)
        const type={png:'image/png',json:'application/json',csv:'text/csv',gz:'application/gzip'}[path.split('.').pop()]
        headers.set('Content-Type',type)
        if(type==='application/gzip'||type==='text/csv')headers.set('Content-Disposition','attachment')

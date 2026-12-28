@@ -244,6 +244,14 @@ function quote(data){
    pair(root,'富途快照 · '+(s.name||symbol),money(s.last_price,cur))
    const when=s.time>0?new Date(s.time).toLocaleString('zh-HK',{timeZone:us?'America/New_York':'Asia/Hong_Kong',hour12:false}):s.date||'時間未提供'
    root.append(create('p',(us?'美東 ':'香港 ')+when+' · 延遲視乎行情權限','muted'))
+   if(s.book){
+     const {bid,ask,bidAt,askAt}=s.book
+     const stamp=n=>new Date(n).toLocaleTimeString('zh-HK',{timeZone:us?'America/New_York':'Asia/Hong_Kong',hour12:false})
+     pair(root,'買盤 · '+stamp(bidAt),amount(bid,4)+' '+cur)
+     pair(root,'賣盤 · '+stamp(askAt),amount(ask,4)+' '+cur)
+     pair(root,'快照差價',amount((ask-bid)*20000/(bid+ask),2)+' 基點')
+     root.append(create('small','只代表上述時間嘅買賣盤，未計佣金、平台費或滑價。'))
+   }else root.append(create('p','買賣盤或雙邊時間未齊，差價待核。','muted warn'))
    if(s.prev_close_price>0) pair(root,'較前收市',percent((s.last_price/s.prev_close_price-1)*100))
  } else root.append(create('p','富途快照 · '+reason(data.snapshotError),'muted warn'))
  if(!bars.length){root.append(create('p','日線 · '+reason(data.historyError),'muted warn'));return}
@@ -318,6 +326,41 @@ el('accounts').onclick=()=>{
 el('currency').onchange=el('account').onchange=clearPortfolio
 const discrepancies=new Set()
 let lastPortfolio=null
+// This reconciliation runs only in the visible account view. No raw
+// confirmations, fees or identifiers go to storage or public market data.
+function settlement(card,p) {
+ const view=create('details')
+ view.append(create('summary','用成交單核對費用'))
+ view.append(create('p','只計呢一筆美元交易，按成交單嘅實際交收總額核數。唔會更改持倉或日誌。','muted'))
+ const form=create('form'), direction=create('select')
+ direction.setAttribute('aria-label','成交方向')
+ for(const [k,label] of [['buy','買入 · 實付'],['sell','賣出 · 實收']])direction.add(new Option(label,k))
+ form.append(direction)
+ for(const [name,title] of [['quantity','成交股數'],['price','每股成交價'],['net','交收總額'],['fees','總費用']]){
+   const label=create('label',title),input=create('input')
+   input.name=name
+   input.type='number';input.inputMode='decimal';input.required=true
+   input.min=name==='fees'?'0':'0.000001';input.step='any'
+   label.append(input);form.append(label)
+ }
+ const result=create('p','請輸入成交單四項數值。','muted')
+ result.setAttribute('role','status')
+ form.onsubmit=e=>e.preventDefault()
+ form.oninput=()=>{
+   const [qty,price,net,fees]=['quantity','price','net','fees'].map(k=>form.elements.namedItem(k).valueAsNumber)
+   const gross=qty*price, buy=direction.value==='buy'
+   result.className='warn'
+   if(![qty,price,net,fees,gross].every(n=>Number.isFinite(n)&&n<=1e12)||!(qty>0&&price>0&&net>0&&fees>=0)){
+     result.textContent='資料未齊或金額無效，費用待核。';return
+   }
+   if(Math.round((gross+(buy?fees:-fees))*100)!==Math.round(net*100)){
+     result.textContent='交收總額同成交金額、費用唔相符。請核對幣別、方向及四捨五入。';return
+   }
+   result.className='good'
+   result.textContent=p.code+' · 輸入金額吻合。每股'+(buy?'實付':'實收')+' US$'+amount(net/qty,4)+' · 費用 '+money(fees)+'，佔成交額 '+amount(fees/gross*100,4)+'%。'
+ }
+ view.append(form,result);card.append(view)
+}
 function renderPortfolio(payload){
  const {funds,positions,fundsError,positionsError,accountRef}=payload
  el('portfolioData').replaceChildren()
@@ -334,6 +377,10 @@ function renderPortfolio(payload){
    }
    root.append(totals)
  } else root.append(create('p','資產 · '+reason(fundsError),'warn'))
+ if(funds&&Array.isArray(positions)){
+   const known=positions.filter(p=>p.cost_price>0).length
+   root.append(create('p','唯讀查詢完成 · '+positions.length+' 項持倉，'+known+' 項有成本。未計買賣差價及逐筆費用。','muted'))
+ }else root.append(create('p','只收到部分資料，未能確認完整同步。','warn'))
  if(!positions){root.append(create('p','持倉 · '+reason(positionsError),'warn'));return}
  if(!positions.length)root.append(create('p','呢個賬戶暫時冇持倉。'))
  const local=actions?.holdings()||[]
@@ -387,7 +434,9 @@ function renderPortfolio(payload){
      pair(more,'研究基準估值',money(rec.iv))
      more.append(create('small',rec.note||'估值只供研究','warn'))
    }
+   more.append(create('small','富途持倉成本按帳戶口徑顯示，未能單憑均價核實逐筆費用。'))
    card.append(more)
+   if(valid&&p.currency==='USD')settlement(card,p)
    return {card,priority:triggered||current?2:suspect?1:0,basis:basis||0}
  })
  const scope='美元長倉 '+included+' / '+positions.length

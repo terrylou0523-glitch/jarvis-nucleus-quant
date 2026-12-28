@@ -397,15 +397,22 @@ def build_stock_research_dossier(
     trim_iv = round(iv_base * 1.20, 2) if iv_base > 0 else round(r2, 2)
     exit_iv = round(iv_base * 1.35, 2) if iv_base > 0 else round(r3, 2)
 
-    if gate == "REJECTED_TRAP":
+    if gate == "DATA_PENDING":
+        horizon_short = "待核實"
+        horizon_detail = "未取得可核實的財報及披露日期。"
+        strategy_type = "只供研究"
+        target_weight_rec = "暫停試算"
+        steps = []
+        invalidation = ""
+    elif gate == "REJECTED_TRAP":
         horizon_short = "0 天（禁止建倉）"
         horizon_detail = "法證排雷閘門觸發硬性否決（M-Score / Z-Score / Sloan 異常），嚴禁任何抄底或趨勢追價。"
         strategy_type = "法證否決迴避 (FORENSIC VETO)"
         target_weight_rec = "0%"
         steps = [
             "【進場禁止】本標的未通過法證財務品質排雷，拒絕納入買入清單。",
-            "【現倉處理】若個人帳戶仍持有此股，依 EXIT-01 最高優先級規則立即 100% 清倉。",
-            "【資金轉移】將風險配額釋放至雙引擎共振（PRIME RESONANCE）優質標的。",
+            "【風險核對】法證指標觸發警示，須核對最新申報、報價及實際持倉。",
+            "【核對範圍】警示只反映財報規則，未評估個人帳戶。",
         ]
         invalidation = "已處於失效狀態；必須連續 4 季自由現金流與應計比率全面修復才可重新審視。"
     elif quad == "PRIME_RESONANCE":
@@ -458,6 +465,9 @@ def build_stock_research_dossier(
     gk = gatekeep or {}
     approved_shares = int(gk.get("approved_shares", trade_plan.get("shares", 0)))
     raw_shares = int(gk.get("raw_shares", trade_plan.get("shares", 0)))
+    blocked = gate in {"REJECTED_TRAP", "DATA_PENDING"}
+    if blocked:
+        approved_shares = 0
     alloc_usd = round(approved_shares * entry_px, 2)
     risk_usd = round(approved_shares * max(0.01, entry_px - stop_px), 2)
 
@@ -480,10 +490,10 @@ def build_stock_research_dossier(
             "holding_horizon": horizon_short,
             "holding_horizon_detail": horizon_detail,
             "recommended_weight_band": target_weight_rec,
-            "entry_zone": f"${bz_lo:.2f} – ${bz_hi:.2f}",
-            "stop_loss": stop_px,
-            "stop_loss_pct": stop_pct,
-            "targets": {
+            "entry_zone": None if blocked else f"${bz_lo:.2f} – ${bz_hi:.2f}",
+            "stop_loss": None if blocked else stop_px,
+            "stop_loss_pct": None if blocked else stop_pct,
+            "targets": {} if blocked else {
                 "r1_breakeven": r1,
                 "r2_target": r2,
                 "r3_target": r3,
@@ -501,3 +511,55 @@ def build_stock_research_dossier(
             },
         },
     }
+
+
+def gate_public_reports(meta, stocks):
+    """Apply final checks after archiving the model and replaying paper trades.
+
+    Keep original model classifications for research screens. Suppress execution
+    prose in the serialized report itself, including when read by an older UI.
+    """
+    audit = meta["full_market_audit"]
+    day = meta["as_of_date"]
+    regime = meta.get("risk_dashboard", {}).get("regime", {})
+    signal = audit.get("market_signal") or {}
+    side = signal.get("side")
+    ready = (
+        signal.get("day") == day and signal.get("rule") == "E"
+        and (signal.get("close") or 0) > 0 and (signal.get("sma200") or 0) > 0
+        and side in {"BULL", "BEAR"} and side == audit.get("market_side")
+        and regime.get("signal") == signal and regime.get("market_side") == side
+        and regime.get("natural_regime") == ("BULL_CONFIRMED" if side == "BULL" else "BEAR_DEFENSIVE")
+        and audit.get("ranking_ready") is True and audit.get("entry_ready") is True
+        and audit.get("session_confirmed") is True and audit.get("quote_reference_session") == day
+        and not audit.get("intraday") and not audit.get("quote_recovery")
+        and regime.get("new_entries_allowed") is True and regime.get("regime_verified") is True
+        and (meta.get("scan_health") or {}).get("ready", True) is True
+    )
+    eligible_reports = 0
+    for ticker, item in stocks.items():
+        row = item["row"]
+        action = row.get("research_action") or row.get("action") or ""
+        if (ready and row.get("quote_date") == day and row.get("ticker") == ticker
+                and (row.get("price") or 0) > (row.get("stop") or 0) > 0
+                and (side != "BEAR" or row.get("defensive_ok") is True)
+                and not row.get("execution_hold")
+                and row.get("gate") in {"PASS", "SECTOR_ROUTED"}
+                and all(row.get(k) is False for k in ("quote_hold", "financial_hold", "regime_hold", "trade_hold"))
+                and not row.get("supplement") and ticker not in audit.get("fund_scores", {})
+                and row.get("spread_verified") is True and row.get("cost_source") == "TIMED"
+                and not action.startswith(("EXIT_", "TRIM_"))
+                and not str(row.get("action")).startswith(("EXIT_", "TRIM_"))
+                and (action in {"ACTIONABLE_BUY", "STRONG_BUY"}
+                     or row.get("quad") in {"PRIME_RESONANCE", "MOMENTUM_VCP_READY", "VALUE_BUY_ZONE"})):
+            eligible_reports += 1
+            continue
+        row["execution_hold"] = True
+        row["research_action"] = action
+        row["action"] = "HOLD_MONITOR"
+        if row.get("quad") in {"PRIME_RESONANCE", "MOMENTUM_VCP_READY", "VALUE_BUY_ZONE"}:
+            row.setdefault("research_quad", row["quad"])
+            row["quad"] = "RESEARCH_ONLY"
+        item["res"].update(st="只供研究", hh="暫停試算", hhd="未確認交易條件，請核對風險。",
+                           wb="暫停試算", steps=[], inv="")
+    return eligible_reports

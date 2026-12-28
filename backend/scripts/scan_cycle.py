@@ -59,6 +59,10 @@ def check_schedule(prior_file, trigger):
         f"Market window {decision['target_at']} · {trigger} · {decision['reason']}. "
         f"Next target {decision['next_at']}."
     )
+    if decision["missed"]:
+        report("::warning::Prior target(s) without a published scan: " + ", ".join(decision["missed"]))
+    if decision["reason"] == "partial_limit":
+        report("::warning::Both scans incomplete. Keeping the hold until the next target.")
     output("run", str(decision["run"]).lower())
     output("ai", str(decision["ai"]).lower())
     return decision
@@ -244,6 +248,9 @@ def seal_release(candidate, previous):
         f"{len(rows)} reports · session {scan['session']} · ranking ready {scan['ready']}. "
         f"Attempt {scan['attempt']} · catch-up {scan['catch_up']} · completed {scan['completed_at']}."
     )
+    if scan.get("models"):
+        report(f"Macro response: {scan['models']['provider'] or 'unverified'} · "
+               f"entry ready {scan.get('entry_ready', False)}.")
     if not scan["ready"]:
         print("::warning::Market scan incomplete. Ranking remains on hold.")
         for name, counts in scan.get("coverage", {}).items():

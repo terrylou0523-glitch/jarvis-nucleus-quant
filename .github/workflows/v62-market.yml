@@ -12,11 +12,11 @@ on:
         required: true
   schedule:
     # Wake-ups only. An old cron event must never select today's session by label.
-    - cron: '31,51 9 * * 1-5'
+    - cron: '31,41,51 9 * * 1-5'
       timezone: America/New_York
     - cron: '11,41 10-12,14-15 * * 1-5'
       timezone: America/New_York
-    - cron: '3,23,43 13,16 * * 1-5'
+    - cron: '3,13,23,43 13,16 * * 1-5'
       timezone: America/New_York
     - cron: '17 17-23 * * 1-5'
       timezone: America/New_York
@@ -44,6 +44,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: market_engine/requirements.txt
       - run: python -m pip install -r market_engine/requirements.txt
       - name: Check calendar and read trusted receipts
         env:

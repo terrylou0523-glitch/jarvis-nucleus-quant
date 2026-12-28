@@ -22,7 +22,8 @@ from app.providers.external_api_provider import FMPProvider
 from app.market_policy import fair_queue, history_dir, coverage, waiting_counts, reference_for_day, MIN_COVERAGE
 from app.filing_index import reconcile_dates, refresh_index, supplement_filing
 from app.market_input_cache import MarketInputCache, current_statement, verified_replacement
-from app.screen_metadata import closing_extreme, snapshot as quote_snapshot
+from app.scan_clock import last_close
+from app.screen_metadata import closing_extreme, regular_session, snapshot as quote_snapshot
 from app.disclosures import eligible, load_pack, replace_statements, evidence as disclosure_evidence, fund_score
 from app.listing_directory import listed_equities, listing_aliases
 from app.providers.yfinance_provider import YFinanceProvider
@@ -119,8 +120,7 @@ def evaluate_market_regime(
     data: dict[str, Any] | None = None
 
     from app.regime_model import regime_signal, report, etf_factors
-    local = _now_utc().astimezone(ZoneInfo("America/New_York"))
-    cutoff = (local.date() - timedelta(days=int(local.hour < 16))).isoformat()
+    cutoff = last_close(_now_utc())
     cutoff = min(as_of or cutoff, cutoff)
     if live_network:
         now_ts = time.time()
@@ -509,7 +509,7 @@ def _separate_intraday(panel, roster, now):
     """Keep the live pass for every symbol. PIT scoring requires a completed bar."""
     from app.session_quotes import ET, recover_quotes, UNDECIDED
     local = now.astimezone(ET)
-    if not (570 <= local.hour * 60 + local.minute < 960 and
+    if not (regular_session(now) and
             panel["quote_reference_session"] == local.date().isoformat()):
         return panel
     saved = recover_quotes(roster,now,for_closing_model=True)
@@ -784,7 +784,12 @@ def _ingest_live_market_batch(
     request_order={t:i for i,t in enumerate(uncached,1)}
     if session:
         from app.market_policy import reusable_statements
-        filings=refresh_index(tickers,ciks or {},session)
+        # Check reviewed disclosures before spending the issuer budget on
+        # tickers that can already use the provider's filing dates.
+        priority = sorted(tickers, key=lambda t: (
+            0 if t in core+held else 1 if t in disclosures else 2, -waiting.get(t, 0), t
+        ))
+        filings=refresh_index(priority,ciks or {},session)
         provider.filing_dates=filings
         provider.verified_statements=reusable_statements(session,filings,annual_repairs)
         provider.disclosed={}
@@ -873,6 +878,12 @@ def _ingest_live_market_batch(
     from app.sec_facts import enrich
     evidence=enrich(accepted,filings,session,history_dir(),services) if session else {}
     services.stats["incremental"]=sum(bool((getattr(r,"security",None) or {}).get("incremental")) for t,r in accepted.items() if t not in reused)
+    services.stats["interim_review_qualified"] = sum(
+        bool(row.get("interim_review")) for row in supplements.values()
+    )
+    services.stats["reviewed_statement_qualified"] = sum(
+        bool(row.get("reviewed_through")) for row in supplements.values()
+    )
     services.stats["close_repairs"] = sum(
         bool((getattr(r, "security", None) or {}).get("close_repaired"))
         for t, r in accepted.items() if t not in reused
@@ -1014,8 +1025,8 @@ def run_full_market_scan(
         "dynamic_discoveries_ingested": 0,
     }
     if live_network:
-        local=now.astimezone(ZoneInfo("America/New_York"))
-        session=full_audit["quote_reference_session"] if local.hour>=16 or full_audit["quote_reference_session"]<local.date().isoformat() else None
+        expected_session = last_close(now)
+        session = expected_session if full_audit["quote_reference_session"] == expected_session else None
         ciks=sec_info.get("ciks",{})
         disclosures,funds=load_pack(session,ciks,history_dir())
         # A registered fund has assets and liabilities, but no corporate owner earnings.
@@ -1077,9 +1088,7 @@ def run_full_market_scan(
         reference=reference_for_day(session,root) if root else {"date":session,"groups":{},"members":{}}
         full_audit["reference"]=reference
         full_audit["latest_periods"]=ingest_stats["latest_periods"]
-        full_audit["session_confirmed"] = session == full_audit["quote_reference_session"] and (
-            session < now.astimezone(ZoneInfo("America/New_York")).date().isoformat() or
-            now.astimezone(ZoneInfo("America/New_York")).hour>=16)
+        full_audit["session_confirmed"] = session == full_audit["quote_reference_session"] == expected_session
         current={t for t,d in dates.items() if d==session}
         pipe_res = run_scoring_pipeline(conn,as_of_date=session,universe=current,
               reference=reference,latest_periods=ingest_stats["latest_periods"])

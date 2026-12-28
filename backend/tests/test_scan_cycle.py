@@ -527,3 +527,40 @@ def test_snapshot_lookup_cannot_mix_releases_or_shadow_a_real_symbol():
     ):
         with pytest.raises(ValueError):
             cycle.check_lookup({**good, **bad}, index)
+
+
+def test_window_log_preserves_missed_partial_and_recovered_targets():
+    old = prior(moment("14T22:37:00"), moment("14T22:45:00"), False)
+    m = meta()
+    m["full_market_audit"]["ranking_ready"] = False
+    first = receipt(m, "schedule", old, 1, "2026-12-14")
+    assert [w["state"] for w in first["windows"]] == ["missed", "partial"]
+    assert first["windows"][0]["target_at"] == "2026-12-15T00:00:00Z"
+    assert first["catch_up"] and not first["entry_ready"]
+    assert plan(moment("15T04:16:00"), "schedule", {"scan": first})["reason"] == "cooldown"
+    assert plan(moment("15T04:19:00"), "schedule", {"scan": first})["run"]
+    m["scanner_status"]["latest_run"].update(
+        started_at="2026-12-15T04:19:00Z", completed_at="2026-12-15T04:26:00Z")
+    m["full_market_audit"]["ranking_ready"] = True
+    m["macro_brief"] = dict(ai_source="GEMINI_LIVE:example", generated_at="2026-12-15T04:25:00Z",
+                            status="LIVE_RESPONSE", brief_markdown="market")
+    second = receipt(m, "schedule", {"scan": first}, 1, "2026-12-14")
+    assert len(second["windows"]) == 2
+    row = second["windows"][-1]
+    assert row["state"] == "ready" and row["attempts"] == 2
+    assert row["scheduled_at"] == first["completed_at"]
+    assert row["scheduled_ready_at"] == second["completed_at"]
+    assert second["models"]["provider"] == "Gemini"
+    assert first["models"]["provider"] is None
+    assert not second["entry_ready"]
+
+
+def test_unavailable_ai_and_outside_manual_scans_never_get_scheduled_credit():
+    m = meta()
+    m["macro_brief"] = dict(ai_source="GEMINI_LIVE:example", status="FALLBACK",
+                            generated_at="2026-12-15T04:11:00Z", brief_markdown="cached")
+    m["scanner_status"]["latest_run"].update(
+        started_at="2026-12-13T01:02:00Z", completed_at="2026-12-13T01:22:00Z")
+    scan = receipt(m,"push",{},1,"2026-12-14")
+    assert scan["models"]["provider"] is None and not scan["models"]["live_response"]
+    assert scan["windows"] == [] and not scan["last_scheduled_at"]

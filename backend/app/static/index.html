@@ -1041,8 +1041,13 @@
         return src.includes('_LIVE:') ? src.replace('_LIVE:', ' · ') : 'J.A.R.V.I.S. 量化宏觀引擎';
       }
 
+      // Older releases can include allocation instructions in cached AI prose.
+      function researchText(value){
+        const instructions=/買入|強買|賣出|沽出|清倉|平倉|開倉|減半|建倉|加倉|減倉|增倉|加碼|止蝕|止損|停損|止盈|倉位|配置建議|執行建議|減持|增持|入場|離場|SHIELD|\b(buy|sell|trim|liquidate)\b/i;
+        return String(value||'').split('\n').filter(line=>!instructions.test(line)).join('\n').trim()||'研究內容待核實';
+      }
       function fmtBriefHtml(md) {
-        return esc(md || '暫無宏觀日報').replace(/\*\*(.+?)\*\*/g, '<strong class="text-[#ffffff] font-semibold">$1</strong>');
+        return esc(researchText(md || '暫無宏觀日報')).replace(/\*\*(.+?)\*\*/g, '<strong class="text-[#ffffff] font-semibold">$1</strong>');
       }
       window.__fmtBriefHtml = fmtBriefHtml;
 
@@ -1056,7 +1061,7 @@
         if (q === 'DATA_PENDING') return badge('資料待核實', 'warning');
         if (q === 'RESEARCH_ONLY') return badge('只供研究', 'muted');
         if (q === 'PRIME_RESONANCE') return badge('雙引擎共振', 'success');
-        if (q === 'VALUE_BUY_ZONE') return badge('價值買入區', 'warning');
+        if (q === 'VALUE_BUY_ZONE') return badge('價值折讓', 'warning');
         if (q === 'MOMENTUM_VCP_READY') return badge('動能 VCP', 'primary');
         if (q === 'FORENSIC_VETO') return badge('法證否決', 'error');
         return badge('觀察等待', 'muted');
@@ -1193,7 +1198,11 @@
         const baseTier = Number(rm.current_risk_tier || 0.01);
         const effTier = (!regime.allowed || ddMult === 0) ? 0 : Number((baseTier * regime.mult * ddMult).toFixed(5));
         const openIds = new Set(openPos.map((p) => p.position_id));
-        const activeAlerts = (STATE.userPortfolio.alerts || []).filter((a) => a.acknowledged === 0 && openIds.has(a.position_id));
+        const activeAlerts = (STATE.userPortfolio.alerts || [])
+          .filter(a => a.acknowledged === 0 && openIds.has(a.position_id))
+          .map(a=>dataHolds(STOCKS[a.ticker]?.row).length
+            ? {...a,sell_pct:0,recommended_action:'舊警報只供核對，現有資料未能確認調整條件。'}
+            : a);
         // Recompute from the current snapshot on every render. Do not save or execute these notices.
         for(const p of posList) {
           const breach=p.verified && p.currPx<=p.stopPx;
@@ -1220,8 +1229,42 @@
         };
       }
 
+      // The research list is independent of permission to show an execution plan.
+      // Recheck client-only mismatches and stale pages even for cached snapshots.
+      function dataHolds(row) {
+        if (!row) return ['未有同日個股報告'];
+        const a=META.full_market_audit||{}, t=row.ticker, reasons=[];
+        if (mismatches.has(t)) reasons.push('富途與研究收市價差異超過 1%');
+        else if (!Number.isFinite(row.price)||!verifiedClose(t,row)) reasons.push('報價待核實');
+        if (row.financial_hold!==false||row.gate==='DATA_PENDING') reasons.push('財報或披露日期待核實');
+        if (row.gate==='REJECTED_TRAP') reasons.push('法證財務風險警示');
+        else if (!['PASS','SECTOR_ROUTED','DATA_PENDING'].includes(row.gate)) reasons.push('財務或流動性審查未通過');
+        if (row.trade_hold!==false) reasons.push('交易成本或流動性待核實');
+        else if (row.spread_verified!==true||row.cost_source!=='TIMED') reasons.push('買賣差價未核實，成本只供估算');
+        if (row.supplement||a.fund_scores?.[t]) reasons.push('補充財報或基金模型只供研究');
+        if (row.regime_hold!==false||(a.market_side==='BEAR'&&row.defensive_ok!==true)) reasons.push('市況風險條件未通過');
+        if (a.ranking_ready!==true) reasons.push('全市場排名待核實');
+        else if (a.entry_ready!==true||a.eligible_reports===0||META.scan_health?.entry_ready===false||!confirmedRoute()||a.intraday||a.quote_recovery||
+            META.risk_dashboard?.regime?.new_entries_allowed!==true) reasons.push('市場交易條件未確認');
+        else if (scanWarning(scanClock())) reasons.push('掃描時間或資料待核實');
+        return reasons;
+      }
+
+      function planHolds(row) {
+        const reasons=dataHolds(row);
+        if (!row) return reasons;
+        const action=row.research_action||row.action||'';
+        if (!Number.isFinite(row.stop)||row.stop<=0||row.stop>=row.price) reasons.push('止蝕基準待核實');
+        if (/^(EXIT_|TRIM_)/.test(action)||/^(EXIT_|TRIM_)/.test(row.action)) {
+          if(row.gate!=='REJECTED_TRAP') reasons.push('估值風險警示，須覆核模型假設');
+        } else if (!reasons.length && (row.execution_hold||
+            !['ACTIONABLE_BUY','STRONG_BUY'].includes(action)&&
+            !['PRIME_RESONANCE','VALUE_BUY_ZONE','MOMENTUM_VCP_READY'].includes(row.quad))) reasons.push('未確認個股條件');
+        return reasons;
+      }
+
       function eligible(row) {
-        return ['PASS','SECTOR_ROUTED'].includes(row?.gate) && !row.quote_hold && !row.financial_hold && !row.supplement && !row.regime_hold && !row.trade_hold && META.full_market_audit?.ranking_ready !== false && META.full_market_audit?.entry_ready !== false;
+        return planHolds(row).length===0;
       }
 
       function pairedCorrelation(x={},y={},n=60) {
@@ -1300,7 +1343,7 @@
         const entry = Math.max(0.01, Number(entryPrice));
         const stop = Number(stopLoss);
         const riskPs = entry > stop ? Math.max(0.01, entry - stop) : Math.max(0.01, entry * 0.08);
-        const raw = requestedShares > 0 ? Math.floor(requestedShares) : Math.floor((eq * r.baseTier) / riskPs);
+        const raw = Number.isFinite(requestedShares) && requestedShares > 0 ? Math.floor(requestedShares) : 0;
         let shares = raw;
         const reasons = [];
 
@@ -1320,9 +1363,6 @@
         const secVal = r.sectors.find((s) => s.sector === sector)?.val || 0;
         const stressCap=Math.max(0,Math.floor((eq*pol.maxHeatPct/100-secVal*.15)/(entry*.15)));
         if (stressCap<shares) { shares=stressCap; reasons.push('行業下跌 15% 超出壓力預算'); }
-        if (STOCKS[ticker]?.row.supplement || META.full_market_audit?.fund_scores?.[ticker]) { shares=0; reasons.push('補充財報或基金模型只供研究'); }
-        if (STOCKS[ticker]?.row.financial_hold) { shares=0; reasons.push('財報資料待核實'); }
-        if (STOCKS[ticker]?.row.quote_hold) { shares=0; reasons.push('收市價待獨立核實'); }
         const secCap = Math.max(0, Math.floor(Math.max(0, (pol.maxSectorPct / 100) * eq - secVal) / entry));
         if (secCap < shares) { shares = secCap; reasons.push(`${sector} 行業上限限 ${secCap} 股`); }
 
@@ -1330,11 +1370,9 @@
         if (grossCap < shares) { shares = grossCap; reasons.push(`市況總曝險上限限 ${grossCap} 股`); }
 
         const item=STOCKS[ticker], stock=item?.row;
-        if (!['PASS','SECTOR_ROUTED'].includes(stock?.gate)) { shares=0; reasons.push('未通過財務或流動性審查'); }
-        if (META.full_market_audit?.ranking_ready===false) { shares=0; reasons.push('深度排名未齊，暫停新倉'); }
-        if (META.full_market_audit?.entry_ready===false && META.full_market_audit?.ranking_ready) { shares=0; reasons.push('等候收市及市場數據確認'); }
+        const holds=planHolds(stock);
+        if(holds.length){shares=0;reasons.push(...holds);}
         if(r.regime.regime==='BEAR_DEFENSIVE' && !stock?.defensive_ok){shares=0;reasons.push('未通過熊市 60 日相對回報及波幅檢查');}
-        if(stock?.trade_hold){shares=0;reasons.push('差價或成交額異常，暫停開倉試算');}
         const linked=r.posList.reduce((sum,p)=>sum+((linkedReturns(item?.returns,STOCKS[p.ticker]?.returns)||
           (stock?.peer_group&&stock.peer_group!=='Unknown'&&stock.peer_group===STOCKS[p.ticker]?.row.peer_group))?p.mv:0),0);
         const scale=Math.min(1,.02/Math.max(.001,stock?.volatility || .04)) *
@@ -1343,7 +1381,7 @@
         if (adjusted<shares) {shares=adjusted;reasons.push(`波幅、業績期、相關持倉及成交額限制至 ${shares} 股`);}
         const addedHeat = Number((((shares * riskPs) / eq) * 100).toFixed(2));
         return {
-          raw, approvedShares: Math.max(0, shares), approved: shares > 0,
+          raw, holds, approvedShares: Math.max(0, shares), approved: shares > 0,
           allocUsd: Math.round(Math.max(0, shares) * entry),
           weightPct: Number((((Math.max(0, shares) * entry) / eq) * 100).toFixed(1)),
           riskUsd: Math.round(Math.max(0, shares) * riskPs),
@@ -1656,7 +1694,7 @@
                 ${quadLabel(r.quad)}
                 ${moatBadge(res.mr)}
               </div>
-              <div class="text-xs text-[#84a9c9] truncate mt-0.5">${esc(r.name)} · 建議持股 ${esc(res.hh || '中長線')}</div>
+              <div class="text-xs text-[#84a9c9] truncate mt-0.5">${esc(r.name)} · ${eligible(r)?esc(res.hh):'只供研究'}</div>
             </div>
             <button id="btn-core-open-stock" type="button" class="px-3 py-2 rounded-xl text-xs font-bold btn-cyan shrink-0">個股報告</button>
           </div>
@@ -2146,6 +2184,11 @@
               <div><dt>本輪完成 · 香港時間</dt><dd>${scanHK(c.done,true)}</dd></div>
               <div><dt>觸發方式</dt><dd>${type}</dd></div>
               <div><dt>上次定時掃描成功</dt><dd>${scanHK(c.auto)}</dd></div>
+              ${Array.isArray(META.scan_health?.windows)&&META.scan_health.windows.length?`
+                <div><dt>最近 ${count(META.scan_health.windows.length)} 個時段</dt><dd>漏掃 ${count(META.scan_health.windows.filter(w=>w.state==='missed').length)} · 資料未齊 ${count(META.scan_health.windows.filter(w=>w.state==='partial').length)}</dd></div>`:''}
+              <div><dt>大市 AI 回覆</dt><dd>${META.scan_health?.models?.live_response===true?esc(META.scan_health.models.provider)+' · '+scanHK(Date.parse(META.scan_health.models.generated_at),true):'今輪未核實'}</dd></div>
+              <div><dt>本輪可試算嘅個股報告</dt><dd>${count(a.eligible_reports)}</dd></div>
+              <div><dt>附引用個股報告</dt><dd>${count(a.research_coverage?.with_citations)} / ${count(a.research_coverage?.dossiers)}</dd></div>
               <div><dt>美股收市日</dt><dd>${esc(META.as_of_date||'待核實')}</dd></div>
               <div><dt>全市場檢查</dt><dd>${count(a.total_exchange_equities)} 個代號</dd></div>
               ${Number.isSafeInteger(a.directory_count)&&a.directory_count>0&&Number.isSafeInteger(a.total_exchange_equities)&&a.total_exchange_equities>=a.directory_count?
@@ -2169,6 +2212,8 @@
       // A tab may be left open across a deadline or restored from iOS's page cache.
       // Update just the notices on a state change. Keep searches, focus and scroll.
       function refreshScanClock(){
+        const report=document.getElementById('stock-permission');
+        if(report && report.dataset.allowed!==String(eligible(STOCKS[STATE.selectedTicker]?.row)))renderStock();
         const marker=document.querySelector('[data-scan-status]');
         if(!marker)return;
         const c=scanClock();
@@ -2655,7 +2700,7 @@
                       </div>
                       <div class="text-xs font-semibold text-[#e6f4ff] leading-snug">${esc(n.title)}</div>
                       <div class="text-xs text-[#c5ddf2] leading-relaxed bg-[#040c18] rounded-lg px-2.5 py-1.5 border border-[#00e5ff]/20">
-                        <strong class="text-[#ffb020]">影響評估：</strong>${esc(n.impact_zh)}
+                        <strong class="text-[#ffb020]">影響評估：</strong>${esc(researchText(n.impact_zh))}
                       </div>
                       ${(n.affected_sectors || []).length ? `
                         <div class="flex flex-wrap gap-1">
@@ -2769,7 +2814,7 @@
         const items = [];
         for (const [ticker, stock] of Object.entries(STOCKS)) {
           const r = stock?.row;
-          if (!r || r.ticker !== ticker || r.quote_date !== signal.day ||
+          if (!r || mismatches.has(ticker) || r.ticker !== ticker || r.quote_date !== signal.day ||
               !['PASS','SECTOR_ROUTED'].includes(r.gate) || r.quote_hold !== false ||
               r.financial_hold !== false || r.trade_hold !== false || r.regime_hold !== false ||
               r.supplement || a.fund_scores?.[ticker] || (bear && r.defensive_ok !== true) ||
@@ -3322,7 +3367,7 @@
           <p>按 SPY 含息收市價自動切換。比 200 日線高超過 1% 轉牛市，低 1% 或以上轉熊市。區間內沿用上次訊號。</p>
           <p>牛市按價值、趨勢同盈利等條件篩選。熊市另須過去 60 個共同交易日跑贏 SPY，波幅不高於 SPY。模擬股票上限 25%，每筆風險減半。</p>
           <p>${board.legacy?'舊版快照只列可核實嘅核心訊號及實驗組候選。':'每組最多六隻，重複訊號只計一次。'}剔除資料待核、交易受限、優先股、減持或退出訊號，以及收市價已跌至止蝕位嘅股票。</p>
-          <p>高優先為共振、價值買入區或動能收縮，雙引擎共振排先。其餘由多組命中到單組觀察，依次按命中數、共振分及代號排序。優先度只代表研究次序。</p>
+          <p>高優先為共振、價值折讓或動能收縮，雙引擎共振排先。其餘由多組命中到單組觀察，依次按命中數、共振分及代號排序。優先度只代表研究次序。</p>
           </details></div>
         </div>`;
       }
@@ -3336,7 +3381,7 @@
           </div>
           <div class="priority-line"><span class="priority-company">${esc(r.name)}</span><span>收市價</span></div>
           <div class="priority-signals">入選原因　${reasons.map(esc).join(' · ')}</div>
-          <div class="priority-line priority-stats"><span>共振 ${formatMetric(score,1)}</span><span>RS ${formatMetric(r.rs,0)}</span><span>止蝕 $${r.stop.toFixed(2)}</span></div>
+          <div class="priority-line priority-stats"><span>共振 ${formatMetric(score,1)}</span><span>RS ${formatMetric(r.rs,0)}</span><span>${eligible(r)?'止蝕 $'+r.stop.toFixed(2):'只供研究'}</span></div>
         </button>`;
       }
 
@@ -3425,14 +3470,15 @@
                   ${quadLabel(r.quad)}
                   ${moatBadge(res.mr)}
                   ${r.supplement ? badge('補充財報 · 只供研究','warning') : ''}
-                  ${r.quote_hold ? badge('報價待核','warning') : ''}
+                  ${r.quote_hold || mismatches.has(r.ticker) ? badge('報價待核','warning') : ''}
+                  ${r.trade_hold ? badge('成本待核','warning') : ''}
                   ${r.financial_hold && r.quad!=='DATA_PENDING' ? badge('財報待核','warning') : ''}
                 </div>
                 <div class="text-xs text-[#84a9c9] truncate mt-0.5">${esc(r.name)}</div>
               </div>
               <div class="text-right font-mono tabular-nums shrink-0 max-w-[46%] break-words">
                 <div class="text-sm font-bold text-[#e6f4ff]">$${formatMetric(r.price, 2)}</div><div class="text-xs">${esc(r.quote_source || "舊快照")} · ${esc(r.quote_date || META.as_of_date)}</div>
-                <div class="text-xs text-[#84a9c9]">${esc((res.hh || '').split('（')[0])}</div>
+                <div class="text-xs text-[#84a9c9]">${eligible(r)?esc((res.hh || '').split('（')[0]):'只供研究'}</div>
               </div>
             </div>
             <div class="flex items-center justify-between text-xs font-mono tabular-nums pt-1.5 border-t border-[#00e5ff]/12">
@@ -3679,11 +3725,11 @@
       // ==========================================
       // TAB 3: 個股 (業務 / 吸籌 / 估值 / 倉位風控)
       // ==========================================
-      function buildStockSvg(s, plan) {
+      function buildStockSvg(s, plan, showPlan) {
         const bars = s.bars || [];
         if (bars.length < 2) return `<div class="text-xs text-[#84a9c9] py-4">K線歷史資料不足。</div>`;
         const W = 356, H = 165, padL = 48, padR = 8, padT = 10, padB = 22, plotW = W - padL - padR, plotH = H - padT - padB - 24;
-        const vals = [plan.stopLoss, plan.bzHigh];
+        const vals = showPlan?[plan.stopLoss, plan.bzHigh]:[];
         bars.forEach((b) => { if (b[0]) vals.push(b[0]); if (b[1]) vals.push(b[1]); if (b[3]) vals.push(b[3]); });
         const minP = Math.min(...vals) * 0.97, maxP = Math.max(...vals) * 1.03, span = Math.max(0.01, maxP - minP);
         const maxV = Math.max(...bars.map((b) => b[4] || 1), 1);
@@ -3694,12 +3740,12 @@
         return `
           <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block">
             ${[0, 0.5, 1].map((t) => { const v = maxP - t * span; return `<line x1="${padL}" x2="${W - padR}" y1="${yAt(v).toFixed(1)}" y2="${yAt(v).toFixed(1)}" stroke="rgba(0,229,255,0.16)" stroke-dasharray="3 3"/><text x="${padL - 5}" y="${(yAt(v) + 4).toFixed(1)}" text-anchor="end" fill="#84a9c9" font-size="12" font-family="monospace">$${v.toFixed(0)}</text>`; }).join('')}
-            <rect x="${padL}" y="${Math.min(pivY, hiY).toFixed(1)}" width="${plotW}" height="${Math.max(2, Math.abs(pivY - hiY)).toFixed(1)}" fill="#00f5a0" fill-opacity="0.16" />
+            ${showPlan?`<rect x="${padL}" y="${Math.min(pivY, hiY).toFixed(1)}" width="${plotW}" height="${Math.max(2, Math.abs(pivY - hiY)).toFixed(1)}" fill="#00f5a0" fill-opacity="0.16" />`:''}
             ${bars.map((b, i) => { const vh = ((b[4] || 0) / maxV) * 20; return `<rect x="${(xAt(i) - 2.5).toFixed(1)}" y="${(H - 18 - vh).toFixed(1)}" width="5" height="${vh.toFixed(1)}" fill="#00e5ff" fill-opacity="0.35"/>`; }).join('')}
             <path d="${pathFor(3)}" fill="none" stroke="#84a9c9" stroke-width="1.3"/><path d="${pathFor(2)}" fill="none" stroke="#00e5ff" stroke-width="1.4"/>
             <path d="${pathFor(1)}" fill="none" stroke="#ffb020" stroke-width="1.5"/><path d="${pathFor(0)}" fill="none" stroke="#ffffff" stroke-width="2.2"/>
-            <line x1="${padL}" x2="${W - padR}" y1="${pivY.toFixed(1)}" y2="${pivY.toFixed(1)}" stroke="#00f5a0" stroke-width="1.3" stroke-dasharray="5 3"/>
-            <line x1="${padL}" x2="${W - padR}" y1="${stopY.toFixed(1)}" y2="${stopY.toFixed(1)}" stroke="#ff3b5c" stroke-width="1.3" stroke-dasharray="5 3"/>
+            ${showPlan?`<line x1="${padL}" x2="${W - padR}" y1="${pivY.toFixed(1)}" y2="${pivY.toFixed(1)}" stroke="#00f5a0" stroke-width="1.3" stroke-dasharray="5 3"/>
+            <line x1="${padL}" x2="${W - padR}" y1="${stopY.toFixed(1)}" y2="${stopY.toFixed(1)}" stroke="#ff3b5c" stroke-width="1.3" stroke-dasharray="5 3"/>`:''}
             <text x="${padL}" y="${H - 2}" fill="#84a9c9" font-size="12" font-family="monospace">${esc(s.barDates[0])}</text>
             <text x="${W - padR}" y="${H - 2}" text-anchor="end" fill="#84a9c9" font-size="12" font-family="monospace">${esc(s.barDates[1])}</text>
           </svg>
@@ -4056,7 +4102,8 @@
       function entryGuidance(board,c=scanClock()){
         const a=META.full_market_audit||{},warning=scanWarning(c);
         const hold=!board.signal||!!board.pending||!board.items.length||!!a.quote_recovery||!!a.intraday||!!warning||
-          a.entry_ready!==true||META.risk_dashboard?.regime?.new_entries_allowed!==true;
+          a.entry_ready!==true||a.eligible_reports===0||META.scan_health?.entry_ready===false||
+          META.risk_dashboard?.regime?.new_entries_allowed!==true||!board.items.some(({r})=>eligible(r));
         const tip=board.pending||!board.items.length?board.reason:
           warning||(a.intraday?'盤中只作參考，排名沿用上次收市。':hold?'未確認新買點，先核對風險。':'開倉前仍要核對止蝕同倉位。');
         return {hold,tip,status:c.status,title:board.pending?'排名暫停':hold?'只供觀察':'排名已更新',
@@ -4307,17 +4354,23 @@
             ${res.filings?.length?`<details class="fold"><summary>公司披露文件 (${res.filings.length})</summary>
               ${(res.filings || []).map(doc=>`<details class="hud-card p-3.5"><summary>${esc(doc.form)} · ${esc(doc.date)} · ${res.filing_source === 'SEC_ARCHIVED' ? '已保存申報原文' : '申報原文'}</summary><p>${esc(doc.excerpt || '相關引文待核實')}</p><a class="text-[#00e5ff]" href="${esc(doc.url)}" target="_blank" rel="noopener">閱讀 SEC 原文</a></details>`).join('')}
             </details>`:''}
-            ${res.memo ? `<details class="hud-card p-3.5"><summary>個股研究簡報 · ${esc(res.memo_source)} · ${esc(res.memo_status || '')}${res.memo_attempts>1?" · 已重試":""} · ${esc(res.memo_at || '')}</summary><p class="whitespace-pre-line text-xs">${esc(res.memo)}</p></details>` : `<details class="fold"><summary>本機量化摘要</summary>
+            ${res.memo ? `<details class="hud-card p-3.5"><summary>個股研究簡報 · ${esc(res.memo_source)} · ${esc(res.memo_status || '')}${res.memo_attempts>1?" · 已重試":""} · ${esc(res.memo_at || '')}</summary><p class="whitespace-pre-line text-xs">${esc(researchText(res.memo))}</p></details>` : `<details class="fold"><summary>本機量化摘要</summary>
                 <p class="whitespace-pre-line text-sm">${esc(`【${r.ticker} · ${r.name} 深度簡報】\n` +
             `• 生意與護城河：${res.biz||"未有資料"}\n  護城河評級「${res.ml||"待核實"}」，來源：${(res.ms || []).join('、')}。\n` +
-            `• 建議持股時長：${res.hh}（配置建議 ${res.wb}）。\n` +
+            (!gk.approved?'• 只供研究，暫停交易試算。':`• 建議持股時長：${res.hh}（配置建議 ${res.wb}）。\n` +
             `• 執行與風控：買入區 $${plan.bzLow}–$${plan.bzHigh}，停損 $${plan.stopLoss}（-${plan.pivotStopPct}%），2R 目標 $${plan.r2}；` +
-            `目前大盤市況「${computeUserRisk().regime.shortZh}」，試算可配置 ${gk.approvedShares} 股（投入 $${gk.allocUsd.toLocaleString()}）。`)}</p>
+            `目前大盤市況「${computeUserRisk().regime.shortZh}」，試算可配置 ${gk.approvedShares} 股（投入 $${gk.allocUsd.toLocaleString()}）。`))}</p>
               </details>`}
           `;
         } else if (STATE.stockSubTab === 'plan') {
-          subHtml = `
-            <!-- Holding Horizon & Complete Strategy -->
+          subHtml = gk.holds.length ? `
+            <section class="hud-card p-3.5 space-y-2 text-sm" id="plan-hold">
+              <h3 class="font-bold text-[#ffb020]">暫停倉位試算</h3>
+              ${gk.holds.map(reason=>`<p>· ${esc(reason)}</p>`).join('')}
+              <p>請先核對同日收市價、買賣差價及最新財報。下方可查看已記錄持倉嘅止蝕警報。</p>
+              <button id="dd-add-pos" type="button" class="w-full py-2.5 rounded-xl text-sm btn-gold">查看本機風控警報</button>
+            </section>` : `
+            ${gk.approved?`<!-- Holding Horizon & Complete Strategy -->
             <section class="hud-card-gold p-3.5 space-y-2.5">
               <div class="flex items-center justify-between gap-2">
                 <h3 class="text-xs font-mono font-bold text-[#ffb020]">持有期與風險</h3>
@@ -4338,7 +4391,7 @@
                 ${(res.steps || []).map((st) => `<div class="hud-sub p-2 text-[#e6f4ff]">${esc(st)}</div>`).join('')}
                 <div class="p-2 rounded-xl badge-crimson"><strong>失效撤退條件：</strong>${esc(res.inv || '')}</div>
               </div>
-            </section>
+            </section>`:''}
 
             <!-- Recommended Allocation & 5-Layer Risk Gatekeeper -->
             <section class="hud-card p-3.5 space-y-2.5">
@@ -4353,7 +4406,7 @@
                   <strong>本機風控試算</strong>
                   <strong>${gk.approved ? `${gk.approvedShares} 股 (${gk.weightPct}%)` : '⛔ 0 股攔截'}</strong>
                 </div>
-                <div>建議投入金額：<strong>$${gk.allocUsd.toLocaleString()}</strong> · 最大止損風險：<strong>$${gk.riskUsd.toLocaleString()}</strong></div>
+                <div>試算投入金額：<strong>$${gk.allocUsd.toLocaleString()}</strong> · 最大止損風險：<strong>$${gk.riskUsd.toLocaleString()}</strong></div>
                 <div>成交後本金熱度：<strong>${gk.postHeat}% / ${STATE.riskPolicy.maxHeatPct}%</strong></div>
                 ${gk.reasons.length ? gk.reasons.map((x) => `<div>· ${esc(x)}</div>`).join('') : '<div>· 全部 5 層風控檢測通過</div>'}
               </div>
@@ -4364,7 +4417,7 @@
           `;
         } else {
           subHtml = `
-            ${r.iv_base==null ? '<section class="hud-card p-3 text-xs text-[#ffb020]">未有可靠估值，暫停顯示買入區間。</section>' : `
+            ${r.iv_base==null ? '<section class="hud-card p-3 text-xs text-[#ffb020]">未有可靠估值，暫停顯示估值範圍。</section>' : `
             <!-- Valuation Band & Reverse DCF -->
             <section class="hud-card p-3.5 space-y-2.5">
               <div class="flex items-center justify-between">
@@ -4373,15 +4426,15 @@
               </div>
               <div class="text-xs text-[#bae6fd]">財報期末 ${esc(di.period_end || '未標示')}（${esc(di.period_type || '—')}） · 可用日期 ${esc(di.avail_dt)}<br>估值權重：DCF 45%、行業倍數 35%、現金流收益率 20%。DCF $${ivDcf.toFixed(2)}、倍數 $${Number(r.iv_mult ?? 0).toFixed(2)}、收益率 $${Number(r.iv_fcf ?? 0).toFixed(2)}。</div>
               <div class="relative h-7 rounded-lg overflow-hidden flex border border-[#00e5ff]/25 text-xs font-mono">
-                <div class="h-full flex items-center justify-center band-strong" style="width:37%">強買</div>
-                <div class="h-full flex items-center justify-center band-buy" style="width:13%">買入</div>
-                <div class="h-full flex items-center justify-center band-hold" style="width:30%">持有</div>
-                <div class="h-full flex items-center justify-center band-trim" style="width:10%">減半</div>
-                <div class="h-full flex items-center justify-center band-exit" style="width:10%">清倉</div>
+                <div class="h-full flex items-center justify-center band-strong" style="width:37%">深折讓</div>
+                <div class="h-full flex items-center justify-center band-buy" style="width:13%">折讓</div>
+                <div class="h-full flex items-center justify-center band-hold" style="width:30%">中段</div>
+                <div class="h-full flex items-center justify-center band-trim" style="width:10%">溢價</div>
+                <div class="h-full flex items-center justify-center band-exit" style="width:10%">高溢價</div>
                 <div class="absolute top-0 bottom-0 w-1 bg-white" style="left:${pinPct}%"></div>
               </div>
               <div class="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums">
-                <div class="hud-sub p-2"><div class="text-[#84a9c9]">內在價值 IV_Base</div><strong class="text-sm text-[#00e5ff]">$${ivBase.toFixed(2)}</strong><div class="text-[#84a9c9]">買入限 $${buyCeil.toFixed(2)}</div></div>
+                <div class="hud-sub p-2"><div class="text-[#84a9c9]">內在價值 IV_Base</div><strong class="text-sm text-[#00e5ff]">$${ivBase.toFixed(2)}</strong><div class="text-[#84a9c9]">安全邊際參考 $${buyCeil.toFixed(2)}</div></div>
                 ${dcfUsable && !r.financial_hold && !r.quote_hold ? `<div id="sensitivity" class="col-span-2 hud-sub p-3 space-y-2"><strong>估值敏感度 · 每股美元</strong>
                   ${[-1,0,1].map((k,i)=>`<div class="flex justify-between gap-1"><span>${['熊市','基準','牛市'][i]} · 增長 ${((g1+k*.03)*100).toFixed(1)}% · 折現 ${((hurdle-k*.01)*100).toFixed(1)}%</span><b>$${scenario(k*.03,-k*.01).toFixed(2)}</b></div>`).join('')}
                   <div>只變動 DCF，其餘估值不變。永續增長 2.5%。</div>
@@ -4403,14 +4456,14 @@
                 <h3 class="text-xs font-mono font-bold text-[#00f5a0]">股價與均線</h3>
                 <div class="flex gap-1">${badge(`RS ${r.rs ?? '—'}`, (r.rs || 0) >= 70 ? 'success' : 'muted')}${badge(`VCP ${r.vcp_s}`, r.vcp_p ? 'success' : 'muted')}</div>
               </div>
-              ${!s.bars&&META.chart_version?'<button id="load-charts" class="btn-cyan p-2">載入同一版圖表中…</button>':buildStockSvg(s, plan)}
+              ${!s.bars&&META.chart_version?'<button id="load-charts" class="btn-cyan p-2">載入同一版圖表中…</button>':buildStockSvg(s, plan, gk.approved)}
               ${(s.waves || []).length ? `<div class="flex flex-wrap gap-1 text-xs">${s.waves.map((w) => badge(`W${w[0]} -${w[1]}%`, 'primary')).join('')}</div>` : ''}
             </section>
           `;
         }
 
         const html = `
-          <section class="report-head hud-card">
+          <section class="report-head hud-card" id="stock-permission" data-allowed="${!gk.holds.length}">
             <div class="report-line">
               <button id="dd-back" type="button">返回${screens[stockSource?.tab||'scan']}</button>
               <button id="dd-futu" type="button">富途核價</button>
@@ -4421,7 +4474,7 @@
             </div>
             <div class="report-line company"><span>${esc(r.name)}</span>${quadLabel(r.quad)}</div>
             <div class="quiet">${esc(r.quote_source || '來源未核實')} · ${esc(r.quote_date||'日期待核實')}</div>
-            ${r.quote_hold?'<p class="caution-line">報價待核實，暫不作入場判斷。</p>':''}
+            ${gk.holds.length?`<p class="caution-line" role="status">只供研究 · ${esc(gk.holds.slice(0,2).join('、'))}。暫停買賣提示。</p>`:''}
           </section>
 
           ${STATE.banner ? `<div class="p-2.5 rounded-xl text-xs badge-emerald">${esc(STATE.banner)}</div>` : ''}
@@ -4471,6 +4524,7 @@
 
 
         document.getElementById('dd-add-pos')?.addEventListener('click', () => {
+          if (gk.approved && !eligible(r)) { renderStock(); return; }
           if (!gk.approved) { STATE.tab = 'my'; STATE.mySubTab = 'shield'; render(); return; }
           const newId = Math.max(0, ...STATE.userPortfolio.positions.map((p) => p.position_id)) + 1;
           STATE.userPortfolio.positions.unshift({
@@ -4508,7 +4562,7 @@
       function executeUserAutoDerisk() {
         const before = computeUserRisk();
         const closes=before.activeAlerts.filter(a=>!a.transient&&a.severity==='CRITICAL'&&a.sell_pct>=1);
-        const raises=before.posList.filter(p=>p.verified && p.currPx>p.stopPx && p.rMult>=1.5 && p.stopPx<p.avg_cost_basis && !closes.some(a=>a.position_id===p.position_id));
+        const raises=before.posList.filter(p=>p.verified && !dataHolds(STOCKS[p.ticker]?.row).length && p.currPx>p.stopPx && p.rMult>=1.5 && p.stopPx<p.avg_cost_basis && !closes.some(a=>a.position_id===p.position_id));
         const preview=[...closes.map(a=>a.ticker+' 本機清倉'),...raises.map(p=>p.ticker+' 止蝕上移至 $'+(p.avg_cost_basis*1.002).toFixed(2))];
         if(!preview.length) {STATE.banner='沒有適用的本機調整。富途持倉不變。';renderMy();return;}
         if(!confirm('只會更新本機，不會向富途落單。確認以下改動？\n'+preview.join('\n')))return;
@@ -5158,8 +5212,8 @@
               else mismatches.delete(ticker);
               syncHeader();
               // A quote response can arrive after the user has left this tab.
-              if(changed&&STATE.tab==='stock'&&STATE.stockSubTab==='wy'&&STATE.selectedTicker===ticker)renderStock();
-              if(changed&&STATE.tab==='scan'&&STATE.engineMode==='wy')renderScan();
+              if(changed&&STATE.tab==='stock'&&STATE.selectedTicker===ticker)renderStock();
+              if(changed&&STATE.tab==='scan')renderScan();
               const shield = document.getElementById('my-sub-shield');
               if (shield) shield.textContent = '風控警報 (' + computeUserRisk().activeAlerts.length + ')';
             },
@@ -5257,7 +5311,7 @@
           let message = `本機 ${a.ticker} 警報已標記為已讀。`;
           if (b.dataset.akind === 'execute') {
             const pos = STATE.userPortfolio.positions.find(x => x.position_id === a.position_id && x.is_open === 1);
-            if (!pos || !(a.sell_pct > 0)) return;
+            if (!pos || !(a.sell_pct > 0) || pos.ticker!==a.ticker || dataHolds(STOCKS[pos.ticker]?.row).length) return;
             const cut = a.sell_pct >= 1 ? pos.shares_held : Math.floor(pos.shares_held * a.sell_pct);
             if (!(cut > 0)) {
               STATE.banner = '按比例計算後不足一股，請到本機持倉手動編輯。';

@@ -3,7 +3,8 @@
 import gzip
 import json
 from collections import Counter
-from datetime import datetime
+from app.closing_marks import archive_marks, screen_bar
+from app.scan_clock import parse
 from app.public_sources import exchange_close, saved_source, persist_source
 from app.strategy_review import paired_review
 from app.benchmarks import compare, market_momentum
@@ -13,7 +14,7 @@ from app.trader_lab import enrich_lab, EXPERIMENTS
 from app.session_quotes import screen_queue
 import statistics, math
 
-from app.forward_research import ET, MODES, ranked_candidates, replay
+from app.forward_research import MODES, ranked_candidates, replay
 
 
 def can_finish_observation(prior, scan, ready):
@@ -22,7 +23,6 @@ def can_finish_observation(prior, scan, ready):
     if not ready or prior.get("date") != day or prior.get("ready") is not False:
         return False
     from app.p10_tracking import when
-    from app.scan_clock import parse
 
     captured = parse(prior.get("captured_at"))
     start = parse(scan.get("started_at"))
@@ -161,6 +161,10 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     started = scan["started_at"]
     filename = "history/scans/" + started.replace(":", "") + ".json.gz"
     audit["archive_url"] = filename
+    regime = scan.get("regime", {})
+    if (regime.get("source") == "YAHOO_FINANCE_LIVE" and regime.get("regime_verified")
+            and regime.get("macro_day") == day and regime.get("etf_factors")):
+        audit["confirmed_etf_factors"] = regime["etf_factors"]
     write_gzip(
         out / filename,
         dict(
@@ -199,24 +203,13 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     for ticker, (screen, deep, _, _, wait) in lookup.items():
         grouped.setdefault((screen, deep, wait), []).append(ticker)
     audit["scan_lookup"] = [[*key, tickers] for key, tickers in grouped.items()]
-    day = scan["as_of_date"]
+    captured = parse(scan["completed_at"])
+    held = set(audit.get("quote_holds", ()))
     for sym, r in records.items():
-        if sym in bars or not r.get("quote_time") or not r.get("price"):
-            continue
-        stamp = datetime.fromtimestamp(r["quote_time"], ET)
-        if (
-            stamp.date().isoformat() == day
-            and stamp.hour >= 16
-            and r.get("currency") in (None, "USD")
-        ):
-            bars[sym] = dict(
-                close=r["price"],
-                open=r.get("open"),
-                low=r.get("low"),
-                hold=not r.get("prev_close")
-                or abs(r["price"] / r["prev_close"] - 1) > 0.25,
-            )
-    regime = scan.get("regime", {})
+        if sym not in bars:
+            bar = screen_bar(r, day, captured, sym in held)
+            if bar:
+                bars[sym] = bar
     routed_rows = [
         r for r in rows if not r.get("trade_hold")
         and (regime.get("market_side") != "BEAR" or r.get("defensive_ok"))
@@ -390,8 +383,10 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
                 sidecar.write_text(json.dumps(info))
                 h.update(info)
     from app.regime_model import etf_forward
-    audit["etf_forward"] = etf_forward(history)
-    audit["benchmarks"] = compare(history)
+    from app.etf_receipts import aligned_history
+    valuation = aligned_history(out, history, scan)
+    audit["etf_forward"] = etf_forward(valuation)
+    audit["benchmarks"] = compare(valuation)
     audit["observation_archive"] = history[-1].get("archive")
     audit["observation_day"] = (
         history[-1]["date"] if audit["observation_archive"] else None
@@ -403,14 +398,17 @@ def publish_observations(out, scan, stocks, statements, bars, macro):
     trial = [h for h in history if h.get("version", 2) >= 3] or [
         dict(history[-1], targets={}, ready=False, allow_entries=False)
     ]
+    audit["valuation_repairs"] = {}
+    marks = archive_marks(out, audit["valuation_repairs"])
     ports = {
-        mode: replay(trial if mode in EXPERIMENTS else history, mode) for mode in MODES
-    }
-    stressed = {
-        mode: replay(trial if mode in EXPERIMENTS else history, mode, cost_bps=20)
+        mode: replay(trial if mode in EXPERIMENTS else history, mode, marks=marks)
         for mode in MODES
     }
-    controls = [replay(trial, "MOM_12_2", cost_bps=k) for k in (10, 20)]
+    stressed = {
+        mode: replay(trial if mode in EXPERIMENTS else history, mode, cost_bps=20, marks=marks)
+        for mode in MODES
+    }
+    controls = [replay(trial, "MOM_12_2", cost_bps=k, marks=marks) for k in (10, 20)]
     for mode, port in ports.items():
         cost_test = stressed[mode]
         port["double_cost_return_pct"] = cost_test["total_return_pct"]

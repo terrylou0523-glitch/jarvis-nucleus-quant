@@ -99,6 +99,17 @@ def _patch_missing_quotes(macro_overview: dict) -> dict:
     return macro_overview
 
 
+def finalize_public_entries(meta, stocks):
+    """Report the number of usable plans independently of the ranking check."""
+    from app.stock_research import gate_public_reports
+
+    count = gate_public_reports(meta, stocks)
+    audit = meta["full_market_audit"]
+    audit.update(eligible_reports=count, entry_ready=count > 0)
+    if "scan_health" in meta:
+        meta["scan_health"].update(eligible_reports=count, entry_ready=count > 0)
+
+
 def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: int = 24, scan_result: dict | None = None) -> None:
     if live_network:
         init_db()
@@ -502,9 +513,6 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
         from app.risk_watch import market_fallback
         market_fallback(audit, scan_res.get("ingestion") or {}, as_of, datetime.now(UTC))
         sys_ports, bt = publish_observations(out_dir,scan_res,stocks_payload,statements,marks,macro_overview)
-        from app.market_ledger import publish_health
-        publish_health(out_dir,scan_res,stocks_payload)
-        scan_res["full_market_audit"].pop("decisions",None)
         # Include only the lookup tied to the first complete observation, after
         # archiving the scan. No extra stock-specific network requests are needed.
         from app.p10_lookup import read_lookup
@@ -555,6 +563,13 @@ def build_pages_bundle(out_dir: Path, live_network: bool = True, batch_limit: in
     (out_dir / ".nojekyll").write_text("", encoding="utf-8")
 
     from app.pages_snapshot import write_snapshot
+    # The paper observation has already been frozen. The provider report and
+    # scan receipt should describe what the published UI can actually show.
+    finalize_public_entries(meta_payload, stocks_payload)
+    if live_network:
+        from app.market_ledger import publish_health
+        publish_health(out_dir,scan_res,stocks_payload)
+        scan_res["full_market_audit"].pop("decisions",None)
     write_snapshot(out_dir, static_dir, meta_payload, stocks_payload)
     print(f"Built PWA bundle in {out_dir}: {len(stocks_payload)} stocks, audit={meta_payload['full_market_audit'].get('tickers_actually_evaluated')}")
 

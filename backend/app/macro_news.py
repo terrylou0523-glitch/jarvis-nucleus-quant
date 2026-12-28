@@ -159,24 +159,24 @@ def _classify_news_headline(title: str, source: str, published: str, link: str =
     # Build grounded Traditional Chinese impact note
     if direction == "BEARISH":
         if topic == "央行利率與通脹":
-            impact_zh = "利率維持高檔或再加息預期升溫，直接壓縮成長股估值倍數並抬高折現率（Hurdle Rate），建議嚴守停損與總倉位上限。"
+            impact_zh = "利率維持高檔或再加息預期升溫，直接壓縮成長股估值倍數並抬高折現率（Hurdle Rate）。"
         elif topic == "AI 與科技資本開支":
-            impact_zh = "AI 融資或資本開支回報引發市場疑慮，高估值科技領漲股易出現波動回吐，切忌在整理未完成前追價。"
+            impact_zh = "AI 融資或資本開支回報引發市場疑慮，高估值科技領漲股易出現波動回吐。"
         elif topic == "地緣政治與關稅":
             impact_zh = "關稅或地緣摩擦抬升供應鏈與通脹不確定性，資金短線傾向轉往黃金、防禦性公用事業及高現金流本土企業。"
         elif topic == "流動性與信用風險":
             impact_zh = "信用與融資收緊警訊通常領先股市回撤，需密切留意 HYG 高收益債與小盤股 IWM 是否同步破底。"
         else:
-            impact_zh = "消息面偏空壓抑短線風險偏好，若大盤跌破關鍵均線宜啟動 SHIELD 減倉降熱度。"
+            impact_zh = "消息面偏空壓抑短線風險偏好，留意大盤有否跌破關鍵均線。"
     elif direction == "BULLISH":
         if topic == "央行利率與通脹":
             impact_zh = "通脹降溫或鴿派訊號有助壓低 10 年期美債殖利率，為科技成長股與高 ROIC 資產提供估值擴張順風。"
         elif topic == "AI 與科技資本開支":
             impact_zh = "AI 算力與基礎設施需求持續獲業績驗證，強化半導體、雲端與電力設備板塊主升浪動能。"
         else:
-            impact_zh = "正面催化提振市場風險胃納，配合大市站穩 50SMA 時可依漸進式風控階梯放大雙引擎共振倉位。"
+            impact_zh = "正面催化提振市場風險胃納，留意大市能否站穩 50 日線。"
     else:
-        impact_zh = "事件偏向結構性輪動或待數據確認，建議觀察美債息與板塊資金流向再作倉位調整。"
+        impact_zh = "事件偏向結構性輪動或待數據確認，建議觀察美債息與板塊資金流向。"
 
     return {
         "title": title.strip(),
@@ -384,14 +384,14 @@ def fetch_global_macro_overview(
 
     score = max(5, min(95, int(round(score))))
     if score >= 65:
-        macro_verdict = "全球宏觀順風 · 可維持積極多頭配置"
-        macro_action = "美股指數與流動性指標健康，優先部署雙引擎共振與 Stage 2 突破領漲股，風險配額維持 1.0x。"
+        macro_verdict = "全球宏觀順風"
+        macro_action = "留意指數升勢能否獲更多股份及成交量支持。"
     elif score >= 42:
-        macro_verdict = "宏觀震盪拉鋸 · 精選高護城河並減半倉位"
-        macro_action = "利率或波動率干擾增加，建議總曝險控制在 55% 以內，以高 ROIC 折價價值股搭配緊湊止損。"
+        macro_verdict = "宏觀震盪拉鋸"
+        macro_action = "留意利率與波動率變化如何影響估值。"
     else:
-        macro_verdict = "宏觀逆風防禦 · 啟動資本保全與現金優先"
-        macro_action = "大市跌破關鍵均線、寬度轉弱或利率／VIX 承壓，嚴格執行 SHIELD 20% 防守上限，切勿逆勢重倉追高。"
+        macro_verdict = "宏觀逆風防禦"
+        macro_action = "留意市場寬度、指數均線及波動率有否同步轉弱。"
 
     res = {
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

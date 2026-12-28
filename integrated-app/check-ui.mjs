@@ -357,7 +357,7 @@ function mockClose(w, side) {
   })
   const a=meta.full_market_audit
   Object.assign(a,{market_signal:signal,market_side:side,quote_reference_session:day,
-    ranking_ready:true,entry_ready:false,session_confirmed:true,intraday:null,
+    ranking_ready:true,entry_ready:false,eligible_reports:1,session_confirmed:true,intraday:null,
     strategy_candidates:{side,day,by_mode:{
       VALUE:['HIGH','RISK','OLD','EXIT','TRIM','PREF-PH'],VALUE_MOMENTUM:['HIGH'],
       BLEND_FIXED:['MED','LOW'],BLEND_FULL:['MED','LOW'],BLEND_CASH:['MED','LOW'],
@@ -368,6 +368,7 @@ function mockClose(w, side) {
       quote_date:t==='OLD'?'2000-01-01':day,gate:'PASS',quote_hold:t==='STALE',
       financial_hold:t==='PENDING',trade_hold:t==='BAD',supplement:t==='LAG'?'extra':null,
       regime_hold:false,defensive_ok:t!=='RISK',action:t==='EXIT'?'EXIT_OVERVALUED_FULL':t==='TRIM'?'TRIM_50_PERCENT':'HOLD_MONITOR',
+      spread_verified:t==='HIGH',cost_source:t==='HIGH'?'TIMED':'ASSUMPTION',
       research_action:['RISK','HIGH'].includes(t)?'STRONG_BUY':undefined,
       res_score:({RISK:78,HIGH:77,MED:68,LOW:94})[t]||56,sector:'Tech',rs:65,mcap:2000000000}}
   }
@@ -1665,4 +1666,105 @@ test('the scan lookup accepts only published listing aliases and keeps different
   assert.deepEqual(priorityCodes(d),['HIGH'])
   assert.deepEqual(calls.map(x=>x.path),['/snapshot'])
   assert.deepEqual(errors,[])
+})
+
+test('unverified stock reports retain warnings but suppress cached orders, chart overlays and sizing',async t=>{
+  const {w,d,el,calls,errors}=await simulate()
+  t.after(()=>w.close())
+  const audit=mockClose(w,'BULL')
+  setPublishedClock(w)
+  audit.entry_ready=true
+  const stock=w.__STOCKS__.KLAC
+  const verified={quote_date:w.__META__.as_of_date,quote_hold:false,gate:'PASS',financial_hold:false,
+    spread_verified:true,cost_source:'TIMED',trade_hold:false,regime_hold:false,supplement:null,
+    execution_hold:false,action:'STRONG_BUY',research_action:null,quad:'VALUE_BUY_ZONE',dollar_volume:1e9,
+    price:30,pivot:30,low:28,stop:27,atr14:1,iv_base:56}
+  const stage=el('jarvis-scroll')
+  Object.assign(stock.res,{steps:['立即 100% 清倉'],memo:'報告摘要\n立即減半',hh:'建議持股一年'})
+  const report=(patch={})=>{
+    Object.assign(stock.row,verified,patch)
+    el('nav-stock').click();el('dd-sub-biz').click()
+    assert.equal(el('dd-select').value,'KLAC')
+  }
+  const restricted=reason=>{
+    assert.match(stage.textContent,/只供研究/)
+    assert.doesNotMatch(stage.textContent,/立即減半|立即 100% 清倉|建議買入區|建議持股一年/)
+    el('dd-sub-plan').click()
+    assert.match(el('plan-hold').textContent,reason)
+    assert.equal(el('tp-eq'),null)
+    assert.doesNotMatch(stage.textContent,/完整執行步驟|建議買入區|加入本機持倉|立即 100% 清倉/)
+    el('dd-sub-chart').click()
+    assert.doesNotMatch(stage.textContent,/清倉|減半|強買|買入限/)
+    assert.equal(d.querySelector('svg [stroke="#ff3b5c"][stroke-dasharray="5 3"]'),null)
+  }
+  report({gate:'REJECTED_TRAP',quote_hold:true,action:'EXIT_FUNDAMENTAL_BREAK',quad:'FORENSIC_VETO'})
+  assert.match(stage.textContent,/財報風險規則否決/)
+  restricted(/報價待核實/)
+  report({trade_hold:true,action:'TRIM_50_PERCENT'});restricted(/交易成本或流動性待核實/)
+  report({spread_verified:false});restricted(/買賣差價未核實/)
+  report({financial_hold:true});restricted(/財報或披露日期待核實/)
+  report({quote_date:'1999-01-02'});restricted(/報價待核實/)
+  audit.entry_ready=false
+  report();restricted(/市場交易條件未確認/)
+  audit.entry_ready=true
+  stock.res.steps=['核對模型']
+  report()
+  el('dd-sub-plan').click()
+  assert.ok(el('tp-eq'))
+  assert.match(stage.textContent,/核對模型/)
+  w.Date.now=()=>Date.parse('2026-12-16T01:31:00Z')
+  w.dispatchEvent(new w.Event('pageshow'))
+  assert.match(el('plan-hold').textContent,/掃描時間或資料待核實/)
+  assert.equal(calls.filter(c=>c.path==='/read').length,0)
+  assert.deepEqual(errors,[])
+})
+
+test('a completed ranking can have zero executable reports without losing the research list',async t=>{
+  const {w,d,el,errors}=await simulate()
+  t.after(()=>w.close())
+  const audit=mockClose(w,'BULL')
+  const receipt=setPublishedClock(w)
+  audit.entry_ready=true
+  el('nav-scan').click()
+  const picks=priorityCodes(d)
+  assert.ok(picks.includes('HIGH'))
+  assert.match(el('priority-route').textContent,/須另核對倉位風險/)
+  receipt.entry_ready=false
+  el('nav-scan').click()
+  assert.match(el('priority-route').textContent,/只供觀察/)
+  receipt.entry_ready=true
+  audit.eligible_reports=0
+  el('nav-scan').click()
+  assert.match(el('priority-route').textContent,/只供觀察/)
+  assert.deepEqual(priorityCodes(d),picks)
+  audit.eligible_reports=1
+  w.__STOCKS__.HIGH.row.spread_verified=false
+  el('nav-scan').click()
+  assert.match(el('priority-route').textContent,/只供觀察/)
+  assert.deepEqual(priorityCodes(d),picks)
+  assert.deepEqual(errors,[])
+})
+
+test('private reconciliation is local, unsigned fees need exact buy or sale settlement',async(t)=>{
+ const {w,el,calls,errors}=await simulate('#futu')
+ t.after(()=>w.close())
+ el('accounts').click();await wait()
+ el('portfolio').requestSubmit();await wait()
+ const root=el('portfolioData')
+ assert.match(root.textContent,/唯讀查詢完成/)
+ const form=root.querySelector('article details form')
+ const before=calls.length
+ const fill=(q,p,n,f)=>{
+   ;[q,p,n,f].forEach((value,i)=>form.querySelectorAll('input')[i].value=value)
+   form.dispatchEvent(new w.Event('input',{bubbles:true}))
+   return form.nextElementSibling.textContent
+ }
+ assert.match(fill(2,100,201,''),/待核/)
+ assert.match(fill(2,100,201,2),/唔相符/)
+ assert.match(fill(2,100,201,1),/實付 US\$100.5000/)
+ form.querySelector('select').value='sell'
+ assert.match(fill(2,100,199,1),/實收 US\$99.5000/)
+ assert.equal(calls.length,before)
+ assert.ok(!w.localStorage.getItem('jarvis_user_portfolio_v3'))
+ assert.deepEqual(errors,[])
 })

@@ -14,15 +14,29 @@ $('notify').onclick=async()=>{
  localStorage.setItem('jarvisV6alert','yes');label();notice('已開啟本頁通知')
  }catch{notice('此瀏覽器未允許桌面通知，請使用 ChatGPT 推送')}
 }
-function render(s){
+function reconcile(s,scan){
+ const latest=s.reports[0]
+ const day=scan?.session
+ const valid=/^\d{4}-\d{2}-\d{2}$/.test(day)&&scan.expected_session===day
+ const report=valid&&s.reports.find(r=>r.id===day+'-CLOSE'&&r.session==='CLOSE'&&r.date===day)
+ const current=valid&&Number.isFinite(Date.parse(scan.next_at))&&Date.now()<Date.parse(scan.next_at)+45*60000
+ const synced=current&&report&&latest===report
+ const is712=report&&/\bV?7\.12\b/i.test(report.model||'')
+ txt('delivery',valid?'GitHub 收市日 '+day+' · '+(report?'日誌有同日收市紀錄':'未見同日收市紀錄')+(current?'':' · 更新逾時或待核'):'市場快照未能核對。')
+ const ai=scan?.models
+ txt('models',(ai?.live_response===true&&ai.provider?'大市簡報 '+ai.provider+' · 香港 '+hk(ai.generated_at):'大市模型回覆待核')+'。'+(is712?'同日報告標示 V7.12。':'未核實同日 V7.12 報告。')+'大市簡報唔代表已完成雙模型覆核。')
+ return !!(synced&&scan.ready===true&&scan.entry_ready===true)
+}
+function render(s,scan){
+ const current=reconcile(s,scan)
  const latest=s.reports[0],r=latest||{}
  txt('session',latest?r.date+'　'+sessions[r.session]:'V6.2　等待報告')
  txt('time',latest?'香港 '+hk(r.updated):'')
  txt('status',r.status||'')
- txt('action',r.action||'尚未收到正式報告')
- txt('reason',r.reason||'第一份報告寫入後會自動更新。')
- txt('next',r.next||'等待可核實資料')
- txt('allocation',r.allocation||'此比例只適用於新增投資資金。')
+ txt('action',!latest?'尚未收到正式報告':current?'已核對同日收市紀錄':'只供查閱歷史紀錄')
+ txt('reason',latest?'原文及風險提示見下方開市與收市紀錄。':'第一份報告寫入後會自動更新。')
+ txt('next',current?'交易前須獨立核實持倉、費用及即時報價。':'等待可核實資料')
+ txt('allocation',current&&r.allocation?r.allocation:'未核實現行配置，請勿沿用歷史比例。')
  $('context').replaceChildren(node('h2','市場與風險'))
  for(const [k,t] of Object.entries({market:'市場',risk:'風險',model:'模型',events:'焦點',review:'預測覆盤'}))if(r[k])$('context').append(node('p',t+'　'+r[k]))
  if(!r.market)$('context').append(node('p','等待市場數據'))
@@ -44,7 +58,9 @@ async function refresh(){
  if(loading)return
  loading=true
  try{
- const res=await fetch('/api/v6',{cache:'no-store'})
+ const [res,scan]=await Promise.all([fetch('/api/v6',{cache:'no-store'}),
+   fetch('/scan-status.json',{cache:'no-store',signal:AbortSignal.timeout(7000)})
+    .then(r=>r.ok?r.json():null).then(data=>data?.format===1?data.scan:null).catch(()=>null)])
  if(!res.ok)throw Error()
  const s=await res.json()
  const r=s.reports[0],last=localStorage.getItem('jarvisV6seen')
@@ -53,13 +69,14 @@ async function refresh(){
   if(alerts())try{new Notification('Jarvis · '+sessions[r.session]+'已更新',{tag:'jarvis-v6-'+r.id,body:'開啟私人日誌查看詳情'})}catch{}
  }
  if(r)localStorage.setItem('jarvisV6seen',r.id)
- state=s;render(s);txt('error','');$('add').disabled=!s.reports.length
+ state=s;render(s,scan);txt('error','');$('add').disabled=!s.reports.length
  }catch{txt('error','無法同步。請檢查登入或網絡，舊資料只供參考。');$('add').disabled=true}
  finally{loading=false}
 }
 $('reload').onclick=refresh
 const form=$('trade'),f=form.elements
 function estimate(){
+ if(f.fee.value===''){txt('estimate','費用未填，請按成交單核實。');return}
  const n=Number(f.qty.value)*Number(f.price.value)*Number(f.direction.value)+Number(f.fee.value)
  txt('estimate',(n<0?'預計收回 ':'預計支出 ')+usd(Math.abs(n)))
 }

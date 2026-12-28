@@ -63,3 +63,5 @@
 #broker-panel #disconnect{padding-top:12px;border-top:1px solid var(--line)}
 #broker-panel #disconnect button{color:#ffabb5;background:#301e2d;border-color:#63404d}
 #broker-panel #connect button{min-height:46px}
+#broker-panel .holding form label{display:grid;grid-template-columns:minmax(6rem,1fr) minmax(0,1.4fr);align-items:center;gap:.5rem;font-size:.94rem}
+#broker-panel .holding form input{width:100%;min-width:0}

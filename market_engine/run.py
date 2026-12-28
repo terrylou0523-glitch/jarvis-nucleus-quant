@@ -283,7 +283,20 @@ def receipt(row, folder, output):
     print(row['slot'].lower() + '_receipt=' + name, file=output)
 
 
-def execute(tasks, clock, folder=None, output=None):
+def retry_research(day, delay=time.sleep):
+    """One bounded recovery for a failed source. Never mix partial snapshots."""
+    try:
+        result = research(day)
+    except (OSError, TimeoutError):
+        result = None
+    if result is not None and not result.get("missing"):
+        return result
+    print("V62_RETRY source incomplete, retrying the same session once")
+    delay(35)
+    return research(day)
+
+
+def execute(tasks, clock, folder=None, output=None, recover=False):
     started = clock()
     failed = False
     results = {}
@@ -295,7 +308,7 @@ def execute(tasks, clock, folder=None, output=None):
             day = pd.Timestamp(item['asof'])
             if day not in results:
                 try:
-                    data = research(day)
+                    data = retry_research(day) if recover else research(day)
                     if data['asof'] != item['asof']:
                         raise ValueError('wrong session')
                     if not isinstance(data['missing'], list):
@@ -344,7 +357,7 @@ if __name__ == '__main__':
     if sys.argv[1] == '--execute':
         path = Path(sys.argv[2])
         with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-            failed = execute(json.loads(path.read_text()), now_et, path.parent, output)
+            failed = execute(json.loads(path.read_text()), now_et, path.parent, output, recover=os.getenv('GITHUB_EVENT_NAME')=='schedule')
             # Upload each valid outcome before failing a mixed run.
             print('failed=' + str(failed).lower(), file=output)
     elif len(sys.argv) == 4 and sys.argv[2] == '--prepare':

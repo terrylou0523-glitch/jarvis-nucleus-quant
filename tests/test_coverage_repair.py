@@ -184,3 +184,94 @@ def test_reviewed_statements_are_not_backdated_and_require_a_close_recheck():
         assert not eligible(item,dict(issuer, reports=[report,[item["end"],session,"10-K"]]),session)
         assert not eligible(item,{},session)
         assert not eligible(item,issuer,DAY)
+
+
+def test_non_results_reviews_require_exact_accessions_and_new_close():
+    from app.disclosures import load_pack
+    from app.interim_review import FILE
+
+    old, _ = load_pack(DAY, {})
+    session = "2026-12-28"
+    packet = json.loads(FILE.read_text())
+    companies, _ = load_pack(session, {})
+    seed = json.loads(filing_snapshot.SEED.read_text())["records"]
+    assert packet["records"]
+    for t, record in packet["records"].items():
+        assert not old[t].get("interim_review")
+        item = companies[t]
+        assert item["rows"] == old[t]["rows"]
+        assert item["interim_review"]["observed"] == session
+        filings = record["filings"]
+        direct = dict(seed[t], checked=session,
+                      events=[[f["filed"], "6-K"] for f in filings],
+                      event_accessions=[f["accession"] for f in filings])
+        assert eligible(item, direct, session)
+        assert not eligible(item, direct, DAY)
+        assert not eligible(item, seed[t], session)
+        assert not eligible(item, dict(direct, cik=0), session)
+        assert not eligible(item, dict(direct, event_accessions=["wrong"] * len(filings)), session)
+        assert not eligible(item, dict(direct, events=[]), session)
+        assert not eligible(item, dict(direct, reports=[[item["end"], session, "20-F"]]), session)
+        assert not eligible(item, dict(direct, events=direct["events"] + [[session, "6-K"]],
+                                       event_accessions=direct["event_accessions"] + ["new"]), session)
+        indexed = dict(seed[t], checked=session, index_sha256="verified")
+        assert eligible(item, indexed, session)
+        assert not eligible(item, dict(indexed, submissions_sha256="other"), session)
+    assert "OPRA" not in packet["records"]  # latest period no longer matches
+
+
+def test_refresh_preserves_6k_accessions_through_daily_filter(tmp_path, monkeypatch):
+    from app import filing_index
+
+    submitted = {"cik": 123, "tickers": ["NEW1"], "filings": {"recent": {
+        "form": ["6-K", "6-K", "6-K", "20-F"],
+        "reportDate": ["", "", "", "2026-06-30"],
+        "filingDate": ["2026-12-29", "2026-12-23", "2026-12-23", "2026-08-31"],
+        "accessionNumber": ["future", "first", "second", "annual"],
+    }}}
+    monkeypatch.setattr(filing_index, "history_dir", lambda: tmp_path)
+    monkeypatch.setattr(filing_index, "pace", lambda: None)
+    monkeypatch.setattr(filing_index, "download", lambda *args: json.dumps(submitted))
+    issuer = filing_index.refresh_index(["NEW1"], {"NEW1": 123}, "2026-12-28")["NEW1"]
+    assert issuer["event_accessions"] == ["first", "second"]
+    assert issuer["events"] == [["2026-12-23", "6-K"]] * 2
+
+
+def test_review_receipts_and_same_day_accessions_are_required():
+    from app.interim_review import valid_receipt
+    from app.disclosures import load_pack
+
+    def valid(stamp):
+        return valid_receipt(dict(observed=stamp, sha256="a"*64), DAY)
+
+    assert valid("2026-12-24T17:59:59+00:00")
+    assert not valid("2026-12-24T17:59:59")
+    assert not valid("2026-12-24T18:00:00+00:00")  # early close
+    assert not valid("2026-12-24T01:00:00+00:00")  # prior ET day
+    assert not valid("invalid")
+    session = "2026-12-28"
+    companies, _ = load_pack(session, {})
+    item = companies["BAP"]
+    proof = item["interim_review"]
+    assert proof["dates"][-1] == item["observed"]
+    issuer = dict(cik=item["cik"], checked=session, reports=[["2025-12-31", "2026-03-31", "20-F"]],
+                  events=[[day, "6-K"] for day in proof["dates"][:-1]],
+                  event_accessions=proof["accessions"][:-1])
+    assert not eligible(item, issuer, session)
+    assert "interim_review" not in companies["NMR"]
+
+
+def test_issuer_probes_keep_priority_and_deduplicate(monkeypatch, tmp_path):
+    from app import filing_index
+
+    calls = []
+    priority = ["ZZTOP1", "YYY2", "ZZTOP1", "AAA3", "BBB4", "AAA5"]
+    ciks = dict(zip(dict.fromkeys(priority), range(101, 106)))
+    def no_reply(cik, *_):
+        calls.append(cik)
+        return []
+
+    monkeypatch.setattr(filing_index, "history_dir", lambda: tmp_path)
+    monkeypatch.setattr(filing_index, "filing_dates", no_reply)
+    filing_index.refresh_index(priority, ciks, "2026-12-28")
+    assert calls == [101, 102, 103, 104]

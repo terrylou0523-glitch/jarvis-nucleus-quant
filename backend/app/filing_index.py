@@ -10,6 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from app.edgar_daily import confirm_unchanged
+from app.filing_snapshot import EVENTS, merge_snapshot
 from app.market_policy import history_dir
 from app.public_sources import download
 
@@ -34,14 +35,14 @@ def filing_dates(cik, ticker=None, stop=None, events=None):
                 f"https://data.sec.gov/submissions/CIK{int(cik):010d}.json", 6000000
             )
         )
-        if ticker and ticker not in payload.get("tickers", []):
+        if int(payload["cik"]) != int(cik) or (ticker and ticker not in payload.get("tickers", [])):
             return []
         rows = payload["filings"]["recent"]
         if events is not None:
             events.extend(
                 [day, form]
                 for day, form in zip(rows["filingDate"], rows["form"])
-                if day and form in {"6-K", "10-Q/A", "10-K/A", "20-F/A", "40-F/A"}
+                if day and form in EVENTS
             )
         return [
             [end, day, form]
@@ -72,6 +73,7 @@ def refresh_index(tickers, ciks, day):
         for t, item in data.items()
         if t not in ciks or str(item["cik"]).lstrip("0") == str(ciks[t]).lstrip("0")
     }
+    merge_snapshot(data, tickers, ciks, day)
     todo = [
         t
         for t in sorted(tickers)

@@ -7,34 +7,71 @@ on:
     inputs:
       slot:
         type: choice
-        options: [CHECK, OPEN, EARLY, CLOSE]
+        options: [CHECK, AUTO, OPEN, EARLY, CLOSE]
         default: CHECK
         required: true
   schedule:
+    # Wake-ups only. An old cron event must never select today's session by label.
     - cron: '31,51 9 * * 1-5'
       timezone: America/New_York
-    - cron: '3,23 13 * * 1-5'
+    - cron: '11,41 10-12,14-15 * * 1-5'
       timezone: America/New_York
-    - cron: '3,23 16 * * 1-5'
+    - cron: '3,23,43 13,16 * * 1-5'
       timezone: America/New_York
+    - cron: '17 17-23 * * 1-5'
+      timezone: America/New_York
+    # Friday's and pre-holiday breadth may only be published the next day.
+    - cron: '37 1,5,8,22 * * 2-6'
+      timezone: America/New_York
+
 permissions:
+  actions: read
   contents: read
+concurrency:
+  group: v62-market-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   market:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: market_engine
           persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - run: python -m pip install -r market_engine/requirements.txt
-      - name: Run market engine
+      - name: Check calendar and read trusted receipts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLOT: ${{ inputs.slot || (github.event_name == 'schedule' && 'AUTO') || 'CHECK' }}
+        run: python market_engine/run.py "$SLOT" --prepare "$RUNNER_TEMP/v62-plan.json"
+      - name: Calculate due slots without repository credentials
+        id: research
         env:
           OPENBLAS_NUM_THREADS: '1'
-          SLOT: ${{ inputs.slot || (github.event.schedule == '31,51 9 * * 1-5' && 'OPEN') || (github.event.schedule == '3,23 13 * * 1-5' && 'EARLY') || (github.event.schedule == '3,23 16 * * 1-5' && 'CLOSE') || 'CHECK' }}
-        run: python market_engine/run.py "$SLOT"
+        run: python market_engine/run.py --execute "$RUNNER_TEMP/v62-plan.json"
+      # A missed OPEN must not discard a valid CLOSE in the same run, or vice versa.
+      - name: Record OPEN outcome
+        if: ${{ !cancelled() && steps.research.outputs.open_receipt != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.research.outputs.open_receipt }}
+          path: ${{ runner.temp }}/${{ steps.research.outputs.open_receipt }}.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Record completed CLOSE
+        if: ${{ !cancelled() && steps.research.outputs.close_receipt != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.research.outputs.close_receipt }}
+          path: ${{ runner.temp }}/${{ steps.research.outputs.close_receipt }}.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Fail late, missed or incomplete research
+        if: ${{ steps.research.outputs.failed == 'true' }}
+        run: exit 1

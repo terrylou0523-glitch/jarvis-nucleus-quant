@@ -21,7 +21,7 @@ import yfinance as yf
 from app.providers.external_api_provider import FMPProvider
 from app.market_policy import fair_queue, history_dir, coverage, waiting_counts, reference_for_day, MIN_COVERAGE
 from app.filing_index import reconcile_dates, refresh_index, supplement_filing
-from app.market_input_cache import MarketInputCache
+from app.market_input_cache import MarketInputCache, current_statement, verified_replacement
 from app.screen_metadata import closing_extreme, snapshot as quote_snapshot
 from app.disclosures import eligible, load_pack, replace_statements, evidence as disclosure_evidence, fund_score
 from app.listing_directory import listed_equities, listing_aliases
@@ -816,6 +816,11 @@ def _ingest_live_market_batch(
         collect(limited[1:],2)
         limited=[t for t,reason in failures.items() if reason=="RATE_LIMITED_RETRY"]
     exhausted=any(reason=="RATE_LIMITED_RETRY" for reason in failures.values())
+    services.stats["reviewed_submissions"] = sum(
+        bool(filings.get(t, {}).get("submissions_sha256"))
+        and filings[t].get("checked") == session for t in tickers
+    )
+    retry = []
     for t,result in accepted.items():
         if session:
             latest_periods[t]=reconcile_dates(result,filings.get(t,{}),session)
@@ -831,13 +836,32 @@ def _ingest_live_market_batch(
                 last["market_cap"]=listed["market_cap"]
                 supplements[t]["listed_units"]=round(last["market_cap"]/last["close_price"])
                 supplements[t]["reported_diluted"]=item["rows"][0]["shares_diluted"]
-            if not exhausted and t in reused and t not in supplements and latest_periods[t] and (date.fromisoformat(latest_periods[t])-date.fromisoformat(max(r["period_end_date"] for r in result.financials_pit))).days>7:
-                updated,exhausted=fetch(t)
-                if (updated.success and updated.financials_pit and updated.daily_bars and updated.daily_bars[-1]["trade_date"]==session
-                    and max(r["period_end_date"] for r in updated.financials_pit)>max(r["period_end_date"] for r in result.financials_pit)):
-                    result=updated
-                    reconcile_dates(result,filings.get(t,{}),session)
-                    reused.pop(t)
+            if (not exhausted and t in reused and t not in supplements
+                    and not current_statement(result, session, latest_periods[t])):
+                retry.append(t)
+
+    # Refresh only incomplete inputs, with the same budgets and throttle as new requests.
+    # A failed or stale refresh must never overwrite an accepted price or remove a hold.
+    if retry:
+        def keep_improvement(new):
+            nonlocal count
+            t = new.ticker
+            if t not in reused or not usable(new):
+                return
+            reconcile_dates(new, filings.get(t, {}), session)
+            if verified_replacement(accepted[t], new, session, latest_periods[t]):
+                count += len(new.daily_bars) - len(accepted[t].daily_bars)
+                accepted[t] = new
+                reused.pop(t)
+                services.stats["statement_repaired"] += 1
+
+        retry.sort(key=lambda t: (-waiting.get(t, 0), t))
+        deferred = collect_batches(retry, 3, fetch, keep_improvement, services)
+        services.stats["statement_retried"] = len(retry) - len(deferred)
+        exhausted = exhausted or bool(deferred) or bool(services.rows["Yahoo"]["limited"])
+
+    for t,result in accepted.items():
+        if session:
             from app.filing_index import restore_annual_rows
             recovered=[] if t in supplements else restore_annual_rows(result,annual_repairs.get(t,{}))
             if recovered:restored[t]=recovered

@@ -119,6 +119,10 @@ def receipt(meta, trigger, prior, attempt, expected_close):
         "session": meta["as_of_date"],
         "expected_session": expected_close,
         "ready": bool(ready),
+        "coverage": {name:{k: g[k] for k in ("companies", "company_scored", "count", "scored", "remaining") if k in g}
+                     for name, g in a.get("groups", {}).items()},
+        "unscored": {k:v for k,v in a.get("qualified_outcomes", {}).items() if k != "SCORED"},
+        "filing_checks": a.get("service_report", {}).get("stats", {}).get("filing_checks"),
         "trigger": trigger,
         "last_ready_start": iso(start) if ready else old.get("last_ready_start"),
         "last_ready_at": iso(end) if ready else old.get("last_ready_at"),

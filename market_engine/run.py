@@ -1,5 +1,7 @@
 """Read-only market calculations. No broker, account or journal access."""
 import datetime as dt
+import hashlib, io, math, subprocess
+from urllib.request import Request, urlopen
 import concurrent.futures, json, sys, tempfile, os, time
 from pathlib import Path
 import exchange_calendars as xc
@@ -46,7 +48,6 @@ def read(fn,key):
 def fill_last(symbol,t,day):
     """Add only a missing final session, after checking the adjacent prices."""
     import re
-    from urllib.request import urlopen, Request
     url='https://stockanalysis.com/etf/'+symbol.lower()+'/history/'
     with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0 (V6 public research)'}),timeout=18) as response:
         html=response.read(3000000).decode()
@@ -104,36 +105,250 @@ def compute(day):
                 t=fill_last(symbol,t,day)
                 result[symbol+'_last_source']='Stock Analysis'
             if len(t)<200 or t.index[-1]!=day:raise ValueError('stale')
+            if not t.tail(200).index.equals(cal.sessions_in_range(cal.session_offset(day,-199),day)):
+                raise ValueError('missing ETF session')
+            if not all(math.isfinite(v) and v>0 for v in t.tail(200).close):
+                raise ValueError('invalid ETF prices')
+            bars=t.tail(63)
+            if not ((bars.low>0)&(bars.low<=bars.close)&(bars.close<=bars.high)&(bars.high<100000)).all():
+                raise ValueError('invalid ETF bars')
             tech=m.tech(t)
             result[symbol]={k:tech[k] for k in ('MA20/50/200','價格行為','Fibo 38.2/50/61.8')}
         except (OSError,ValueError,KeyError,IndexError):result['missing'].append(symbol)
     try:
-        t=pd.read_csv('cache/breadth_detail.csv',index_col=0,parse_dates=True)
-        result['breadth_pct']=[round(float(t.loc[day,k])*100,2) for k in ('Breadth_Index_Raw','Breadth_50_Index_Raw')]
-    except (OSError,ValueError,KeyError):result['missing'].append('breadth')
+        result['breadth_pct'], result['breadth_source'] = breadth(day)
+    except (OSError, ValueError, KeyError, TypeError):
+        result['missing'].append('breadth')
     return result
 
-if __name__=='__main__':
-    check()
-    slot=sys.argv[1]
-    now=dt.datetime.now(m.ET)
-    if slot=='CHECK':
-        day=cal.date_to_session(pd.Timestamp(now.date()),direction='previous')
-        if now < cal.session_close(day):day=cal.previous_session(day)
+
+def breadth_values(raw, day):
+    table = pd.read_csv(io.BytesIO(raw), index_col='Date', parse_dates=True)
+    if not table.index.is_unique or not table.index.is_monotonic_increasing:
+        raise ValueError('ambiguous breadth sessions')
+    values = [float(table.loc[day, col]) for col in ('Breadth_Index_Raw', 'Breadth_50_Index_Raw')]
+    if not all(0 <= value <= 1 for value in values):
+        raise ValueError('invalid breadth')
+    return [round(100 * value, 2) for value in values]
+
+
+def fetch_public(url):
+    with urlopen(Request(url, headers={'Cache-Control': 'no-cache'}), timeout=15) as response:
+        return response.read(15_000_000)
+
+
+def breadth(day):
+    try:
+        return breadth_values(Path('cache/breadth_detail.csv').read_bytes(), day), 'daily CSV'
+    except (OSError, ValueError, KeyError, TypeError):
+        # The same publisher may have deployed the new CSV since our first GET.
+        # Never infer a missing date from a different day or an aggregate summary.
+        url = m.SOURCES['breadth_detail.csv']
+        manifest = json.loads(fetch_public(url.rsplit('/', 1)[0] + '/validation.json'))
+        if (manifest['status'] != 'PASS' or
+                manifest['latest_market_date'] != manifest['expected_market_date'] or
+                dt.date.fromisoformat(manifest['latest_market_date']) < day.date()):
+            raise ValueError('breadth publication not ready')
+        digest = manifest['sha256']['market_breadth_data.csv']
+        if not isinstance(digest, str) or len(digest) != 64 or not all(c in '0123456789abcdef' for c in digest):
+            raise ValueError('invalid breadth digest')
+        raw = fetch_public(url + '?revision=' + digest)
+        if hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError('breadth revision mismatch')
+        return breadth_values(raw, day), 'verified daily CSV refresh'
+
+
+def due(now, slot):
+    """Choose by actual XNYS wall time. A delayed cron is only a wake-up."""
+    now = now.astimezone(m.ET)
+    today = pd.Timestamp(now.date())
+    latest = cal.date_to_session(today, direction='previous')
+    end = cal.session_close(latest).tz_convert(m.ET)
+    closed = latest if now >= end else cal.previous_session(latest)
+    if slot == 'CHECK':
+        return [task(closed, 'CHECK', closed, now)]
+    if slot not in ('AUTO', 'OPEN', 'CLOSE', 'EARLY'):
+        raise ValueError('unknown slot')
+    if slot == 'OPEN' and latest != today:
+        raise ValueError('outside requested XNYS session')
+    tasks = []
+    start = cal.session_open(latest).tz_convert(m.ET)
+    if slot in ('AUTO', 'OPEN') and now >= start + dt.timedelta(minutes=1):
+        if latest == today or now - end <= dt.timedelta(hours=36):
+            tasks.append(task(latest, 'OPEN', cal.previous_session(latest), start + dt.timedelta(minutes=1)))
+    close_time = cal.session_close(closed).tz_convert(m.ET)
+    close_trigger = close_time + dt.timedelta(minutes=3)
+    if slot == 'AUTO':
+        close_due = close_trigger <= now <= close_time + dt.timedelta(hours=36)
     else:
-        day=plan(now,slot)
-    if day is None:
-        print('Outside matching NYSE session. No signal.')
-        sys.exit()
-    with tempfile.TemporaryDirectory() as work:
-        os.chdir(work)
-        Path('cache').mkdir()
-        with concurrent.futures.ThreadPoolExecutor(4) as pool:list(pool.map(download,m.SOURCES))
-        row=compute(day)
-        row['id']=str(day.date())+'-CHECK' if slot=='CHECK' else str(now.date())+'-'+('OPEN' if slot=='OPEN' else 'CLOSE')
-        row['status']='partial' if row['missing'] else 'complete'
-        line=json.dumps(row,ensure_ascii=False,allow_nan=False)
-        print('V62_RESULT '+line)
-        if os.getenv('GITHUB_STEP_SUMMARY'):
-            with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:f.write('~~~json\n'+line+'\n~~~\n')
-        if row['missing']:sys.exit('Incomplete inputs. Retry required.')
+        close_due = slot in ('EARLY', 'CLOSE') and plan(now, slot) is not None
+    if close_due:
+        tasks.append(task(closed, 'CLOSE', closed, close_trigger))
+    if not tasks and slot != 'AUTO':
+        raise ValueError('outside requested XNYS session')
+    return tasks
+
+
+def task(day, slot, asof, scheduled):
+    return dict(id=f'{day.date()}-{slot}', session=str(day.date()), slot=slot,
+                asof=str(asof.date()), scheduled_et=scheduled.isoformat(timespec='seconds'))
+
+
+def github(path):
+    # gh only sees a fixed repository endpoint. Quote downloads use a separate
+    # step with no GH_TOKEN. A failed receipt lookup must not look like zero hits.
+    repo = os.environ['GITHUB_REPOSITORY']
+    response = subprocess.check_output(
+        ['gh', 'api', f'repos/{repo}/actions/{path}'], timeout=15, stderr=subprocess.DEVNULL)
+    return json.loads(response)
+
+
+def recorded(item):
+    if item['slot'] == 'CHECK':
+        return None
+    outcomes = ['complete', 'late', 'missed'] if item['slot'] == 'OPEN' else ['complete']
+    for outcome in outcomes:
+        name = f"v62-{item['id']}-{outcome}"
+        page = github('artifacts?per_page=100&name=' + name)
+        if page['total_count'] != len(page['artifacts']):
+            raise ValueError('incomplete receipt listing')
+        for artifact in page['artifacts']:
+            if artifact['name'] != name or artifact['expired'] or artifact['size_in_bytes'] <= 0:
+                continue
+            source = artifact.get('workflow_run') or {}
+            if (source.get('head_branch') != 'main' or
+                    str(source.get('head_repository_id')) != os.environ['GITHUB_REPOSITORY_ID']):
+                continue
+            run = github(f"runs/{int(source['id'])}")
+            if (run['path'] == '.github/workflows/v62-market.yml' and
+                    run['event'] in ('schedule', 'workflow_dispatch') and run['head_branch'] == 'main'):
+                # A different slot can have failed the same workflow run.
+                return outcome
+    return None
+
+
+def prepare(now, slot):
+    pending = []
+    for item in due(now, slot):
+        prior = recorded(item)
+        if prior:
+            print(f"V62_DEDUP {item['id']} prior={prior} now={now.isoformat()}")
+            if slot != 'AUTO' and (prior != 'complete' or timing(item, now) == 'missed'):
+                raise ValueError('OPEN was late or missed')
+        else:
+            pending.append(item)
+    return pending
+
+
+def timing(item, finished):
+    if item['slot'] == 'CHECK':
+        return 'check'
+    if item['slot'] == 'OPEN':
+        day = pd.Timestamp(item['session'])
+        if finished >= cal.session_close(day):
+            return 'missed'
+        if finished >= cal.session_open(day) + dt.timedelta(minutes=30):
+            return 'late'
+    scheduled = dt.datetime.fromisoformat(item['scheduled_et'])
+    return 'retry' if finished >= scheduled + dt.timedelta(minutes=20) else 'first_window'
+
+
+def research(day):
+    cwd = Path.cwd()
+    try:
+        with tempfile.TemporaryDirectory() as work:
+            os.chdir(work)
+            Path('cache').mkdir()
+            with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                list(pool.map(download, m.SOURCES))
+            return compute(day)
+    finally:
+        os.chdir(cwd)
+
+
+def emit(row):
+    line = json.dumps(row, ensure_ascii=False, allow_nan=False)
+    label = 'RESULT' if row['status'] == 'complete' else row['status'].upper()
+    print('V62_' + label + ' ' + line)
+    if os.getenv('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+            f.write('~~~json\n' + line + '\n~~~\n')
+
+
+def receipt(row, folder, output):
+    # Only timing and identifiers persist. No quotes, inputs or credentials.
+    keys = ('id', 'asof', 'status', 'scheduled_et', 'started_et', 'finished_et', 'lag_seconds')
+    name = f"v62-{row['id']}-{row['status']}"
+    (folder / (name + '.json')).write_text(json.dumps({k: row[k] for k in keys}))
+    print(row['slot'].lower() + '_receipt=' + name, file=output)
+
+
+def execute(tasks, clock, folder=None, output=None):
+    started = clock()
+    failed = False
+    results = {}
+    if not tasks:
+        print('V62_IDLE no pending session at', started.isoformat())
+    for item in tasks:
+        row = {}
+        if timing(item, started) != 'missed':
+            day = pd.Timestamp(item['asof'])
+            if day not in results:
+                try:
+                    data = research(day)
+                    if data['asof'] != item['asof']:
+                        raise ValueError('wrong session')
+                    if not isinstance(data['missing'], list):
+                        raise ValueError('missing data status')
+                    if not data['missing']:
+                        for key in ('SPYM', 'QQQM', 'breadth_pct', 'weekly', 'month'):
+                            if not data.get(key):
+                                raise ValueError('incomplete result')
+                        if len(data['breadth_pct']) != 2 or not all(0 <= v <= 100 for v in data['breadth_pct']):
+                            raise ValueError('invalid breadth')
+                    json.dumps(data, allow_nan=False)
+                    results[day] = data
+                except Exception as exc:
+                    # Source errors may include request URLs. Report type only.
+                    results[day] = {'missing': ['market'], 'reason': type(exc).__name__}
+            row = results[day].copy()
+        finished = clock()
+        window = timing(item, finished)
+        slot = item['slot']
+        if window == 'missed':
+            row = {}
+            status = 'missed'
+        elif row.get('missing'):
+            status = 'partial'
+        elif window == 'late':
+            status = 'late'
+        else:
+            status = 'complete'
+        scheduled = dt.datetime.fromisoformat(item['scheduled_et'])
+        row.update(item, timing=window, status=status, started_et=started.isoformat(timespec='seconds'),
+                   finished_et=finished.isoformat(timespec='seconds'),
+                   lag_seconds=int((finished - scheduled).total_seconds()))
+        emit(row)
+        failed |= status != 'complete'
+        if slot != 'CHECK' and status != 'partial' and folder is not None:
+            receipt(row, folder, output)
+    return failed
+
+
+def now_et():
+    return dt.datetime.now(m.ET)
+
+
+if __name__ == '__main__':
+    check()
+    if sys.argv[1] == '--execute':
+        path = Path(sys.argv[2])
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+            failed = execute(json.loads(path.read_text()), now_et, path.parent, output)
+            # Upload each valid outcome before failing a mixed run.
+            print('failed=' + str(failed).lower(), file=output)
+    elif len(sys.argv) == 4 and sys.argv[2] == '--prepare':
+        Path(sys.argv[3]).write_text(json.dumps(prepare(now_et(), sys.argv[1])))
+    else:
+        # Local, read-only one-shot calculation. Does not access GitHub.
+        sys.exit(int(execute(due(now_et(), sys.argv[1]), now_et)))

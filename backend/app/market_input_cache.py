@@ -83,3 +83,32 @@ class MarketInputCache:
             return result, saved["captured_at"]
         except (ValueError, KeyError, IndexError, OSError, EOFError, TypeError):
             return None
+
+
+def current_statement(result, session, latest):
+    """Match the scorer's latest available period. A price hit need not be a PIT hit."""
+    eligible = [r for r in result.financials_pit if r.get("available_date")
+                and r["available_date"] <= session and r.get("period_end_date")]
+    if not eligible:
+        return None
+    row = max(eligible, key=lambda r: (r["period_end_date"], r.get("period_type") == "TTM",
+                                       r["available_date"]))
+    end = date.fromisoformat(row["period_end_date"])
+    filed = row.get("filing_date")
+    if (not filed or not row["period_end_date"] <= filed <= row["available_date"]
+            or (date.fromisoformat(session) - end).days > 195
+            or (latest and (date.fromisoformat(latest) - end).days > 7)):
+        return None
+    return row
+
+
+def verified_replacement(old, new, session, latest):
+    """Do not lose the current close or move to an older statement on a failed retry."""
+    if (new.ticker != old.ticker or not new.success or not new.daily_bars
+            or new.daily_bars[-1].get("trade_date") != session
+            or (old.security or {}).get("currency") != (new.security or {}).get("currency")):
+        return False
+    prior = max((r["period_end_date"] for r in old.financials_pit
+                 if r.get("available_date") and r["available_date"] <= session), default="")
+    row = current_statement(new, session, latest)
+    return bool(row and row["period_end_date"] >= prior)

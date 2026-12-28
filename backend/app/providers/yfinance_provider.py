@@ -38,22 +38,37 @@ def _trailing_statements(ticker):
     income = ticker.ttm_income_stmt
     cashflow = ticker.ttm_cash_flow
     matched = income.columns.intersection(cashflow.columns).intersection(balance.columns)
-    if len(matched):
-        return income[matched], balance, cashflow[matched]
-    # Reporters can refresh trailing income before the corresponding balance sheet.
-    income = ticker.quarterly_income_stmt
-    cashflow = ticker.quarterly_cashflow
+    matched = matched.sort_values(ascending=False)
+    original = (income[matched], balance, cashflow[matched])
+    if len(matched) and matched[0] >= balance.columns.max():
+        return original
+    # A valid but stale TTM may coexist with a newer complete quarterly set.
+    try:
+        income = ticker.quarterly_income_stmt
+        cashflow = ticker.quarterly_cashflow
+    except (AttributeError, KeyError, ValueError, OSError):
+        return original
     dates = income.columns.intersection(cashflow.columns).sort_values(ascending=False)
     dates = dates[dates <= balance.columns.max()][:4] if len(balance.columns) else dates[:0]
     if len(dates) != 4 or dates[0] not in balance.columns or any(
         not 70 <= (a - b).days <= 110 for a, b in zip(dates, dates[1:])
     ):
-        return pd.DataFrame(), balance, pd.DataFrame()
+        return original
+    if len(matched) and dates[0] <= matched[0]:
+        return original
     trailing = income[dates].sum(axis=1, min_count=4)
     for field in ("Diluted Average Shares", "Basic Average Shares"):
         if field in trailing:
             trailing[field] /= 4
     flows = cashflow[dates].sum(axis=1, min_count=4)
+    if (not any(pd.notna(trailing.get(k)) and trailing[k] > 0
+                for k in ("Total Revenue", "Operating Revenue"))
+            or not pd.notna(flows.get("Operating Cash Flow"))):
+        return original
+    if len(matched):
+        # Retain valid older periods if a component of the new row fails validation.
+        return (pd.concat([trailing.to_frame(dates[0]), original[0]], axis=1),
+                balance, pd.concat([flows.to_frame(dates[0]), original[2]], axis=1))
     return trailing.to_frame(dates[0]), balance, flows.to_frame(dates[0])
 
 

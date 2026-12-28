@@ -60,6 +60,13 @@ def verified_days(start, day, get):
     issuers = set()
     evidence = []
     directories = {}
+    # SEC announcement 2026-12-15. NYSE traded Dec 24, EDGAR did not.
+    # https://www.sec.gov/submit-filings/edgar-news-announcements/edgar-will-be-closed-dec-24-2026-dec-25-2026
+    closed = {date(2026, 12, 24), date(2026, 12, 25)}
+    while day in closed:
+        day = previous_weekday(day)
+    while start in closed or start >= day:
+        start = previous_weekday(start)
     for target in (day, start):
         url = f"{BASE}/{target.year}/QTR{(target.month - 1) // 3 + 1}/"
         if url not in directories:
@@ -94,6 +101,8 @@ def confirm_unchanged(root: Path, session, todo, data, ciks, get):
     """
     day = date.fromisoformat(session)
     before = previous_weekday(day)
+    if day == date(2026, 12, 28):
+        before = date(2026, 12, 24)  # Last NYSE session before Christmas.
     candidates = {}
     for ticker in todo:
         row = data.get(ticker, {})

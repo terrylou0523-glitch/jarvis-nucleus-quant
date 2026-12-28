@@ -244,6 +244,13 @@ def seal_release(candidate, previous):
         f"{len(rows)} reports · session {scan['session']} · ranking ready {scan['ready']}. "
         f"Attempt {scan['attempt']} · catch-up {scan['catch_up']} · completed {scan['completed_at']}."
     )
+    if not scan["ready"]:
+        print("::warning::Market scan incomplete. Ranking remains on hold.")
+        for name, counts in scan.get("coverage", {}).items():
+            report(f"{name} · {counts['scored']}/{counts['count']} · "
+                   f"companies {counts['company_scored']}/{counts['companies']} · "
+                   f"still needed {counts.get('remaining', '?')}.")
+        report(f"Outstanding inputs {scan.get('unscored', {})}.")
     return result
 
 

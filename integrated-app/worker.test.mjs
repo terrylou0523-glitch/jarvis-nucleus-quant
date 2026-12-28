@@ -72,6 +72,60 @@ function mcp(override={}) {
  return calls
 }
 test.afterEach(()=>globalThis.fetch=real)
+const sweepURL='/api/sweep/quotes'
+const quoteRows=()=>Array.from({length:6100},(_,i)=>({symbol:'T'+i,lastsale:'$185.35',volume:'123',marketCap:'52180069522.00'}))
+test('manual sweep fetches one fixed public list without cookies or account identity, never dates undated quotes',async()=>{
+ const rows=quoteRows()
+ rows[0]={symbol:' BRK/B ',lastsale:'$1,234.50',volume:'1,000',marketCap:'N/A',name:'unneeded'}
+ rows[1]={symbol:'ABC^P',lastsale:'$0.153',volume:'1.5',marketCap:'0'}
+ rows[2].lastsale='$0'
+ rows[3].lastsale='125.31junk'
+ rows[4].symbol='__proto__'
+ rows[5].volume='0'
+ let calls=0
+ globalThis.fetch=async(url,opts)=>{
+   calls++
+   assert.equal(url,'https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=0&offset=0&download=true')
+   assert.deepEqual(opts.headers,{'User-Agent':'Jarvis Research US Daily Scanner/1.0',Accept:'application/json'})
+   assert.equal(opts.redirect,'manual')
+   assert.equal(opts.cache,'no-store')
+   assert.ok(opts.signal instanceof AbortSignal)
+   assert.equal(opts.body,undefined)
+   return Response.json({data:{asOf:calls===1?null:'2026-12-24',rows},status:{rCode:200}})
+ }
+ const r=await run(sweepURL+'?symbol=secret&url=other',null,'sensitive=cookie')
+ assert.equal(r.status,200)
+ assert.match(r.headers.get('cache-control'),/no-store/)
+ assert.equal(r.headers.get('set-cookie'),null)
+ const {received_at,as_of,quotes}=await r.json()
+ assert.equal(as_of,null)
+ assert.equal(new Date(received_at).toISOString(),received_at)
+ assert.deepEqual(quotes['BRK-B'],{price:1234.5,volume:1000,market_cap:null})
+ assert.deepEqual(quotes['ABC^P'],{price:0.153,volume:null,market_cap:null})
+ assert.deepEqual(quotes.T5,{price:185.35,volume:0,market_cap:52180069522})
+ assert.equal(Object.keys(quotes).length,rows.length-3)
+ assert.equal(Object.hasOwn(quotes,'__proto__'),false)
+ assert.equal((await(await run(sweepURL)).json()).as_of,'2026-12-24')
+ assert.equal((await run(sweepURL,{})).status,405)
+ assert.equal(calls,2)
+})
+test('manual sweep refuses upstream errors, partial lists, ambiguous prices and oversized downloads',async()=>{
+ const rows=quoteRows()
+ const checkFailure=async(reply,status=502)=>{
+   globalThis.fetch=reply
+   const result=await run(sweepURL)
+   assert.equal(result.status,status)
+   assert.deepEqual(Object.keys(await result.json()),['error'])
+ }
+ await checkFailure(async()=>{throw Error('SECRET')})
+ for(const status of [302,429,503,206])await checkFailure(async()=>new Response('SECRET',{status}),status===429?429:502)
+ await checkFailure(async()=>new Response('{'))
+ await checkFailure(async()=>new Response('x'.repeat(8*1024*1024+1)))
+ await checkFailure(async()=>Response.json({data:{rows:rows.slice(0,15)}}))
+ await checkFailure(async()=>Response.json({data:{rows,totalrecords:'7100'}}))
+ await checkFailure(async()=>Response.json({data:{rows:[...rows,rows[0]]}}))
+ await checkFailure(async()=>Response.json({data:{rows:rows.map(r=>({...r,lastsale:'—'}))}}))
+})
 test('requires Site identity, correct Origin and session',async()=>{
  assert.equal((await run('/status',null,'',null)).status,401)
  assert.equal((await run('/connect',new URLSearchParams(),'','owner','https://example.org')).status,403)

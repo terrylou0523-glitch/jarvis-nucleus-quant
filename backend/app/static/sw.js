@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jarvis-nucleus-v3-pages-9';
+const CACHE_NAME = 'jarvis-nucleus-v3-pages-10';
 const SHELL_ASSETS = ['./', './manifest.json', './icon.svg', './apple-touch-icon.png', './icon-192.png'];
 
 self.addEventListener('install', (event) => {
@@ -18,7 +18,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || event.request.method !== 'GET') return;
-  if (url.pathname.includes('/api/')) {
+  if (event.request.cache === 'no-store' || url.pathname.includes('/api/')) {
     event.respondWith(fetch(event.request));
     return;
   }

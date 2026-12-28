@@ -703,6 +703,24 @@
     button.wy-event:hover,button.wy-event:focus-visible{background:#112f46}
     .wy-history>p{margin-bottom:8px}
     .wy-history b{color:#e7f4ff}
+    .full-sweep{min-width:0;padding:10px 0 12px;line-height:1.5;font-size:1rem}
+    #start-sweep{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:48px;border-radius:13px;background:linear-gradient(115deg,#70eee1,#57d5fe);color:#042036;font-weight:750;font-size:1rem;cursor:pointer}
+    #start-sweep:disabled{opacity:.72;cursor:wait}
+    .full-sweep button:focus-visible{outline:2px solid white;outline-offset:2px}
+    .full-sweep .sweep-note{color:#b6cfe0;font-size:.875rem;margin:6px 0 0;overflow-wrap:anywhere}
+    .full-sweep .sweep-warn{color:#ffd48c}
+    .sweep-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin-top:10px}
+    .sweep-counts div{color:#afcbdb;padding:7px 2px;border-radius:9px;background:#071626;text-align:center;font-size:.875rem}
+    .sweep-counts b{display:block;color:#ebf9ff;font-size:1.0625rem}
+    .sweep-head{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:10px}
+    .sweep-head h3{font-size:1.0625rem;font-weight:700}
+    .full-sweep label,#export-sweep{color:#79eae8;display:flex;align-items:center;min-height:44px;gap:8px;font-size:.875rem}
+    .full-sweep input{width:18px;height:18px;accent-color:#79eae8}
+    .full-sweep .sweep-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;align-items:baseline;text-align:left;width:100%;min-height:52px;padding:11px 0;border-top:1px solid #2c445a;color:#d9e7f7;font-size:.9375rem}
+    .sweep-row span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+    .sweep-row span b{color:#82efe0;font-size:1rem}
+    .sweep-row small{grid-column:1/-1;font-size:.875rem;color:#bbd4e4}
+    .sweep-row:hover{background:#133148}
   </style>
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -1426,6 +1444,7 @@
         if(from?.scan&&from.scan.audit===META.full_market_audit){
           syncHeader();
           stage.replaceChildren(...from.scan.nodes);
+          paintSweep(sweep.step);
         }else render();
         if(!from)return;
         if(from.p10)stage.querySelector('#p10-track')?.replaceWith(from.p10);
@@ -2203,6 +2222,291 @@
         </details>`;
       }
 
+      // Re-screen the dated archive; the deep factors are from the paired snapshot.
+      // This reproduces research candidates, not permission to rank or enter a trade.
+      function sweepMarket(records, stocks, side, day) {
+        const finite = Number.isFinite;
+        const positive = n => finite(n) && n > 0;
+        const et = new Intl.DateTimeFormat('en-US', {
+          timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'
+        });
+        const dated = new Map();
+        function sameSession(seconds) {
+          if (!positive(seconds) || seconds > 8640000000000) return false;
+          if (!dated.has(seconds)) {
+            const parts = Object.fromEntries(et.formatToParts(seconds * 1000).map(p => [p.type, p.value]));
+            dated.set(seconds, [parts.year, parts.month, parts.day].join('-') === day);
+          }
+          return dated.get(seconds);
+        }
+
+        // market_scanner._screen_panel: dual (Stage 2 and PE <= 22) is a
+        // subset of Stage 2. The set counts an issuer only once across screens.
+        const qualifiedTickers = new Set();
+        let total = 0, valid = 0, liquid = 0, scored = 0;
+        for (const [ticker, q] of Object.entries(records)) {
+          total++;
+          if (!positive(q?.price) || !sameSession(q.quote_time)) continue;
+          valid++;
+          if (!finite(q.market_cap) || q.market_cap < 200000000 ||
+              !positive(q.volume_3m) || q.price * q.volume_3m < 1000000) continue;
+          liquid++;
+          const stage2 = positive(q.sma200) && finite(q.sma50) && q.sma50 > q.sma200 &&
+            q.price > q.sma50 && positive(q.low52) && q.price >= 1.25 * q.low52 &&
+            positive(q.high52) && q.price >= 0.75 * q.high52;
+          const value = positive(q.pe) && q.pe <= 16 && positive(q.eps);
+          if (!stage2 && !value) continue;
+          qualifiedTickers.add(ticker);
+          if (q.deep_status === 'SCORED') scored++;
+        }
+
+        // scan_archive routes all same-session research rows, including core
+        // coverage outside the discovery set. Do not double-filter on discovery.
+        const usable = [];
+        for (const [ticker, stock] of Object.entries(stocks)) {
+          const r = stock?.row;
+          if (!r || r.ticker !== ticker || r.quote_date !== day || !positive(r.price) ||
+              !['PASS', 'SECTOR_ROUTED'].includes(r.gate) || r.supplement ||
+              r.quote_hold !== false || r.financial_hold !== false || r.trade_hold !== false ||
+              !(side === 'BULL' || (side === 'BEAR' && r.defensive_ok === true))) continue;
+          usable.push(r);
+        }
+        // Mirror Python's descending score, then ascending ticker tie break.
+        function rank(metric, secondary = () => 0) {
+          return usable.map(r => ({ticker: r.ticker, score: metric(r), tie: secondary(r)}))
+            .filter(x => finite(x.score) && finite(x.tie))
+            .sort((a, b) => b.score - a.score || b.tie - a.tie ||
+              (a.ticker < b.ticker ? -1 : a.ticker > b.ticker ? 1 : 0))
+            .slice(0, 6).map(x => x.ticker);
+        }
+        const value = rank(r => ['ACTIONABLE_BUY', 'STRONG_BUY'].includes(r.research_action ?? r.action)
+          ? r.total_score : null);
+        const momentum = rank(r => r.st2 === true && r.vcp_p === true ? r.rs : null);
+        const mom12 = rank(r => r.mom_12_2);
+        // VALUE_MOMENTUM interleaves the top three from each side without
+        // backfilling duplicates. The four blend budgets DO backfill within a sleeve.
+        const mix = new Set(), blend = new Set();
+        const sleeves = [mom12.filter(t => stocks[t].row.mom_12_2 > 0),
+          rank(r => positive(r.op_proxy) ? r.op_proxy : null)];
+        for (let i = 0; i < 3; i++) {
+          for (const list of [value, momentum]) if (list[i]) mix.add(list[i]);
+          if (sleeves.every(list => list.length)) {
+            for (const list of sleeves) {
+              const t = list.find(ticker => !blend.has(ticker));
+              if (t) blend.add(t);
+            }
+          }
+        }
+        const by_mode = {
+          RESONANCE: rank(r => (r.research_quad ?? r.quad) === 'PRIME_RESONANCE' ? r.res_score : null),
+          VALUE: value, MM_VCP: momentum, VALUE_MOMENTUM: [...mix],
+          MOM_12_2: mom12, MM_FIXED_1PCT: [...momentum],
+          BLEND_FULL: [...blend], BLEND_HALF: [...blend], BLEND_CASH: [...blend], BLEND_FIXED: [...blend],
+          VCP_STAGED: rank(r => r.confirmed === true && r.st2 === true ? (r.rs ?? 0) : null),
+          BREAKOUT_55: rank(r => positive(r.channel55) && r.price > r.channel55 &&
+            finite(r.rel_volume) && r.rel_volume >= 1.5 ? r.price / r.channel55 - 1 : null),
+          QUALITY_GROWTH: rank(r => finite(r.roic) && r.roic >= 0.15 && finite(r.earnings_growth) &&
+            r.earnings_growth > 0.1 && r.cashflow_growing === true ? r.roic + Math.min(r.earnings_growth, 1) : null),
+          GARP: rank(r => {
+            if (!positive(r.earnings_growth) || !positive(r.trailing_pe)) return null;
+            const peg = r.trailing_pe / (100 * Math.min(r.earnings_growth, 0.5));
+            return peg <= 1.5 ? -peg : null;
+          }),
+          EPS_REVISION: rank(r => finite(r.revision) && r.revision > 0.02 ? r.revision : null),
+          EARNINGS_DRIFT: rank(r => {
+            const w = r.windows?.['5'];
+            const days = r.days_since_event ?? 0;
+            return positive(r.surprise) && positive(w?.drift) && positive(w.drift_vs_sector) &&
+              finite(days) && days <= 20 ? w.drift_vs_sector : null;
+          }),
+          SECTOR_ROTATION: rank(r => positive(r.sector_momentum) && finite(r.rs) && r.rs >= 70
+            ? r.sector_momentum : null, r => r.rs)
+        };
+        return {total, valid, liquid, qualified: qualifiedTickers.size, scored, by_mode, qualifiedTickers};
+      }
+
+      // The button performs a real, read-only sweep. It never runs the broker or
+      // changes the signed-off close, the paper portfolios, or the scheduled ledger.
+      const sweep = {busy:false, step:'', error:'', result:null, matchedOnly:false};
+      const resumeKey = 'jarvis.pending-sweep.v1';
+      function sweepPanel(){
+        return '<section class="full-sweep" id="full-sweep" aria-label="全市場掃描">'+sweepContent()+'</section>';
+      }
+      function sweepContent(){
+        const {busy,step,error,result:s}=sweep;
+        const n=x=>x.toLocaleString('en-US');
+        const btn='<button type="button" id="start-sweep" '+(busy?'disabled aria-busy="true"':'')+'>'+
+          '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M17 12a5 5 0 1 1-5-5M12 12l7-7"/><circle cx="12" cy="12" r="1.2"/></svg>'+
+          (busy?'掃描中…':error?'重新掃描全市場':'立即全市場掃描')+'</button>';
+        if(!s) return btn+'<p role="status" class="sweep-note'+(error?' sweep-warn':'')+'">'+
+          esc(error||step||('按最新已發佈收市數據重算 17 組策略'+(window.jarvisBroker?'，另查 Nasdaq 報價。':'。')))+'</p>';
+        const rows=s.items.filter(it=>!mismatches.has(it.r.ticker)&&(!sweep.matchedOnly||it.passes));
+        const details=rows.map(({r,reasons,last,passes})=>{
+          const code=esc(r.ticker);
+          const compare=last?'Nasdaq $'+last.toFixed(2)+' · '+(passes?'仍過初篩':'未通過覆核'):'';
+          return '<button type="button" class="sweep-row" data-sweep-ticker="'+code+'"><span><b>'+code+'</b> '+esc(r.name)+'</span>'+
+            '<b>$'+r.price.toFixed(2)+'</b><small>'+esc(reasons.join(' · '))+'</small>'+(compare?'<small>'+compare+'</small>':'')+'</button>';
+        }).join('');
+        const prices=s.matched?'Nasdaq 對應 '+n(s.matched)+' 隻，按報價重篩有 '+n(s.rechecked)+' 隻符合。'+
+          (s.asOf?'來源標示 '+esc(s.asOf)+'。':'來源未標報價時間。')+' 報價可有延遲，只作覆核。':
+          window.jarvisBroker?'Nasdaq 報價未能核實，今輪只按已發佈收市數據篩選。':'';
+        return btn+'<div class="sweep-note" role="status">已掃描 '+n(s.total)+' 隻 · '+scanHK(s.at,true)+' 香港時間</div>'+
+          '<div class="sweep-counts">'+[['有效報價',s.valid],['初篩入圍',s.qualified],['已有評分',s.scored]].map(([label,num])=>
+            '<div>'+label+'<b>'+n(num)+'</b></div>').join('')+'</div>'+
+          '<div class="sweep-head"><h3>'+(s.ranked?'策略優先名單':'策略觀察名單')+' · '+rows.length+' 隻</h3>'+
+          (rows.length?'<button id="export-sweep" type="button">匯出 CSV</button>':'')+'</div>'+
+          '<p class="sweep-note">'+esc(s.day)+' 美股收市價 · 美元 · '+(s.side==='BULL'?'牛市':'熊市')+' · 17 組策略</p>'+
+          '<p class="sweep-note sweep-warn">'+esc(s.note)+'</p>'+
+          (prices?'<p class="sweep-note">'+prices+'</p>':'')+
+          (s.matched?'<label><input type="checkbox" id="sweep-matched" '+(sweep.matchedOnly?'checked':'')+'> 只睇報價覆核仍過初篩嘅股票</label>':'')+
+          (details||'<p class="sweep-note">'+(sweep.matchedOnly?'冇股票符合覆核條件。':'今輪冇符合策略同風控條件嘅股票。')+'</p>');
+      }
+      function paintSweep(step=''){
+        sweep.step=step;
+        const el=document.getElementById('full-sweep');
+        if(el)el.innerHTML=sweepContent();
+      }
+      function sweepCheck(ok,reason='兩份市場資料未同步，請重新整理再掃描。'){
+        if(!ok) throw new Error(reason);
+      }
+      async function sweepFetch(path,signal){
+        const response=await fetch(path,{signal,cache:'no-store',redirect:'error'});
+        if(!response.ok)throw new Error('市場檔案暫時無法讀取，請稍後重試。');
+        return response;
+      }
+      async function sweepArchive(path,signal){
+        const response=await sweepFetch(path,signal);
+        const bytes=new Uint8Array(await response.arrayBuffer());
+        // Some CDNs transparently decompress the archive.
+        if(bytes[0]===31&&bytes[1]===139){
+          sweepCheck(typeof DecompressionStream==='function','請使用支援 gzip 解壓嘅新版瀏覽器。');
+          return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+        }
+        return new Response(bytes).json();
+      }
+      function verifyManifest(catalog,allowReload){
+        const h=META.scan_health, current=catalog?.scan;
+        sweepCheck(catalog?.format===1 && current && h && scanClock().valid,'未能核實掃描日期，請更新數據再試。');
+        if(allowReload && Date.parse(current.started_at)>Date.parse(h.started_at) &&
+            ['core','scan'].includes(STATE.tab) && !STATE.unsaved){
+          // One bounded hand-off to the latest app, never combine two releases.
+          try{
+            sessionStorage.setItem(resumeKey,String(Date.now()));
+            location.reload();
+            return false;
+          }catch{}
+        }
+        sweepCheck(current.started_at===h.started_at && current.completed_at===h.completed_at &&
+          current.session===META.as_of_date && current.expected_session===current.session &&
+          (!META.chart_version||catalog.revisions?.[0]===META.chart_version));
+        return true;
+      }
+      // Indicative cross-check only. Preserve the close's EPS, liquidity and moving
+      // averages. Last sales lacking an exchange timestamp never replace a close.
+      function quoteCheck(records,quotes,day){
+        const comparison=Object.create(null);
+        for(const [ticker,q] of Object.entries(records)){
+          const last=quotes?.[ticker];
+          if(!Number.isFinite(last?.price)||last.price<=0||!Number.isFinite(q?.price)||q.price<=0)continue;
+          comparison[ticker]={...q,price:last.price,market_cap:last.market_cap||q.market_cap,
+            pe:q.pe>0?q.pe*last.price/q.price:null};
+        }
+        return sweepMarket(comparison,{},null,day);
+      }
+      function buildSweepResult(file,feed){
+        const a=META.full_market_audit, h=META.scan_health, signal=confirmedRoute();
+        const batch=a.strategy_candidates;
+        sweepCheck(signal&&!a.quote_recovery,'收市訊號或報價待核實，今輪暫停選股。');
+        const {day,side}=signal,records=file?.audit?.decisions;
+        sweepCheck(records&&file.date===day&&file.captured_at===h.completed_at&&
+          file.audit.archive_url===a.archive_url&&file.audit.quote_reference_session===day&&
+          batch?.day===day&&batch.side===side&&batch.by_mode);
+        const stats=sweepMarket(records,STOCKS,side,day);
+        sweepCheck(stats.total>0&&stats.total===a.total_exchange_equities&&stats.valid===a.tickers_actually_evaluated&&
+          stats.liquid===a.full_market_funnel?.liquid_pool&&stats.qualified===a.status_counts?.QUALIFIED&&
+          stats.scored===(a.qualified_outcomes?.SCORED||0)&&
+          [...stats.qualifiedTickers].every(t=>records[t].status==='QUALIFIED'),
+          '全市場名錄、報價或評分數量唔一致，今輪未能出名單。');
+        const modes=stats.by_mode;
+        const parity=Object.keys(modes).length===Object.keys(batch.by_mode).length &&
+          Object.keys(modes).every(key=>JSON.stringify(modes[key])===JSON.stringify(batch.by_mode[key]));
+        const groups=['DUAL_DISCOVERY','VALUE_DISCOVERY','STAGE2_DISCOVERY'];
+        const complete=groups.every(k=>{
+          const g=a.groups?.[k], threshold=Math.max(.90,a.coverage_target||0);
+          return g?.count>0&&g.companies>0&&g.scored/g.count>=threshold&&g.company_scored/g.companies>=threshold;
+        });
+        const clock=scanClock();
+        const ranked=clock.ready&&complete&&parity&&!clock.late&&!a.intraday;
+        const checks=feed?.quotes?quoteCheck(records,feed.quotes,day):null;
+        const items=priorityCandidates(signal,{day,side,by_mode:modes}).items.filter(({r})=>
+          stats.qualifiedTickers.has(r.ticker)&&records[r.ticker].deep_status==='SCORED'&&
+          Math.abs(records[r.ticker].price/r.price-1)<=.01);
+        if(!ranked)items.sort((x,y)=>x.r.ticker.localeCompare(y.r.ticker,'en'));
+        for(const item of items){
+          const t=item.r.ticker,last=feed?.quotes?.[t]?.price;
+          item.last=Number.isFinite(last)&&last>0?last:null;
+          item.passes=!!(item.last&&checks?.qualifiedTickers.has(t)&&item.last>item.r.stop);
+        }
+        const note=ranked?(h.entry_ready&&a.entry_ready?'依主策略排序，只供研究。':'依主策略排序，未確認新買點。'):(!complete?'評分覆蓋未達門檻':!parity?'策略結果與雲端未一致':
+          clock.late?'新一輪數據尚未發佈':a.intraday?'盤中沿用上次收市':'正式排名待核實')+'，按代號排列，只供觀察。';
+        return {day,side,ranked,items,note,at:Date.now(),total:stats.total,valid:stats.valid,
+          qualified:stats.qualified,scored:stats.scored,matched:checks?.valid||0,rechecked:checks?.qualified||0,
+          asOf:typeof feed?.as_of==='string'?feed.as_of.slice(0,48):null};
+      }
+      async function startSweep(allowReload=true){
+        if(sweep.busy)return;
+        Object.assign(sweep,{busy:true,result:null,error:'',matchedOnly:false});
+        paintSweep('正在核對最新收市日期…');
+        const controller=new AbortController(),signal=controller.signal;
+        const timeout=setTimeout(()=>controller.abort(),45000);
+        const catalog=async()=>await (await sweepFetch('scan-status.json',signal)).json();
+        try{
+          if(!verifyManifest(await catalog(),allowReload))return;
+          const h=META.scan_health, path='history/scans/'+h.started_at.replaceAll(':','')+'.json.gz';
+          sweepCheck(path===META.full_market_audit.archive_url);
+          paintSweep('正在讀取全市場逐股資料…');
+          const quotes=window.jarvisBroker?sweepFetch('/api/sweep/quotes',signal).then(r=>r.json()).catch(()=>null):null;
+          const file=await sweepArchive(path,signal);
+          paintSweep('已讀取 '+Object.keys(file?.audit?.decisions||{}).length.toLocaleString('en-US')+' 個代號，正在核對報價及 17 組策略…');
+          const feed=await quotes;
+          const result=buildSweepResult(file,feed);
+          verifyManifest(await catalog(),false);
+          sweep.result=result;
+        }catch(e){
+          sweep.error=signal.aborted?'讀取逾時，請重試。':/[\u4e00-\u9fff]/.test(e.message||'')?e.message:'未能完成掃描，請檢查連線再試。';
+        }finally{
+          clearTimeout(timeout);controller.abort();sweep.busy=false;paintSweep();
+        }
+      }
+      function saveSweep(){
+        const s=sweep.result;
+        if(!s)return;
+        const data=[['收市日','類別','代號','收市價 USD','符合策略','Nasdaq 參考價 USD','報價日期','掃描時間 HKT']];
+        for(const item of s.items){
+          const t=item.r.ticker;
+          if(mismatches.has(t)||sweep.matchedOnly&&!item.passes||!/^[A-Z0-9][A-Z0-9.-]{0,19}$/.test(t))continue;
+          data.push([s.day,s.ranked?'優先研究':'只供觀察',t,item.r.price,item.reasons.join('、'),item.last||'',s.asOf||'未標示',scanHK(s.at,true)]);
+        }
+        const encode=v=>'"'+String(v).replace(/^[\s=+@-]/,"'$&").replaceAll('"','""')+'"';
+        const csv=data.map(row=>row.map(encode).join(',')).join('\r\n');
+        const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+        const a=document.createElement('a'); a.href=url;a.download='Jarvis-'+s.day+'-watchlist.csv';
+        document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+      }
+      document.addEventListener('click',e=>{
+        const target=e.target.closest?.('#full-sweep button');
+        if(!target)return;
+        if(target.id==='start-sweep')startSweep();
+        else if(target.id==='export-sweep')saveSweep();
+        else if(target.dataset.sweepTicker)openStockDossier(target.dataset.sweepTicker,'biz');
+      });
+      document.addEventListener('change',e=>{
+        if(e.target.id==='sweep-matched'){
+          sweep.matchedOnly=e.target.checked;paintSweep();
+          document.getElementById('sweep-matched')?.focus({preventScroll:true});
+        }
+      });
+
       function scanWarning(c){
         if(!c.valid)return '未能核對掃描時間，請先查看首頁紀錄。';
         if(c.late)return '呢一頁仍然係上次掃描結果，請核對更新時間。';
@@ -2279,6 +2583,7 @@
               ${a.intraday?'<p class="quiet">盤中只作參考，升跌家數及排名沿用上次收市。</p>':''}
               ${breadthReady?`<div class="breadth-scale" style="--up:${100*adv/(adv+dec)}%" aria-hidden="true"></div>
                 <div class="breadth-key"><span>上升 <b class="gain">${adv.toLocaleString()}</b></span><span>下跌 <b class="loss">${dec.toLocaleString()}</b></span></div>`:''}
+              ${sweepPanel()}
               ${scanPanel()}
               ${verified?regimeCard(a):'<p class="caution-line">市況未核實，暫停自動排名。</p>'}
               ${wyHome()}
@@ -2414,6 +2719,7 @@
         } else if(STATE.coreSubTab==='audit'){
           const missing=audit.status_counts||{};
           bodyHtml=`
+            ${sweepPanel()}
             <section class="hud-card p-3.5 space-y-3">
               <div class="home-title"><h2>全美上市名單</h2><span>${esc(audit.quote_reference_session||META.as_of_date)}</span></div>
               <p class="text-sm">每輪重新檢查全部 ${totalExch.toLocaleString()} 個代號。${pages} 頁，需時 ${durSec} 秒。</p>
@@ -2794,7 +3100,11 @@
           });
           return empty((gaps.length?gaps.join('、'):'深度評分未達覆蓋門檻')+'，待補掃完成後再排名。');
         }
-        const batch = a.strategy_candidates;
+        return priorityCandidates(signal,a.strategy_candidates);
+      }
+      function priorityCandidates(signal,batch) {
+        const a=META.full_market_audit;
+        const empty=reason=>({signal,items:[],reason,pending:true});
         if (batch && (batch.day !== signal.day || batch.side !== signal.side || !batch.by_mode))
           return empty('名單與收市訊號未同步，請重新載入。');
         const bear = signal.side === 'BEAR';
@@ -3577,6 +3887,7 @@
             ).join('')}</div>
             <p>分開查看各項數據，唔會改動主策略嘅排名。</p>
           </section>
+          ${auto?sweepPanel():''}
           ${auto ? priorityIntro(board) : wy?wyScanner():''}
           <section class="hud-card p-3 space-y-2.5" aria-label="選股名單">
             ${auto||wy?'':`<p class="text-sm text-[#a9cde1]">只供研究 · ${descMap[STATE.engineMode]}</p>`}
@@ -5753,6 +6064,11 @@
         STATE.tab=window.jarvisBroker.initialScreen;render();
       }
       else render();
+      try{
+        const lastRequest=Number(sessionStorage.getItem(resumeKey));
+        sessionStorage.removeItem(resumeKey);
+        if(Date.now()-lastRequest>=0&&Date.now()-lastRequest<90000&&document.getElementById('full-sweep'))startSweep(false);
+      }catch{}
     })();
   </script>
   <script>

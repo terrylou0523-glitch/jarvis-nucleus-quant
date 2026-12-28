@@ -5,6 +5,7 @@ const AUTHORIZE = 'https://webapi.futunn.com/oauth2/authorize/confirm'
 const TOKEN = 'https://webapi.futunn.com/oauth2/token'
 const RESEARCH_ROOT = 'https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/'
 const MARKET = 'https://terrylou0523-glitch.github.io/jarvis-nucleus-quant/history/research-index.json'
+const SWEEP_QUOTES = 'https://api.nasdaq.com/api/screener/stocks?tableonly=true&limit=0&offset=0&download=true'
 const charset = new TextEncoder()
 const bytes = str => charset.encode(str)
 const b64 = arr => btoa(String.fromCharCode(...new Uint8Array(arr))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')
@@ -31,6 +32,62 @@ async function checkedFetch(url,opts) {
   if (r.status===403) throw new Problem('permission',403)
   check(r.ok,'upstream')
   return r
+}
+// Optional, undated unless Nasdaq supplies asOf. Never use the fetch time as
+// a quote timestamp, an official session close or an entry authorisation.
+async function sweepQuotes(){
+  const r=await fetchOnce(SWEEP_QUOTES,{cache:'no-store',headers:{
+    'User-Agent':'Jarvis Research US Daily Scanner/1.0',Accept:'application/json'
+  }})
+  const limit=8*1024*1024
+  if(r.status!==200||!r.body||Number(r.headers.get('content-length'))>limit){
+    r.body?.cancel().catch(()=>{})
+    throw new Problem('quotes_unavailable',r.status===429?429:502)
+  }
+  const reader=r.body.getReader(),decoder=new TextDecoder('utf-8',{fatal:true})
+  let size=0,text=''
+  try {
+    for(;;){
+      const {done,value}=await reader.read()
+      if(done)break
+      size+=value.byteLength
+      check(size<=limit,'quotes_size')
+      text+=decoder.decode(value,{stream:true})
+    }
+    text+=decoder.decode()
+  } finally {reader.cancel().catch(()=>{})}
+  const {data,status}=JSON.parse(text)
+  const rows=data?.rows, total=data?.totalrecords??data?.totalRecords
+  // The download normally has ~6,900 listings, no declared total. Reject
+  // accidental first pages and partial rosters, including repeated symbols.
+  const min=6000
+  check((status?.rCode==null||Number(status.rCode)===200)&&Array.isArray(rows)&&
+    rows.length>=min&&rows.length<=20000&&(total==null||Number(total)===rows.length),'quotes_incomplete')
+  const number=(v,money=false)=>{
+    if(typeof v==='string'){
+      let s=v.trim()
+      if(money&&s.startsWith('$'))s=s.slice(1)
+      if(!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(s))return null
+      v=Number(s.replaceAll(',',''))
+    }
+    return Number.isFinite(v)&&v>=0&&v<=Number.MAX_SAFE_INTEGER?v:null
+  }
+  const quotes=Object.create(null)
+  let count=0
+  for(const row of rows){
+    // Match the scanner's class A/B ticker convention (BRK/B → BRK-B).
+    // Preserve preferred and warrant suffixes, never collapse into common stock.
+    const symbol=typeof row?.symbol==='string'?row.symbol.trim().replace(/^([A-Z]+)[./]([AB])$/,'$1-$2'):''
+    const price=number(row?.lastsale,true)
+    if(!/^[A-Z][A-Z0-9.^/-]{0,15}$/.test(symbol)||!(price>0))continue
+    check(!Object.hasOwn(quotes,symbol),'quotes_duplicate')
+    const volume=number(row.volume),cap=number(row.marketCap,true)
+    quotes[symbol]={price,volume:Number.isSafeInteger(volume)?volume:null,market_cap:cap>0?cap:null}
+    count++
+  }
+  check(count>=min&&count>=rows.length*0.9,'quotes_incomplete')
+  const asOf=typeof data.asOf==='string'?data.asOf.trim():''
+  return {received_at:new Date().toISOString(),as_of:asOf&&asOf.length<=80?asOf:null,quotes}
 }
 // Pages can return a cached compact list after publishing a newer close.
 // An unchanged full snapshot answers the conditional request with 304.
@@ -564,6 +621,10 @@ export default {
      }
      // Fixed, public, data-only URLs. Never forward a query, browser cookie,
      // identity header, or brokerage credential to the publication service.
+     if(path==='/api/sweep/quotes'){
+       check(get,'method',405)
+       return json(await sweepQuotes())
+     }
      if(get && (path==='/snapshot'||path==='/charts')){
        // Browser no-store alone does not bypass the Worker's upstream cache.
        // The list, charts and the version catalog can change in the same release.

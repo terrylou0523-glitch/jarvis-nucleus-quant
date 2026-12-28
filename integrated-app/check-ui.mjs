@@ -1768,3 +1768,90 @@ test('private reconciliation is local, unsigned fees need exact buy or sale sett
  assert.ok(!w.localStorage.getItem('jarvis_user_portfolio_v3'))
  assert.deepEqual(errors,[])
 })
+
+async function sweepFixture(t,side='BULL'){
+  const ctx=await simulate(),{w,d,el}=ctx
+  t.after(()=>w.close())
+  const a=mockClose(w,side),m=w.__META__,day=m.as_of_date
+  for(const symbol of Object.keys(w.__STOCKS__))if(!['HIGH','RISK','STOP','BAD','PENDING'].includes(symbol))delete w.__STOCKS__[symbol]
+  const stamp=Date.now()-3600000, iso=ms=>new Date(ms).toISOString().slice(0,19)+'Z'
+  const h=m.scan_health={started_at:iso(stamp),completed_at:iso(stamp+3000),session:day,expected_session:day,
+    next_at:iso(stamp+7200000),ready:false,entry_ready:false}
+  m.scanner_status={latest_run:{...h,universe_scope:'US_FULL_MARKET'}}
+  const path='history/scans/'+h.started_at.replaceAll(':','')+'.json.gz'
+  Object.assign(a,{archive_url:path,total_exchange_equities:5,tickers_actually_evaluated:5,quote_recovery:false,
+    full_market_funnel:{liquid_pool:5},status_counts:{QUALIFIED:5},qualified_outcomes:{SCORED:4},ranking_ready:false,
+    fund_scores:{},groups:{},discovered_candidates:[]})
+  Object.assign(w.__STOCKS__.HIGH.row,{total_score:100})
+  Object.assign(w.__STOCKS__.RISK.row,{total_score:70})
+  Object.assign(w.__STOCKS__.STOP.row,{total_score:50,research_action:'STRONG_BUY'})
+  // Deliberately different published candidates: the result must be computed.
+  a.strategy_candidates.by_mode={VALUE:['BAD']}
+  const decisions=Object.fromEntries(Object.keys(w.__STOCKS__).map(t=>[t,{
+    quote_time:Date.parse(day+'T19:00:00Z')/1000,price:24,volume_3m:500000,market_cap:300000000,
+    pe:12,eps:2,status:'QUALIFIED',deep_status:t==='PENDING'?'DATA_PENDING':'SCORED'}]))
+  const file={date:day,captured_at:h.completed_at,audit:{decisions,archive_url:path,quote_reference_session:day}}
+  const manifest={format:1,scan:{...h},revisions:[m.chart_version]}
+  const network=[]
+  Object.assign(w,{Response,Blob,DecompressionStream})
+  w.fetch=async (p,opt)=>{
+    network.push(p)
+    assert.equal(opt.cache,'no-store')
+    if(p==='scan-status.json')return Response.json(manifest)
+    if(p===path)return Response.json(file)
+    if(p==='/api/sweep/quotes')return Response.json({quotes:{HIGH:{price:23},RISK:{price:10}}})
+    throw Error('Unexpected request')
+  }
+  const sweep=async()=>{
+    el('start-sweep').click()
+    assert.equal(el('start-sweep').disabled,true)
+    el('start-sweep').click()
+    for(let i=0;i<100&&el('start-sweep').disabled;i++)await wait()
+    assert.equal(el('start-sweep').disabled,false)
+  }
+  return {...ctx,file,network,sweep,manifest,path,codes:()=>[...d.querySelectorAll('[data-sweep-ticker]')].map(b=>b.dataset.sweepTicker)}
+}
+test('one tap recomputes across the roster, no double fetch, held watchlist is not a ranking or an order',async t=>{
+  const {el,w,sweep,network,path,codes,errors}=await sweepFixture(t)
+  await sweep()
+  assert.deepEqual(network,['scan-status.json','/api/sweep/quotes',path,'scan-status.json'])
+  assert.deepEqual(codes(),['HIGH','RISK'])
+  assert.match(el('full-sweep').textContent,/策略觀察名單/)
+  assert.match(el('full-sweep').textContent,/報價時間/)
+  assert.equal(w.__META__.full_market_audit.ranking_ready,false)
+  assert.equal(w.__META__.full_market_audit.entry_ready,false)
+  el('sweep-matched').click()
+  assert.deepEqual(codes(),['HIGH'])
+  let csv
+  w.URL.createObjectURL=blob=>{csv=blob;return 'blob:test'}
+  w.HTMLAnchorElement.prototype.click=function(){assert.match(this.download,/watchlist\.csv$/)}
+  el('export-sweep').click()
+  assert.match(await csv.text(),/HIGH/)
+  assert.doesNotMatch(await csv.text(),/RISK/)
+  assert.deepEqual(errors,[])
+})
+test('a failed or partial sweep clears earlier results and never mixes releases',async t=>{
+  const {el,w,sweep,codes,manifest,file}=await sweepFixture(t,'BEAR')
+  el('nav-scan').click()
+  const original=w.fetch
+  w.fetch=async (p,o)=>p==='/api/sweep/quotes'?Response.json({},{status:503}):original(p,o)
+  await sweep()
+  assert.deepEqual(codes(),['HIGH'])
+  assert.match(el('full-sweep').textContent,/只按已發佈收市數據/)
+  delete file.audit.decisions.BAD
+  await sweep()
+  assert.deepEqual(codes(),[])
+  assert.match(el('full-sweep').textContent,/數量唔一致/)
+  manifest.scan.expected_session='2001-01-01'
+  await sweep()
+  assert.match(el('full-sweep').textContent,/未同步/)
+  assert.equal(el('export-sweep'),null)
+})
+test('a mismatched market signal never generates a list',async t=>{
+  const {w,el,sweep,codes}=await sweepFixture(t)
+  el('core-sub-audit').click()
+  w.__META__.full_market_audit.market_signal.day='1999-01-02'
+  await sweep()
+  assert.deepEqual(codes(),[])
+  assert.match(el('full-sweep').textContent,/暫停選股/)
+})
